@@ -1,0 +1,63 @@
+# Every target runs in a disposable container; nothing needs node, npm or
+# electron on the host. The host uid/gid keep container-written files owned by you.
+export DOCKER_UID ?= $(shell id -u)
+export DOCKER_GID ?= $(shell id -g)
+
+# Pass RUN_FLAGS=-T when there is no terminal (CI, scripts).
+RUN_FLAGS ?=
+COMPOSE := docker compose
+RUN := $(COMPOSE) run --rm $(RUN_FLAGS)
+
+# CI sets SERVICE=win so one image does install, checks, bundle and packaging.
+SERVICE ?= dev
+
+.PHONY: help volumes image-dev image-win install lock lint typecheck check build win start smoke stop destroy
+
+help: ## Show this help
+	@grep -hE '^[a-z][a-z-]*:.*?## ' $(MAKEFILE_LIST) \
+		| awk -F':.*?## ' '{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
+
+# State volume: never pruned, removed only by name. Creating it again is a no-op.
+volumes: ## Create the labelled state volume
+	@docker volume create --label local.repo=non7top/simpletavern --label "local.purpose=Electron userData for dev runs" --label local.lifecycle=state simpletavern_dev-home-state > /dev/null
+
+image-dev: volumes ## Build the dev image
+	$(COMPOSE) build dev
+
+image-win: volumes ## Build the Wine cross-build image
+	$(COMPOSE) build win
+
+install: volumes ## Install dependencies into the node_modules volume
+	$(RUN) $(SERVICE) npm ci
+
+lock: volumes ## Update package-lock.json after changing package.json
+	$(RUN) $(SERVICE) npm install
+
+lint: volumes ## Run biome
+	$(RUN) $(SERVICE) npm run lint
+
+typecheck: volumes ## Run tsc --noEmit
+	$(RUN) $(SERVICE) npx tsc --noEmit
+
+check: lint typecheck ## Lint and type-check
+
+build: volumes ## Bundle main, preload and renderer into out/
+	$(RUN) $(SERVICE) npm run build
+
+# Packages whatever is in out/, so it builds first.
+win: build ## Cross-build the Windows installer into dist/ (Wine)
+	$(RUN) win npx electron-builder --win --publish never
+
+# Always the dev service: the Wine image has no X libraries.
+start: volumes ## Run the app (needs an X server on $$DISPLAY)
+	$(COMPOSE) run --rm dev npm start
+
+smoke: build ## Start the built app under Xvfb and list its web targets
+	$(RUN) dev xvfb-run -a -s '-screen 0 1400x1000x24' sh scripts/smoke.sh
+
+stop: ## Stop and remove the containers
+	$(COMPOSE) down
+
+# Removes containers, locally built images and cache volumes. The state volume stays.
+destroy: ## Remove containers, built images and cache volumes
+	$(COMPOSE) down -v --rmi local

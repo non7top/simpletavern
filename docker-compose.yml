@@ -1,0 +1,86 @@
+name: simpletavern
+
+x-labels: &labels
+  local.repo: non7top/simpletavern
+
+services:
+  dev:
+    image: simpletavern-dev
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+      args:
+        UID: "${DOCKER_UID:-1000}"
+        GID: "${DOCKER_GID:-1000}"
+      labels:
+        <<: *labels
+        local.purpose: dev image with Electron runtime libs
+        local.lifecycle: cache
+    labels:
+      <<: *labels
+      local.purpose: dev shell and Electron run
+      local.lifecycle: disposable
+    working_dir: /app
+    init: true
+    shm_size: '1gb'
+    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+      - dev_home:/cache/home
+      - npm_cache:/cache/npm
+      - /tmp/.X11-unix:/tmp/.X11-unix
+    environment:
+      - DISPLAY=${DISPLAY:-:0}
+      - SIMPLETAVERN_DISABLE_GPU=1
+      - ELECTRON_DISABLE_SANDBOX=1
+    tty: true
+
+  win:
+    image: simpletavern-win
+    build:
+      context: .
+      dockerfile: Dockerfile.win
+      args:
+        UID: "${DOCKER_UID:-1000}"
+        GID: "${DOCKER_GID:-1000}"
+      labels:
+        <<: *labels
+        local.purpose: Wine image for the Windows installer build
+        local.lifecycle: cache
+    labels:
+      <<: *labels
+      local.purpose: Windows installer cross-build and CI steps
+      local.lifecycle: disposable
+    working_dir: /app
+    init: true
+    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+      - win_home:/cache/home
+      - npm_cache:/cache/npm
+      - electron_cache:/cache/electron
+      - electron_builder_cache:/cache/electron-builder
+
+volumes:
+  node_modules:
+    name: simpletavern_node-modules-cache
+    labels: {<<: *labels, local.purpose: npm dependencies, local.lifecycle: cache}
+  npm_cache:
+    name: simpletavern_npm-cache
+    labels: {<<: *labels, local.purpose: npm download cache, local.lifecycle: cache}
+  win_home:
+    name: simpletavern_win-home-cache
+    labels: {<<: *labels, local.purpose: Wine prefix, local.lifecycle: cache}
+  electron_cache:
+    name: simpletavern_electron-cache
+    labels: {<<: *labels, local.purpose: Electron binary downloads, local.lifecycle: cache}
+  electron_builder_cache:
+    name: simpletavern_electron-builder-cache
+    labels: {<<: *labels, local.purpose: electron-builder downloads, local.lifecycle: cache}
+  # Electron userData lives here (browser session, later the library), so it is state.
+  # Created by 'make volumes' with its labels.
+  dev_home:
+    name: simpletavern_dev-home-state
+    external: true

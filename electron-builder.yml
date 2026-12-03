@@ -1,0 +1,17 @@
+appId: com.non7top.simpletavern
+productName: simpletavern
+executableName: simpletavern
+directories:
+  output: dist
+
+# electron-vite bundles everything (see electron.vite.config.ts), so no node_modules ship.
+files:
+  - out/**/*
+  - package.json
+
+win:
+  target: nsis
+  artifactName: '${productName}-Setup-${version}.${ext}'
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
