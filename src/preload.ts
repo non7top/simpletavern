@@ -1,18 +1,65 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { NavState, SimpletavernApi } from './shared/types';
+import type { SimpletavernApi } from './shared/types';
+
+const call =
+  (channel: string) =>
+  (...args: unknown[]) =>
+    ipcRenderer.invoke(channel, ...args);
+
+function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
+  const handler = (_event: IpcRendererEvent, payload: T) => callback(payload);
+  ipcRenderer.on(`ev:${channel}`, handler);
+  return () => ipcRenderer.removeListener(`ev:${channel}`, handler);
+}
 
 const api: SimpletavernApi = {
-  go: (input) => ipcRenderer.invoke('nav:go', input),
-  getNavState: () => ipcRenderer.invoke('nav:state'),
-  onNavState: (callback) => {
-    const handler = (_event: IpcRendererEvent, state: NavState) => callback(state);
-    ipcRenderer.on('nav:state', handler);
-    return () => ipcRenderer.removeListener('nav:state', handler);
+  settings: {
+    get: call('settings:get'),
+    save: call('settings:save'),
+    listModels: call('settings:models'),
+    testConnection: call('settings:test'),
   },
-  onFocusUrl: (callback) => {
-    const handler = () => callback();
-    ipcRenderer.on('nav:focus-url', handler);
-    return () => ipcRenderer.removeListener('nav:focus-url', handler);
+  library: { path: call('library:path'), choose: call('library:choose') },
+  dump: { pick: call('dump:pick'), apply: call('dump:apply'), export: call('dump:export') },
+  characters: {
+    list: call('characters:list'),
+    get: call('characters:get'),
+    create: call('characters:create'),
+    save: call('characters:save'),
+    delete: call('characters:delete'),
+  },
+  threads: {
+    list: call('threads:list'),
+    get: call('threads:get'),
+    create: call('threads:create'),
+    rename: call('threads:rename'),
+    delete: call('threads:delete'),
+  },
+  messages: {
+    list: call('messages:list'),
+    edit: call('messages:edit'),
+    delete: call('messages:delete'),
+    swipe: call('messages:swipe'),
+  },
+  chat: {
+    send: call('chat:send'),
+    regenerate: call('chat:regenerate'),
+    stop: call('chat:stop'),
+    isGenerating: call('chat:is-generating'),
+  },
+  addons: {
+    list: call('addons:list'),
+    setEnabled: call('addons:set-enabled'),
+    call: call('addons:call'),
+    errors: call('addons:errors'),
+  },
+  jobs: { list: call('jobs:list') },
+  on: {
+    stream: (callback) => subscribe('stream', callback),
+    threadChanged: (callback) => subscribe('thread-changed', callback),
+    libraryChanged: (callback) => subscribe('library-changed', callback),
+    menu: (callback) => subscribe('menu', callback),
+    jobs: (callback) => subscribe('jobs', callback),
   },
 };
 

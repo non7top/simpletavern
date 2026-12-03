@@ -23,7 +23,7 @@ export default defineConfig({
     build: {
       externalizeDeps: false,
       rollupOptions: {
-        input: { preload: 'src/preload.ts' },
+        input: { preload: 'src/preload.ts', urlbarPreload: 'src/urlbarPreload.ts' },
         output: { entryFileNames: '[name].js' },
         external,
       },
@@ -31,7 +31,7 @@ export default defineConfig({
   },
   renderer: {
     root: '.',
-    build: { rollupOptions: { input: 'index.html' } },
+    build: { rollupOptions: { input: { index: 'index.html', urlbar: 'urlbar.html' } } },
     plugins: [react()],
   },
 });

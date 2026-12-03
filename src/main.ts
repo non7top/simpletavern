@@ -1,11 +1,15 @@
-import { app, BrowserWindow, ipcMain, Menu, session, WebContentsView } from 'electron';
+import { app, BrowserWindow, dialog, Menu, shell } from 'electron';
 import path from 'node:path';
-import { normalizeUrl } from './main/url';
-import type { NavState } from './shared/types';
-
-const START_URL = 'https://perchance.org/ai-character-chat';
-// Keep in step with --toolbar-height in src/index.css.
-const TOOLBAR_HEIGHT = 44;
+import { AddonHost } from './main/addons/host';
+import { ADDONS } from './addons';
+import { ChatService } from './main/core/chat';
+import { ContextInfo } from './main/core/context';
+import { openDb } from './main/core/db';
+import { SettingsService } from './main/core/settings';
+import { Store } from './main/core/store';
+import { registerIpc } from './main/ipc';
+import { databaseFile, getLibraryPath, setLibraryPath } from './main/library';
+import { openPerchanceWindow, perchanceWindowFocused, togglePerchanceDevConsole } from './main/perchanceWindow';
 
 // Containers often cannot start a GPU process at all.
 if (process.env.SIMPLETAVERN_DISABLE_GPU) {
@@ -20,118 +24,100 @@ if (process.env.SIMPLETAVERN_REMOTE_DEBUGGING_PORT) {
   app.commandLine.appendSwitch('remote-debugging-port', process.env.SIMPLETAVERN_REMOTE_DEBUGGING_PORT);
 }
 
-const ALLOWED_PERMISSIONS = new Set(['clipboard-sanitized-write', 'fullscreen']);
+let mainWindow: BrowserWindow | null = null;
 
-function createWindow(): void {
+function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
-    width: 1280,
-    height: 860,
+    width: 1360,
+    height: 880,
+    minWidth: 900,
+    minHeight: 560,
     title: 'simpletavern',
+    backgroundColor: '#f4f4f4',
     webPreferences: { preload: path.join(__dirname, '../preload/preload.js') },
   });
-
-  const pageSession = session.fromPartition('persist:perchance');
-  pageSession.setPermissionRequestHandler((_contents, permission, callback) =>
-    callback(ALLOWED_PERMISSIONS.has(permission)),
-  );
-  const view = new WebContentsView({ webPreferences: { session: pageSession } });
-  const page = view.webContents;
-  win.contentView.addChildView(view);
-
-  const layout = () => {
-    const [width, height] = win.getContentSize();
-    view.setBounds({ x: 0, y: TOOLBAR_HEIGHT, width, height: Math.max(height - TOOLBAR_HEIGHT, 0) });
-  };
-  layout();
-  win.on('resize', layout);
-
-  const navState = (): NavState => ({ url: page.getURL(), loading: page.isLoading() });
-  const sendNavState = () => win.webContents.send('nav:state', navState());
-  page.on('did-start-loading', sendNavState);
-  page.on('did-stop-loading', sendNavState);
-  page.on('did-navigate', sendNavState);
-  page.on('did-navigate-in-page', sendNavState);
-
-  ipcMain.removeHandler('nav:go');
-  ipcMain.removeHandler('nav:state');
-  ipcMain.handle('nav:go', (event, input: unknown) => {
-    if (event.sender !== win.webContents || typeof input !== 'string') return null;
-    const url = normalizeUrl(input);
-    if (url) page.loadURL(url);
-    return url;
-  });
-  ipcMain.handle('nav:state', (event) => (event.sender === win.webContents ? navState() : null));
-
-  // Links that want a new window load in the same view.
-  page.setWindowOpenHandler(({ url }) => {
-    const target = normalizeUrl(url);
-    if (target) page.loadURL(target);
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
-
-  // Ctrl+scroll zoom is reported but not applied for a WebContentsView.
-  page.on('zoom-changed', (_event, direction) => {
-    const delta = direction === 'in' ? 0.1 : -0.1;
-    page.setZoomFactor(Math.min(Math.max(page.getZoomFactor() + delta, 0.25), 3));
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
+  if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL);
+  else win.loadFile(path.join(__dirname, '../renderer/index.html'));
+  win.on('closed', () => {
+    mainWindow = null;
   });
+  return win;
+}
 
-  const toggleDevConsole = () => {
-    if (page.isDevToolsOpened()) page.closeDevTools();
-    else page.openDevTools({ mode: 'detach' });
-  };
-  const focusUrlBar = () => {
-    win.webContents.focus();
-    win.webContents.send('nav:focus-url');
+function toggleDevConsole(): void {
+  if (perchanceWindowFocused()) {
+    togglePerchanceDevConsole();
+    return;
+  }
+  mainWindow?.webContents.toggleDevTools();
+}
+
+app.whenReady().then(() => {
+  const libraryPath = getLibraryPath();
+  const store = new Store(openDb(databaseFile(libraryPath)));
+  const settings = new SettingsService(store);
+  const context = new ContextInfo(settings);
+  let emit: (channel: string, payload: unknown) => void = () => undefined;
+  const host = new AddonHost({ store, settings, context, emit: (channel, payload) => emit(channel, payload) }, ADDONS);
+  host.start();
+  const chat = new ChatService({ store, host, settings, context, emit: (channel, payload) => emit(channel, payload) });
+
+  const chooseLibrary = async () => {
+    const chosen = await dialog.showOpenDialog({
+      title: 'Choose the library folder',
+      properties: ['openDirectory', 'createDirectory'],
+      defaultPath: libraryPath,
+    });
+    if (chosen.canceled || !chosen.filePaths[0]) return;
+    setLibraryPath(chosen.filePaths[0]);
+    app.relaunch();
+    app.exit(0);
   };
 
-  // Menu accelerators are not guaranteed to fire while the page view has focus.
-  page.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown') return;
-    const key = input.key.toLowerCase();
-    if (key === 'f12' || (input.control && input.shift && key === 'i')) {
-      event.preventDefault();
-      toggleDevConsole();
-    } else if ((input.control || input.meta) && !input.shift && !input.alt && key === 'l') {
-      event.preventDefault();
-      focusUrlBar();
-    }
-  });
+  emit = registerIpc({ window: () => mainWindow, store, settings, context, host, chat, libraryPath, chooseLibrary });
 
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
-        label: 'View',
+        label: 'File',
         submenu: [
-          { label: 'Focus URL Bar', accelerator: 'CmdOrCtrl+L', click: focusUrlBar },
-          { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => page.reload() },
-          {
-            label: 'Back',
-            accelerator: 'Alt+Left',
-            click: () => page.navigationHistory.canGoBack() && page.navigationHistory.goBack(),
-          },
-          {
-            label: 'Forward',
-            accelerator: 'Alt+Right',
-            click: () => page.navigationHistory.canGoForward() && page.navigationHistory.goForward(),
-          },
+          { label: 'Import Perchance export...', accelerator: 'CmdOrCtrl+O', click: () => emit('menu', 'import') },
+          { label: 'Export Perchance export...', accelerator: 'CmdOrCtrl+E', click: () => emit('menu', 'export') },
           { type: 'separator' },
-          { label: 'Dev Console', accelerator: 'F12', click: toggleDevConsole },
-          { label: 'Toolbar DevTools', click: () => win.webContents.openDevTools({ mode: 'detach' }) },
+          { label: 'Choose library folder...', click: () => void chooseLibrary() },
           { type: 'separator' },
-          { role: 'togglefullscreen' },
           { role: 'quit' },
         ],
+      },
+      { role: 'editMenu' },
+      {
+        label: 'View',
+        submenu: [
+          { role: 'reload' },
+          { label: 'Dev Console', accelerator: 'F12', click: toggleDevConsole },
+          { label: 'Dev Console (alternate)', accelerator: 'CmdOrCtrl+Shift+I', visible: false, click: toggleDevConsole },
+          { type: 'separator' },
+          { role: 'resetZoom' },
+          { role: 'zoomIn' },
+          { role: 'zoomOut' },
+          { type: 'separator' },
+          { role: 'togglefullscreen' },
+        ],
+      },
+      {
+        label: 'Tools',
+        submenu: [{ label: 'Perchance page (reference)', click: openPerchanceWindow }],
       },
     ]),
   );
 
-  if (process.env.ELECTRON_RENDERER_URL) {
-    win.loadURL(process.env.ELECTRON_RENDERER_URL);
-  } else {
-    win.loadFile(path.join(__dirname, '../renderer/index.html'));
-  }
-  page.loadURL(START_URL);
-}
+  mainWindow = createWindow();
+  if (process.env.SIMPLETAVERN_OPEN_PERCHANCE) openPerchanceWindow();
+});
 
-app.whenReady().then(createWindow);
 app.on('window-all-closed', () => app.quit());

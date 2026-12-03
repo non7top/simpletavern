@@ -1,10 +1,8 @@
 import { createRoot } from 'react-dom/client';
+import App from './renderer/App';
+import { registerAddonUis } from './renderer/slots';
 import './index.css';
-import UrlBar from './renderer/UrlBar';
 
-const container = document.getElementById('root');
-if (!container) {
-  throw new Error('root element not found');
-}
-
-createRoot(container).render(<UrlBar />);
+registerAddonUis();
+const root = document.getElementById('root');
+if (root) createRoot(root).render(<App />);

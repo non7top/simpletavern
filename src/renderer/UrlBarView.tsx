@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import type { NavState } from '../shared/types';
+import type { NavState } from '../shared/urlbar';
 
-export default function UrlBar() {
+export default function UrlBarView() {
   const [nav, setNav] = useState<NavState>({ url: '', loading: false });
   const [text, setText] = useState('');
   const [editing, setEditing] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const api = window.simpletavern;
+    const api = window.urlBar;
     api.getNavState().then(setNav);
     const offNav = api.onNavState(setNav);
     const offFocus = api.onFocusUrl(() => {
@@ -38,7 +38,7 @@ export default function UrlBar() {
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
-            window.simpletavern.go(text);
+            window.urlBar.go(text);
             input.current?.blur();
           } else if (event.key === 'Escape') {
             input.current?.blur();
