@@ -1,0 +1,178 @@
+import type { ModelInfo } from '../../shared/types';
+import { createSseParser } from './sse';
+
+export interface ChatMsg {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface LlmConfig {
+  baseUrl: string;
+  apiKey: string;
+}
+
+export interface ChatRequest {
+  model: string;
+  messages: ChatMsg[];
+  temperature?: number;
+  maxTokens?: number;
+  signal?: AbortSignal;
+}
+
+export class LlmError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
+
+type Fetch = typeof fetch;
+
+const trimSlash = (text: string) => text.replace(/\/+$/, '');
+const apiBase = (config: LlmConfig) => trimSlash(config.baseUrl);
+const nativeBase = (config: LlmConfig) => apiBase(config).replace(/\/v1$/, '');
+
+function headers(config: LlmConfig): Record<string, string> {
+  const result: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (config.apiKey) result.Authorization = `Bearer ${config.apiKey}`;
+  return result;
+}
+
+// Models whose chat template rejected the system role; later calls fold up front.
+const needsFold = new Set<string>();
+
+// Merges system text into the first user message and joins consecutive same-role messages,
+// for templates that reject system messages or require strict user/assistant alternation.
+export function foldSystem(messages: ChatMsg[]): ChatMsg[] {
+  const system: string[] = [];
+  const rest: ChatMsg[] = [];
+  for (const message of messages) {
+    if (message.role === 'system' && rest.length === 0) system.push(message.content);
+    else rest.push({ role: message.role === 'system' ? 'user' : message.role, content: message.content });
+  }
+  const merged: ChatMsg[] = [];
+  for (const message of rest) {
+    const last = merged[merged.length - 1];
+    if (last && last.role === message.role) last.content += `\n\n${message.content}`;
+    else merged.push({ ...message });
+  }
+  if (system.length) {
+    const preface = system.join('\n\n');
+    if (merged[0]?.role === 'user') merged[0].content = `${preface}\n\n${merged[0].content}`;
+    else merged.unshift({ role: 'user', content: preface });
+  }
+  return merged;
+}
+
+const looksLikeRoleError = (status: number, body: string) =>
+  status >= 400 && status < 500 && /role|system|template|conversation|alternat/i.test(body);
+
+export async function listModels(config: LlmConfig, fetchImpl: Fetch = fetch): Promise<ModelInfo[]> {
+  const native = await fetchImpl(`${nativeBase(config)}/api/v1/models`, { headers: headers(config) }).catch(() => null);
+  if (native?.ok) {
+    const json = (await native.json()) as { models?: Record<string, unknown>[] };
+    if (Array.isArray(json.models)) {
+      return json.models.map((model) => {
+        const instances = (model.loaded_instances as { config?: { context_length?: number } }[] | undefined) ?? [];
+        const loadedContext = instances[0]?.config?.context_length;
+        return {
+          key: String(model.key),
+          displayName: String(model.display_name ?? model.key),
+          type: String(model.type ?? 'llm'),
+          loaded: instances.length > 0,
+          contextLength: loadedContext ?? (typeof model.max_context_length === 'number' ? model.max_context_length : null),
+        };
+      });
+    }
+  }
+  const response = await fetchImpl(`${apiBase(config)}/models`, { headers: headers(config) });
+  if (!response.ok) throw new LlmError(`Model list failed: HTTP ${response.status}`, response.status);
+  const json = (await response.json()) as { data?: { id: string }[] };
+  return (json.data ?? []).map((model) => ({
+    key: model.id,
+    displayName: model.id,
+    type: 'llm',
+    loaded: false,
+    contextLength: null,
+  }));
+}
+
+async function post(config: LlmConfig, path: string, body: unknown, signal: AbortSignal | undefined, fetchImpl: Fetch): Promise<Response> {
+  return fetchImpl(`${apiBase(config)}${path}`, { method: 'POST', headers: headers(config), body: JSON.stringify(body), signal });
+}
+
+function chatBody(request: ChatRequest, messages: ChatMsg[], stream: boolean) {
+  return {
+    model: request.model,
+    messages,
+    stream,
+    ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
+    ...(request.maxTokens ? { max_tokens: request.maxTokens } : {}),
+  };
+}
+
+async function open(config: LlmConfig, request: ChatRequest, stream: boolean, fetchImpl: Fetch): Promise<Response> {
+  const hasSystem = request.messages.some((message) => message.role === 'system');
+  const first = needsFold.has(request.model) ? foldSystem(request.messages) : request.messages;
+  let response = await post(config, '/chat/completions', chatBody(request, first, stream), request.signal, fetchImpl);
+  if (!response.ok && hasSystem && first === request.messages) {
+    const body = await response.text();
+    if (!looksLikeRoleError(response.status, body)) throw new LlmError(`Chat request failed: HTTP ${response.status} ${body.slice(0, 300)}`, response.status);
+    needsFold.add(request.model);
+    response = await post(config, '/chat/completions', chatBody(request, foldSystem(request.messages), stream), request.signal, fetchImpl);
+  }
+  if (!response.ok) {
+    const body = await response.text();
+    throw new LlmError(`Chat request failed: HTTP ${response.status} ${body.slice(0, 300)}`, response.status);
+  }
+  return response;
+}
+
+export async function chatStream(
+  config: LlmConfig,
+  request: ChatRequest,
+  onDelta: (text: string) => void,
+  fetchImpl: Fetch = fetch,
+): Promise<string> {
+  const response = await open(config, request, true, fetchImpl);
+  if (!response.body) throw new LlmError('The server sent no response body');
+  let text = '';
+  const parser = createSseParser((data) => {
+    if (data === '[DONE]') return;
+    const chunk = JSON.parse(data) as { choices?: { delta?: { content?: string | null } }[]; error?: { message?: string } };
+    if (chunk.error) throw new LlmError(chunk.error.message ?? 'The server reported an error');
+    const delta = chunk.choices?.[0]?.delta?.content;
+    if (delta) {
+      text += delta;
+      onDelta(delta);
+    }
+  });
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parser.push(decoder.decode(value, { stream: true }));
+  }
+  parser.end();
+  return text;
+}
+
+export async function chatOnce(config: LlmConfig, request: ChatRequest, fetchImpl: Fetch = fetch): Promise<string> {
+  const response = await open(config, request, false, fetchImpl);
+  const json = (await response.json()) as { choices?: { message?: { content?: string | null } }[] };
+  return json.choices?.[0]?.message?.content ?? '';
+}
+
+export async function embed(config: LlmConfig, model: string, input: string[], fetchImpl: Fetch = fetch): Promise<number[][]> {
+  const response = await post(config, '/embeddings', { model, input }, undefined, fetchImpl);
+  if (!response.ok) throw new LlmError(`Embedding request failed: HTTP ${response.status}`, response.status);
+  const json = (await response.json()) as { data: { embedding: number[] }[] };
+  return json.data.map((item) => item.embedding);
+}
+
+export function resetFoldCache(): void {
+  needsFold.clear();
+}

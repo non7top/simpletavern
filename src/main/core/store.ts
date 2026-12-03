@@ -1,0 +1,246 @@
+import type {
+  Character,
+  CharacterSummary,
+  Message,
+  NewCharacter,
+  Thread,
+  ThreadSummary,
+} from '../../shared/types';
+import { type Db, inTransaction } from './db';
+import { fixTypes, newCharacterRow, newMessageRow, newThreadRow } from './rows';
+
+type Row = { raw: string };
+
+const parse = <T>(row: unknown): T | undefined => (row ? (JSON.parse((row as Row).raw) as T) : undefined);
+
+export interface RawRow {
+  seq: number;
+  row: Record<string, unknown>;
+}
+
+export class Store {
+  constructor(readonly db: Db) {}
+
+  getKv(key: string): string | undefined {
+    const row = this.db.prepare('SELECT value FROM kv WHERE key = ?').get(key) as { value: string } | undefined;
+    return row?.value;
+  }
+
+  setKv(key: string, value: string): void {
+    this.db.prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+  }
+
+  nextId(table: 'characters' | 'threads' | 'messages'): number {
+    const row = this.db.prepare(`SELECT COALESCE(MAX(id), 0) + 1 AS id FROM ${table}`).get() as { id: number };
+    return row.id;
+  }
+
+  hasData(): boolean {
+    const row = this.db.prepare('SELECT (SELECT COUNT(*) FROM characters) + (SELECT COUNT(*) FROM threads) AS n').get() as { n: number };
+    return row.n > 0;
+  }
+
+  // Characters
+
+  listCharacters(): CharacterSummary[] {
+    const rows = this.db
+      .prepare(
+        `SELECT c.id, c.name, c.last_message_time AS lastMessageTime, c.raw,
+                (SELECT COUNT(*) FROM threads t WHERE t.character_id = c.id) AS threadCount
+         FROM characters c ORDER BY c.last_message_time DESC, c.id`,
+      )
+      .all() as { id: number; name: string; lastMessageTime: number; raw: string; threadCount: number }[];
+    return rows.map((row) => {
+      const character = JSON.parse(row.raw) as Character;
+      return {
+        id: row.id,
+        name: row.name,
+        avatarUrl: character.avatar?.url ?? '',
+        lastMessageTime: row.lastMessageTime,
+        threadCount: row.threadCount,
+      };
+    });
+  }
+
+  getCharacter(id: number): Character | undefined {
+    return parse<Character>(this.db.prepare('SELECT raw FROM characters WHERE id = ?').get(id));
+  }
+
+  allCharacters(): Character[] {
+    return (this.db.prepare('SELECT raw FROM characters ORDER BY id').all() as Row[]).map((row) => JSON.parse(row.raw) as Character);
+  }
+
+  saveCharacter(character: Character): void {
+    fixTypes(character);
+    this.db
+      .prepare('UPDATE characters SET name = ?, last_message_time = ?, raw = ? WHERE id = ?')
+      .run(character.name, character.lastMessageTime ?? 0, JSON.stringify(character), character.id);
+  }
+
+  insertCharacterRow(character: Character): void {
+    fixTypes(character);
+    this.db
+      .prepare('INSERT INTO characters (id, name, last_message_time, raw) VALUES (?, ?, ?, ?)')
+      .run(character.id, character.name, character.lastMessageTime ?? 0, JSON.stringify(character));
+  }
+
+  createCharacter(input: NewCharacter, now = Date.now()): Character {
+    const character = newCharacterRow(input, this.nextId('characters'), now);
+    this.insertCharacterRow(character);
+    return character;
+  }
+
+  deleteCharacter(id: number): void {
+    inTransaction(this.db, () => {
+      for (const thread of this.listThreads(id)) this.deleteThread(thread.id);
+      this.db.prepare('DELETE FROM characters WHERE id = ?').run(id);
+    });
+  }
+
+  // Threads
+
+  listThreads(characterId: number): ThreadSummary[] {
+    const rows = this.db
+      .prepare(
+        `SELECT t.id, t.character_id AS characterId, t.name, t.last_message_time AS lastMessageTime, t.raw,
+                (SELECT COUNT(*) FROM messages m WHERE m.thread_id = t.id) AS messageCount
+         FROM threads t WHERE t.character_id = ? ORDER BY t.last_message_time DESC, t.id DESC`,
+      )
+      .all(characterId) as { id: number; characterId: number; name: string; lastMessageTime: number; raw: string; messageCount: number }[];
+    return rows.map((row) => ({
+      id: row.id,
+      characterId: row.characterId,
+      name: row.name,
+      lastMessageTime: row.lastMessageTime,
+      messageCount: row.messageCount,
+      isFav: (JSON.parse(row.raw) as Thread).isFav === true,
+    }));
+  }
+
+  getThread(id: number): Thread | undefined {
+    return parse<Thread>(this.db.prepare('SELECT raw FROM threads WHERE id = ?').get(id));
+  }
+
+  saveThread(thread: Thread): void {
+    fixTypes(thread);
+    this.db
+      .prepare('UPDATE threads SET character_id = ?, name = ?, last_message_time = ?, raw = ? WHERE id = ?')
+      .run(thread.characterId, thread.name, thread.lastMessageTime ?? 0, JSON.stringify(thread), thread.id);
+  }
+
+  insertThreadRow(thread: Thread): void {
+    fixTypes(thread);
+    this.db
+      .prepare('INSERT INTO threads (id, character_id, name, last_message_time, raw) VALUES (?, ?, ?, ?, ?)')
+      .run(thread.id, thread.characterId, thread.name, thread.lastMessageTime ?? 0, JSON.stringify(thread));
+  }
+
+  // A new thread starts with the character's initial messages, as the Perchance page does.
+  createThread(characterId: number, name?: string, now = Date.now()): Thread {
+    const character = this.getCharacter(characterId);
+    if (!character) throw new Error(`Character ${characterId} not found`);
+    return inTransaction(this.db, () => {
+      const thread = newThreadRow(
+        {
+          characterId,
+          name: name || `Chat ${new Date(now).toISOString().slice(0, 16).replace('T', ' ')}`,
+          loreBookId: this.nextId('threads'),
+          modelName: character.modelName,
+        },
+        this.nextId('threads'),
+        now,
+      );
+      this.insertThreadRow(thread);
+      const authors: Record<string, number> = { ai: characterId, user: -1, system: -2 };
+      for (const initial of character.initialMessages ?? []) {
+        const speaker = authors[initial.author] ?? characterId;
+        this.insertMessage(thread.id, {
+          characterId: speaker,
+          message: initial.content,
+          name: speaker === -2 ? 'Narrator' : null,
+        }, now);
+      }
+      return thread;
+    });
+  }
+
+  deleteThread(id: number): void {
+    this.db.prepare('DELETE FROM messages WHERE thread_id = ?').run(id);
+    this.db.prepare('DELETE FROM threads WHERE id = ?').run(id);
+  }
+
+  // Messages
+
+  listMessages(threadId: number): Message[] {
+    const rows = this.db.prepare('SELECT raw FROM messages WHERE thread_id = ? ORDER BY ord, id').all(threadId) as Row[];
+    return rows.map((row) => JSON.parse(row.raw) as Message);
+  }
+
+  getMessage(id: number): Message | undefined {
+    return parse<Message>(this.db.prepare('SELECT raw FROM messages WHERE id = ?').get(id));
+  }
+
+  saveMessage(message: Message): void {
+    fixTypes(message);
+    this.db
+      .prepare('UPDATE messages SET thread_id = ?, ord = ?, character_id = ?, raw = ? WHERE id = ?')
+      .run(message.threadId, message.order, message.characterId, JSON.stringify(message), message.id);
+  }
+
+  insertMessageRow(message: Message): void {
+    fixTypes(message);
+    this.db
+      .prepare('INSERT INTO messages (id, thread_id, ord, character_id, raw) VALUES (?, ?, ?, ?, ?)')
+      .run(message.id, message.threadId, message.order, message.characterId, JSON.stringify(message));
+  }
+
+  insertMessage(
+    threadId: number,
+    fields: Partial<Message> & { characterId: number; message: string },
+    now = Date.now(),
+  ): Message {
+    const last = this.db.prepare('SELECT MAX(ord) AS ord FROM messages WHERE thread_id = ?').get(threadId) as { ord: number | null };
+    const message = newMessageRow({ ...fields, threadId }, this.nextId('messages'), last.ord === null ? 0 : last.ord + 1, now);
+    this.insertMessageRow(message);
+    return message;
+  }
+
+  deleteMessage(id: number): void {
+    this.db.prepare('DELETE FROM messages WHERE id = ?').run(id);
+  }
+
+  touchThread(threadId: number, now = Date.now()): void {
+    const thread = this.getThread(threadId);
+    if (!thread) return;
+    thread.lastMessageTime = now;
+    this.saveThread(thread);
+    const character = this.getCharacter(thread.characterId);
+    if (character) {
+      character.lastMessageTime = now;
+      this.saveCharacter(character);
+    }
+  }
+
+  // Rows of dump tables the core does not model (lore, summaries, memories, caches, misc).
+
+  rawRows(table: string): RawRow[] {
+    const rows = this.db.prepare('SELECT seq, raw FROM raw_rows WHERE table_name = ? ORDER BY seq').all(table) as { seq: number; raw: string }[];
+    return rows.map((row) => ({ seq: row.seq, row: JSON.parse(row.raw) as Record<string, unknown> }));
+  }
+
+  insertRawRow(table: string, row: Record<string, unknown>): number {
+    const next = this.db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM raw_rows WHERE table_name = ?').get(table) as { seq: number };
+    this.db.prepare('INSERT INTO raw_rows (table_name, seq, raw) VALUES (?, ?, ?)').run(table, next.seq, JSON.stringify(row));
+    return next.seq;
+  }
+
+  updateRawRow(table: string, seq: number, row: Record<string, unknown>): void {
+    this.db.prepare('UPDATE raw_rows SET raw = ? WHERE table_name = ? AND seq = ?').run(JSON.stringify(row), table, seq);
+  }
+
+  deleteRawRow(table: string, seq: number): void {
+    this.db.prepare('DELETE FROM raw_rows WHERE table_name = ? AND seq = ?').run(table, seq);
+  }
+}
+
+export { newMessageRow };
