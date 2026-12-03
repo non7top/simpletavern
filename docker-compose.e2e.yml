@@ -1,0 +1,8 @@
+# Adds host networking so the app in the container can reach a model server on the host's localhost.
+services:
+  dev:
+    network_mode: host
+    labels:
+      local.repo: non7top/simpletavern
+      local.purpose: end-to-end run of the built app against a local model server
+      local.lifecycle: disposable

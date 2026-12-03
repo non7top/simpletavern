@@ -1,0 +1,101 @@
+// Drives the running app over CDP: optional dump round trip, then a chat with streaming, swipes and edits.
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
+import { connect, listTargets, sleep } from './cdp-lib.mjs';
+
+const [rendererPort, inspectPort, profile, dumpFile] = process.argv.slice(2);
+let failures = 0;
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'}: ${name}${detail ? ` (${detail})` : ''}`);
+  if (!ok) failures += 1;
+};
+const sha = (buffer) => crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 16);
+const plain = (buffer) => (buffer[0] === 0x1f && buffer[1] === 0x8b ? zlib.gunzipSync(buffer) : buffer);
+
+const renderer = connect((await listTargets(rendererPort)).find((t) => t.type === 'page' && t.url.startsWith('file://')).webSocketDebuggerUrl);
+const main = connect((await listTargets(inspectPort))[0].webSocketDebuggerUrl);
+
+async function run(cdp, expression, commandLine = false) {
+  const res = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, includeCommandLineAPI: commandLine });
+  const out = res.result;
+  if (out?.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? 'evaluate failed');
+  return out?.result?.value;
+}
+const inApp = (expression) => run(renderer, expression);
+const list = (threadId) => inApp(`window.simpletavern.messages.list(${threadId})`);
+
+console.log('patch dialogs:', await run(main, `(() => {
+  const { dialog } = require('electron');
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [globalThis.__open] });
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: globalThis.__save });
+  return 'ok';
+})()`, true));
+
+if (dumpFile) {
+  await run(main, `globalThis.__open = ${JSON.stringify(dumpFile)}; globalThis.__save = ${JSON.stringify(`${profile}/roundtrip.json.gz`)}; 1`);
+  const preview = await inApp('window.simpletavern.dump.pick()');
+  console.log('preview:', JSON.stringify({ ...preview, fileName: '<hidden>' }));
+  const result = await inApp("window.simpletavern.dump.apply('replace')");
+  console.log('imported:', result.characters, 'characters', result.threads, 'threads', result.messages, 'messages');
+  const saved = await inApp('window.simpletavern.dump.export()');
+  const original = plain(fs.readFileSync(dumpFile));
+  const exported = plain(fs.readFileSync(saved));
+  const identical = Buffer.compare(original, exported) === 0;
+  check('export of an imported dump is byte-identical', identical, `${sha(original)} vs ${sha(exported)}`);
+  if (!identical) fs.writeFileSync('out/e2e/roundtrip.json', exported);
+}
+
+await run(main, `globalThis.__save = ${JSON.stringify(`${profile}/chat-roundtrip.json.gz`)}; 1`);
+const settings = await inApp(`window.simpletavern.settings.save({ baseUrl: 'http://localhost:1234/v1', userName: 'Tester', model: ${JSON.stringify(process.env.E2E_MODEL ?? '')} })`);
+check('settings saved', settings.userName === 'Tester');
+const test = await inApp('window.simpletavern.settings.testConnection()');
+check('model server reachable', test.ok, test.message);
+
+const character = await inApp(`window.simpletavern.characters.create({ name: 'E2E Pirate', roleInstruction: 'You are a cheerful pirate captain. Answer in at most two short sentences.', initialMessages: [{ author: 'ai', content: 'Arr, welcome aboard!' }], maxTokensPerMessage: 120 })`);
+const thread = await inApp(`window.simpletavern.threads.create(${character.id}, 'E2E chat')`);
+let messages = await list(thread.id);
+check('new thread starts with the character greeting', messages.length === 1 && messages[0].message === 'Arr, welcome aboard!');
+
+await inApp('(() => { window.__events = 0; window.simpletavern.on.stream(() => { window.__events += 1; }); })()');
+const sendStart = Date.now();
+await inApp(`window.simpletavern.chat.send(${thread.id}, 'What is your ship called?')`);
+messages = await list(thread.id);
+check('send adds a user message and a reply', messages.length === 3 && messages[1].characterId === -1 && messages[2].message.trim().length > 0, `${Date.now() - sendStart} ms`);
+console.log('reply:', JSON.stringify(messages[2]?.message));
+const events = await inApp('window.__events');
+check('reply was streamed', events > 1, String(events));
+
+await inApp(`window.simpletavern.chat.regenerate(${thread.id})`);
+messages = await list(thread.id);
+check('retry keeps one reply with two variants', messages.length === 3 && messages[2].variants.length === 2, JSON.stringify(messages[2].variants.map((v) => (v === null ? null : 'text'))));
+await inApp(`window.simpletavern.messages.swipe(${messages[2].id}, -1)`);
+const swiped = (await list(thread.id))[2];
+check('swipe changes the shown text', swiped.message !== messages[2].message);
+
+await inApp(`window.simpletavern.chat.send(${thread.id}, '/nar The wind picks up.')`);
+messages = await list(thread.id);
+check('/nar adds a narrator message', messages.at(-1).characterId === -2 && messages.at(-1).message.trim().length > 0, JSON.stringify(messages.at(-1).message.slice(0, 80)));
+
+const exported = await inApp('window.simpletavern.dump.export()');
+check('export writes a file', Boolean(exported) && fs.existsSync(exported), exported);
+
+const origin = await inApp('performance.timeOrigin');
+await renderer.send('Page.reload');
+await sleep(3000);
+check('page reloaded', (await inApp('performance.timeOrigin')) !== origin);
+console.log('model after reload:', JSON.stringify((await inApp('window.simpletavern.settings.get()')).model));
+const ui = await inApp("(() => { const sidebar = document.querySelector('.sidebar')?.innerText ?? ''; return { sidebar: sidebar.length > 0, hasCharacter: sidebar.includes('E2E Pirate') }; })()");
+check('UI lists the character after reload', ui.sidebar && ui.hasCharacter);
+await inApp("(() => { [...document.querySelectorAll('.character-row')].find((b) => b.innerText.includes('E2E Pirate'))?.click(); })()");
+await sleep(1500);
+const view = await inApp("(() => ({ messages: document.querySelectorAll('.message').length, composer: Boolean(document.querySelector('.composer textarea')) }))()");
+check('UI opens the chat and shows messages', view.messages >= 3 && view.composer, JSON.stringify(view));
+console.log('chat head:', JSON.stringify(await inApp("document.querySelector('.chat-head')?.innerText")));
+const shot = await renderer.send('Page.captureScreenshot', { format: 'png' });
+fs.writeFileSync('out/e2e/chat.png', Buffer.from(shot.result.data, 'base64'));
+
+renderer.close();
+main.close();
+console.log(failures ? `${failures} check(s) failed` : 'all checks passed');
+process.exit(failures ? 1 : 0);

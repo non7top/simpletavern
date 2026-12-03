@@ -11,7 +11,7 @@ RUN := $(COMPOSE) run --rm $(RUN_FLAGS)
 # CI sets SERVICE=win so one image does install, checks, bundle and packaging.
 SERVICE ?= dev
 
-.PHONY: help volumes image-dev image-win install lock lint typecheck check build win start smoke stop destroy
+.PHONY: help volumes image-dev image-win install lock npm lint typecheck test check build win start smoke e2e stop destroy
 
 help: ## Show this help
 	@grep -hE '^[a-z][a-z-]*:.*?## ' $(MAKEFILE_LIST) \
@@ -33,13 +33,19 @@ install: volumes ## Install dependencies into the node_modules volume
 lock: volumes ## Update package-lock.json after changing package.json
 	$(RUN) $(SERVICE) npm install
 
+npm: volumes ## Run npm with ARGS="..." in the container
+	$(RUN) $(SERVICE) npm $(ARGS)
+
 lint: volumes ## Run biome
 	$(RUN) $(SERVICE) npm run lint
 
 typecheck: volumes ## Run tsc --noEmit
 	$(RUN) $(SERVICE) npx tsc --noEmit
 
-check: lint typecheck ## Lint and type-check
+test: volumes ## Run vitest
+	$(RUN) $(SERVICE) npm test
+
+check: lint typecheck test ## Lint, type-check and test
 
 build: volumes ## Bundle main, preload and renderer into out/
 	$(RUN) $(SERVICE) npm run build
@@ -54,6 +60,11 @@ start: volumes ## Run the app (needs an X server on $$DISPLAY)
 
 smoke: build ## Start the built app under Xvfb and list its web targets
 	$(RUN) dev xvfb-run -a -s '-screen 0 1400x1000x24' sh scripts/smoke.sh
+
+# Needs a model server on the host's localhost:1234. DUMP_FILE (a host path) adds an import/export round trip.
+E2E_COMPOSE := $(COMPOSE) -f docker-compose.yml -f docker-compose.e2e.yml
+e2e: build ## Drive the built app against a local model server
+	$(E2E_COMPOSE) run --rm $(RUN_FLAGS) $(if $(DUMP_FILE),-v $(abspath $(DUMP_FILE)):/dump-input:ro -e DUMP_FILE=/dump-input) $(if $(E2E_MODEL),-e E2E_MODEL=$(E2E_MODEL)) dev xvfb-run -a -s '-screen 0 1400x1000x24' sh scripts/e2e.sh
 
 stop: ## Stop and remove the containers
 	$(COMPOSE) down

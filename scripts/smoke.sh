@@ -2,7 +2,7 @@
 # Starts the built app, runs scripts/smoke-check.mjs against it, then stops it.
 set -eu
 PORT=9222
-SIMPLETAVERN_REMOTE_DEBUGGING_PORT=$PORT npx electron . > /tmp/simpletavern-smoke.log 2>&1 &
+SIMPLETAVERN_OPEN_PERCHANCE=1 SIMPLETAVERN_REMOTE_DEBUGGING_PORT=$PORT npx electron . > /tmp/simpletavern-smoke.log 2>&1 &
 APP=$!
 trap 'kill $APP 2>/dev/null || true' EXIT
 for i in $(seq 1 40); do
@@ -14,7 +14,7 @@ node scripts/smoke-check.mjs $PORT
 
 # Real key events: F12 with the toolbar focused (menu accelerator), then with the page focused.
 devtools_windows() { xdotool search --name 'Developer Tools' 2>/dev/null | wc -l; }
-MAIN=$(xdotool search --name '^simpletavern$' | head -1)
+MAIN=$(xdotool search --name '^Perchance page$' | head -1)
 xdotool windowfocus "$MAIN"
 sleep 1
 echo "devtools windows at start: $(devtools_windows)"
