@@ -1,0 +1,107 @@
+import type { AddonInfo, Character, Message, Settings, Thread } from '../../shared/types';
+import type { ChatMsg, LlmConfig } from '../core/llm';
+import type { Store } from '../core/store';
+
+export interface AddonManifest {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  apiVersion: 1;
+  requires?: string[];
+  defaultEnabled: boolean;
+  // false for addons the app cannot work without.
+  canDisable?: boolean;
+}
+
+export interface HistoryMessage {
+  id: number;
+  order: number;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  characterId: number;
+  name: string;
+  tokens: number;
+}
+
+export interface PromptSection {
+  id: string;
+  text: string;
+  // 'system' joins the system message; 'beforeLast' is a system note placed before the newest message.
+  position: 'system' | 'beforeLast';
+  // Lower comes first.
+  priority: number;
+}
+
+export interface PromptContext {
+  character: Character;
+  thread: Thread;
+  userName: string;
+  // Messages before the one being generated, oldest first, hidden ones included.
+  messages: Message[];
+  settings: Settings;
+  contextTokens: number;
+  responseTokens: number;
+}
+
+export interface GenerationEvent {
+  threadId: number;
+  messageId: number;
+  contextTokens: number;
+  responseTokens: number;
+}
+
+export interface AddonHooks {
+  promptSections?(context: PromptContext): PromptSection[] | Promise<PromptSection[]>;
+  // Runs before the context fit, in addon order; drop or rewrite messages here.
+  transformHistory?(context: PromptContext, history: HistoryMessage[]): HistoryMessage[] | Promise<HistoryMessage[]>;
+  // The first enabled addon that provides this decides which messages fit the budget.
+  contextFit?(context: PromptContext, history: HistoryMessage[], budgetTokens: number): HistoryMessage[] | Promise<HistoryMessage[]>;
+  afterGenerate?(event: GenerationEvent): void | Promise<void>;
+}
+
+export interface JobSpec {
+  // A job with a key that is already queued or running is not added again.
+  key: string;
+  label: string;
+  run: () => Promise<void>;
+}
+
+export interface ChatOptions {
+  temperature?: number;
+  maxTokens?: number;
+}
+
+export interface AddonContext {
+  id: string;
+  store: Store;
+  log: (message: string) => void;
+  settings: {
+    all: () => Settings;
+    get: <T extends Record<string, unknown>>(defaults: T) => T;
+    set: (patch: Record<string, unknown>) => void;
+  };
+  llm: {
+    config: () => LlmConfig;
+    model: (role: 'main' | 'background') => string;
+    chat: (role: 'main' | 'background', messages: ChatMsg[], options?: ChatOptions) => Promise<string>;
+    embed: (model: string, input: string[]) => Promise<number[][]>;
+    contextTokens: () => Promise<number>;
+  };
+  services: {
+    provide: (name: string, implementation: unknown) => void;
+    use: <T>(name: string) => T | undefined;
+  };
+  jobs: { enqueue: (job: JobSpec) => boolean };
+  ipc: { handle: (verb: string, handler: (args: unknown) => unknown | Promise<unknown>) => void };
+  notify: { threadChanged: (threadId: number) => void };
+  // Applies SQL once per statement list position, for tables named a_<addon id>_*.
+  migrate: (statements: string[]) => void;
+}
+
+export interface AddonModule {
+  manifest: AddonManifest;
+  register: (context: AddonContext) => AddonHooks | undefined;
+}
+
+export type { AddonInfo };

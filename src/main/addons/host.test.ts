@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import { memoryStore } from '../../test/fixture';
+import { ContextInfo } from '../core/context';
+import { SettingsService } from '../core/settings';
+import type { AddonModule } from './api';
+import { AddonHost } from './host';
+
+function setup(modules: AddonModule[]) {
+  const store = memoryStore();
+  const settings = new SettingsService(store);
+  const events: [string, unknown][] = [];
+  const host = new AddonHost({ store, settings, context: new ContextInfo(settings), emit: (c, p) => events.push([c, p]), log: () => undefined }, modules);
+  host.start();
+  return { store, settings, host, events };
+}
+
+const mod = (id: string, extra: Partial<AddonModule['manifest']> = {}, register: AddonModule['register'] = () => undefined): AddonModule => ({
+  manifest: { id, name: id, description: '', version: '1', apiVersion: 1, defaultEnabled: true, ...extra },
+  register,
+});
+
+describe('addon host', () => {
+  it('registers addons after the ones they require', () => {
+    const order: string[] = [];
+    const { host } = setup([
+      mod('b', { requires: ['a'] }, () => void order.push('b')),
+      mod('a', {}, () => void order.push('a')),
+    ]);
+    expect(order).toEqual(['a', 'b']);
+    expect(host.list().every((info) => info.available)).toBe(true);
+  });
+
+  it('leaves addons unavailable when a requirement is missing or disabled', () => {
+    const { host } = setup([mod('b', { requires: ['a'] }), mod('a', { defaultEnabled: false })]);
+    expect(host.list().map((info) => [info.id, info.enabled, info.available])).toEqual([
+      ['b', true, false],
+      ['a', false, false],
+    ]);
+    host.setEnabled('a', true);
+    expect(host.list().every((info) => info.available)).toBe(true);
+  });
+
+  it('refuses to disable required addons', () => {
+    const { host } = setup([mod('core', { canDisable: false })]);
+    expect(() => host.setEnabled('core', false)).toThrow(/cannot be disabled/);
+  });
+
+  it('isolates a failing hook and keeps the others running', async () => {
+    const { host } = setup([
+      mod('bad', {}, () => ({
+        promptSections: () => {
+          throw new Error('boom');
+        },
+      })),
+      mod('good', {}, () => ({ promptSections: () => [{ id: 'g', text: 'hi', position: 'system', priority: 1 }] })),
+    ]);
+    const sections = await host.sections({} as never);
+    expect(sections.map((section) => section.id)).toEqual(['g']);
+    expect(host.errors()[0]).toMatchObject({ addonId: 'bad', hook: 'promptSections', message: 'boom' });
+  });
+
+  it('uses the first enabled contextFit and chains transformHistory', async () => {
+    const { host } = setup([
+      mod('t1', {}, () => ({ transformHistory: (_c, h) => h.slice(1) })),
+      mod('t2', {}, () => ({ transformHistory: (_c, h) => h.slice(1) })),
+      mod('fit1', {}, () => ({ contextFit: (_c, h) => h.slice(-1) })),
+      mod('fit2', {}, () => ({ contextFit: () => [] })),
+    ]);
+    const history = [1, 2, 3, 4].map((id) => ({ id, order: id, role: 'user' as const, content: '', characterId: -1, name: '', tokens: 1 }));
+    expect((await host.transformHistory({} as never, history)).map((m) => m.id)).toEqual([3, 4]);
+    expect((await host.fit({} as never, history, 10)).map((m) => m.id)).toEqual([4]);
+  });
+
+  it('routes addon ipc calls, namespaces migrations and services', async () => {
+    const { host, store } = setup([
+      mod('a', {}, (ctx) => {
+        ctx.ipc.handle('ping', (args) => ({ pong: args }));
+        ctx.migrate(['CREATE TABLE a_a_things (id INTEGER)', 'ALTER TABLE a_a_things ADD COLUMN name TEXT']);
+        ctx.services.provide('thing', { answer: 42 });
+      }),
+      mod('b', { requires: ['a'] }, (ctx) => {
+        ctx.ipc.handle('ask', () => ctx.services.use<{ answer: number }>('thing')?.answer);
+      }),
+    ]);
+    expect(await host.call('a', 'ping', 1)).toEqual({ pong: 1 });
+    expect(await host.call('b', 'ask', null)).toBe(42);
+    expect(store.db.prepare('SELECT schema_version FROM addon_state WHERE id = ?').get('a')).toEqual({ schema_version: 2 });
+    host.start();
+    expect(store.db.prepare('SELECT COUNT(*) AS n FROM a_a_things').get()).toEqual({ n: 0 });
+    await expect(host.call('a', 'missing', null)).rejects.toThrow(/no handler/);
+  });
+
+  it('runs jobs one at a time and ignores duplicates', async () => {
+    const order: string[] = [];
+    const { host } = setup([mod('a')]);
+    const slow = (name: string) => async () => {
+      order.push(`start ${name}`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      order.push(`end ${name}`);
+    };
+    host.jobs.enqueue({ key: 'a:1', label: 'one', run: slow('1') });
+    expect(host.jobs.enqueue({ key: 'a:1', label: 'dup', run: slow('dup') })).toBe(false);
+    host.jobs.enqueue({ key: 'a:2', label: 'two', run: slow('2') });
+    await host.jobs.idle();
+    expect(order).toEqual(['start 1', 'end 1', 'start 2', 'end 2']);
+  });
+});
