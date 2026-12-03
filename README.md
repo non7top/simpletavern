@@ -1,2 +1,20 @@
 # simpletavern
-Desktop chat app for local LLMs that opens Perchance character chat backups
+
+Status: draft. Nothing is built yet; see [project.md](project.md) for the brief and
+[DESIGN.md](DESIGN.md) for the plan.
+
+A small desktop chat app for local LLMs that opens Perchance AI character chat
+backups (the Dexie JSON dumps the Perchance page exports) and keeps going with them
+against an OpenAI-compatible local server such as LM Studio.
+
+Goals, in short:
+
+- Open a Perchance dump: characters, threads, messages (with swipes), lorebooks.
+- Chat with a local model, streaming, with a sliding context window.
+- Summaries, lorebook triggers and memories, like the Perchance page has.
+- Export back to the same dump format so the data is never locked in.
+- Everything local: one library folder holding a SQLite file.
+
+Planned stack, the same as the author's PromptLoom app: Electron, React,
+electron-vite, electron-builder, Node's built-in `node:sqlite`. Development runs in
+Docker through a Makefile; on Windows `npm start` runs it directly.
