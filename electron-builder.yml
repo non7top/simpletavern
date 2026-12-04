@@ -3,11 +3,14 @@ productName: simpletavern
 executableName: simpletavern
 directories:
   output: dist
+  buildResources: build
 
 # electron-vite bundles everything (see electron.vite.config.ts), so no node_modules ship.
 files:
   - out/**/*
   - package.json
+
+afterPack: scripts/afterPack.cjs
 
 win:
   target: nsis
@@ -15,3 +18,12 @@ win:
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
+  include: build/installer.nsh
+
+publish:
+  provider: github
+  owner: non7top
+  repo: simpletavern
+  # electron-builder defaults to a draft release and skips every upload when the existing
+  # release has another type; release-please already made a normal one for the tag.
+  releaseType: release

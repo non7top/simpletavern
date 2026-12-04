@@ -4,6 +4,7 @@ on:
   workflow_run:
     workflows: ["release-please"]
     types: [completed]
+  # Backfill: rebuild and publish an already-tagged release.
   workflow_dispatch:
     inputs:
       tag:
@@ -11,8 +12,8 @@ on:
         required: true
 
 jobs:
-  # A tag made by release-please with GITHUB_TOKEN does not trigger push-tag workflows,
-  # and release-please runs on every push, so look for a tag on the exact commit.
+  # release-please makes its tag with GITHUB_TOKEN, which does not trigger push-tag workflows,
+  # and it runs on every push, so look for a semver tag on the exact commit before building.
   check-release-tag:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
@@ -21,13 +22,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # A backfill builds the dispatch ref, not the tag, so a fix to this workflow takes effect.
+          # workflow_run checks out the default branch tip, not the triggering commit. A backfill
+          # builds the dispatch ref, not the tag, so a fix to this workflow takes effect.
           ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || github.event.workflow_run.head_sha }}
           fetch-depth: 0
           fetch-tags: true
 
       - name: Find a release tag pointing at this commit
         id: find_tag
+        shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
@@ -35,6 +38,7 @@ jobs:
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             TAG="$INPUT_TAG"
           else
+            # No match is the normal case for a non-release merge; || true keeps -e from failing it.
             TAG=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -42,6 +46,8 @@ jobs:
   release:
     needs: check-release-tag
     if: needs.check-release-tag.outputs.tag != ''
+    # Cross-builds the Windows installer under Wine, same container path as `make win`.
+    # build.yml's cosign dry run exercises the signing steps below on every PR.
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -66,14 +72,16 @@ jobs:
       - name: Lint, type-check and test
         run: make check
 
-      - name: Package Windows installer
-        run: make win
+      - name: Publish (build installer + upload to the GitHub release)
+        run: make publish-win
+        env:
+          # electron-builder's GitHub publisher reads GH_TOKEN.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Check the installer carries the tag version
         run: |
-          shopt -s nullglob
-          files=(dist/simpletavern-Setup-"${TAG#v}".exe)
-          if [ "${#files[@]}" -ne 1 ]; then
+          if [ ! -f "dist/simpletavern-Setup-${TAG#v}.exe" ]; then
             echo "expected dist/simpletavern-Setup-${TAG#v}.exe, found: $(ls dist)" >&2
             exit 1
           fi
@@ -82,7 +90,8 @@ jobs:
         working-directory: dist
         run: sha256sum "simpletavern-Setup-${TAG#v}.exe" > SHA256SUMS
 
-      # Attest the final bytes: nothing may rewrite these files afterwards.
+      # Attests both the installer and the exe it installs (a different hash). Must run on the
+      # final bytes: anything that rewrites a file afterwards orphans the attestation.
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v4.2.2
         with:
@@ -93,7 +102,9 @@ jobs:
 
       - uses: sigstore/cosign-installer@v4.1.2
 
+      # Keyless: the job's OIDC token buys a short-lived Fulcio cert and the signature goes to Rekor.
       - name: Sign release artifacts (cosign, keyless)
+        shell: bash
         run: |
           shopt -s nullglob
           signed=0
@@ -106,10 +117,16 @@ jobs:
             exit 1
           fi
 
-      - name: Upload to the release
+      # The installer was uploaded by the publish step; this adds what is made after it.
+      - name: Upload SHA256SUMS and signature bundles to the release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           shopt -s nullglob
-          files=(dist/simpletavern-Setup-*.exe dist/SHA256SUMS dist/*.cosign.bundle)
+          files=(dist/SHA256SUMS dist/*.cosign.bundle)
+          if [ "${#files[@]}" -lt 3 ]; then
+            echo "expected SHA256SUMS and two bundles, found: ${files[*]}" >&2
+            exit 1
+          fi
           gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" "${files[@]}"
