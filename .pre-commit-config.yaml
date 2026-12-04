@@ -1,0 +1,18 @@
+repos:
+  # release-please reads the version bump and changelog from commit subjects, so a malformed one
+  # silently drops the change from the release. Checked at commit-msg, the only cheap place.
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.4.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+
+  - repo: local
+    hooks:
+      - id: lint
+        name: biome lint (docker)
+        description: Run biome lint inside the dev container, same as CI.
+        entry: docker compose run --rm dev npm run lint
+        language: system
+        files: \.(ts|tsx)$
+        pass_filenames: false
