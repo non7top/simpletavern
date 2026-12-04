@@ -170,6 +170,8 @@ if (dumpFile) {
     const avatars = await inApp("(() => { const imgs = [...document.querySelectorAll('.messages img.avatar')]; return { messages: document.querySelectorAll('.message').length, images: imgs.length, loaded: imgs.filter((i) => i.complete && i.naturalWidth > 0).length, letters: document.querySelectorAll('.messages .avatar-letter').length, pictures: document.querySelectorAll('.message-image img').length, picturesLoaded: [...document.querySelectorAll('.message-image img')].filter((i) => i.complete && i.naturalWidth > 0).length, notGenerated: document.querySelectorAll('.image-missing').length, rawTags: [...document.querySelectorAll('.message-text')].filter((n) => n.innerText.includes('<image>')).length }; })()");
     console.log(`imported character ${index + 1} chat avatars:`, JSON.stringify(avatars));
     if (index === 1) {
+      await inApp("document.querySelector('.message-image')?.scrollIntoView({ block: 'center' })");
+      await sleep(500);
       const shot3 = await renderer.send('Page.captureScreenshot', { format: 'png' });
       fs.writeFileSync('out/e2e/imported.png', Buffer.from(shot3.result.data, 'base64'));
     }
