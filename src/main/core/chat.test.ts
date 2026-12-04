@@ -56,6 +56,8 @@ describe('chat service', () => {
     expect(messages.at(-2)?.characterId).toBe(-1);
     expect(messages.at(-1)?.message).toBe('Hello there');
     expect(messages.at(-1)?.characterId).toBe(1);
+    expect(messages.at(-1)?.messageIdsUsed).toContain(messages.at(-2)?.id);
+    expect(messages.at(-1)?.messageIdsUsed).not.toContain(messages.at(-1)?.id);
     expect(events.some(([channel]) => channel === 'stream')).toBe(true);
     expect(afterGenerate).toHaveBeenCalledOnce();
     const sent = requests[0].messages;

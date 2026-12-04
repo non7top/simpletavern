@@ -81,6 +81,8 @@ export interface Message {
   summariesEndingHere: Record<string, string> | null;
   summariesUsed: SummaryUse[] | null;
   loreIdsUsed: number[];
+  messageIdsUsed: number[];
+  memoryQueriesUsed: string[];
   avatar: Avatar;
   $types?: Record<string, string>;
   [key: string]: unknown;

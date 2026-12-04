@@ -175,6 +175,7 @@ export class ChatService {
     };
 
     let failure: unknown = null;
+    let usedIds: number[] = [];
     try {
       const characters = new Map(store.allCharacters().map((candidate) => [candidate.id, candidate]));
       const history = store.listMessages(threadId).filter((message) => message.order < target.order && message.id !== targetId);
@@ -189,6 +190,7 @@ export class ChatService {
         kind,
         instruction,
       });
+      usedIds = prompt.historyIds;
       emitText(true);
       await chatStream(
         context.config(),
@@ -215,6 +217,7 @@ export class ChatService {
     const saved = store.getMessage(targetId);
     if (!saved) return;
     saved.message = text;
+    saved.messageIdsUsed = usedIds;
     fixTypes(saved);
     store.saveMessage(saved);
     store.touchThread(threadId);

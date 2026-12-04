@@ -21,6 +21,7 @@ export interface PromptInput {
 
 export interface AssembledPrompt {
   messages: ChatMsg[];
+  historyIds: number[];
   systemTokens: number;
   historyTokens: number;
   droppedMessages: number;
@@ -122,6 +123,7 @@ export async function assemblePrompt(host: AddonHost, input: PromptInput): Promi
   const macro = (text: string) => applyMacros(text, character.name, userName);
   return {
     messages: messages.map((message) => ({ ...message, content: macro(message.content) })),
+    historyIds: history.map((message) => message.id),
     systemTokens: fixedTokens,
     historyTokens: history.reduce((sum, message) => sum + message.tokens, 0),
     droppedMessages: before - history.length,
