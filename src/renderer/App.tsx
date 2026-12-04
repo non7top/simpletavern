@@ -18,7 +18,7 @@ import ChatView from './ChatView';
 import ImportDialog from './ImportDialog';
 import SettingsDialog from './SettingsDialog';
 import Sidebar from './Sidebar';
-import { AddonsContext } from './slots';
+import { AddonsContext, Slot } from './slots';
 import { api, errorText } from './util';
 
 const loadId = (key: string): number | null => {
@@ -45,6 +45,7 @@ export default function App() {
   const [preview, setPreview] = useState<DumpPreview | null>(null);
   const [notice, setNotice] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
+  const [loreLookup, setLoreLookup] = useState(false);
 
   const say = useCallback((text: string) => setNotice(text), []);
 
@@ -79,7 +80,11 @@ export default function App() {
       void loadThreads();
       setRefreshKey((value) => value + 1);
     });
-    const offMenu = api.on.menu((command) => (command === 'import' ? void startImport() : void startExport()));
+    const offMenu = api.on.menu((command) => {
+      if (command === 'import') void startImport();
+      else if (command === 'export') void startExport();
+      else setLoreLookup(true);
+    });
     return () => {
       offJobs();
       offFailures();
@@ -148,6 +153,12 @@ export default function App() {
 
   const charactersById = useMemo(() => allCharacters, [allCharacters]);
 
+  useEffect(() => {
+    if (!loreLookup || addons.length === 0 || addons.some((addon) => addon.id === 'lookup' && addon.enabled && addon.available)) return;
+    setLoreLookup(false);
+    say('Turn on the Lore lookup addon in Settings first.');
+  }, [loreLookup, addons, say]);
+
   if (!settings) return <div className="splash">Loading...</div>;
 
   return (
@@ -211,6 +222,7 @@ export default function App() {
             </button>
           </div>
         )}
+        {loreLookup && <Slot name="tools.dialog" addonId="lookup" props={{ threadId, onClose: () => setLoreLookup(false) }} />}
         {preview && <ImportDialog preview={preview} onClose={() => setPreview(null)} onDone={finishImport} />}
         {dialog === 'settings' && (
           <SettingsDialog

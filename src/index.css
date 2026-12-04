@@ -159,6 +159,15 @@ textarea { resize: vertical; }
 .backdrop { position: fixed; inset: 0; background: rgba(20, 28, 50, 0.45); display: flex; align-items: center; justify-content: center; z-index: 10; }
 .dialog { background: var(--panel); border-radius: 10px; width: min(520px, 92vw); max-height: 88vh; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(20, 30, 60, 0.3); }
 .dialog-wide { width: min(720px, 94vw); }
+.dialog-split { width: min(1100px, 96vw); }
+.lookup-split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.lookup-split > label textarea { width: 100%; min-height: 340px; resize: vertical; }
+.lookup-entries textarea { width: 100%; min-height: 90px; }
+.lookup-entries { max-height: 340px; overflow-y: auto; }
+.lookup-cover { height: 96px; border-radius: 4px; }
+.lookup-instruction { width: 100%; resize: vertical; }
+.lookup-name { flex: 1 1 0; width: auto; min-width: 0; }
+@media (max-width: 760px) { .lookup-split { grid-template-columns: 1fr; } }
 .dialog-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); }
 .dialog-body { padding: 14px 16px; overflow-y: auto; }
 .form { display: flex; flex-direction: column; gap: 10px; }

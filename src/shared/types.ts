@@ -298,7 +298,7 @@ export interface SimpletavernApi {
     stream: (callback: (event: StreamEvent) => void) => () => void;
     threadChanged: (callback: (threadId: number) => void) => () => void;
     libraryChanged: (callback: () => void) => () => void;
-    menu: (callback: (command: 'import' | 'export') => void) => () => void;
+    menu: (callback: (command: 'import' | 'export' | 'lore-lookup') => void) => () => void;
     jobs: (callback: (jobs: JobInfo[]) => void) => () => void;
     failures: (callback: (list: WriteFailure[]) => void) => () => void;
   };

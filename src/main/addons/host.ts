@@ -92,6 +92,7 @@ export class AddonHost {
       id,
       store,
       log: (message) => (this.deps.log ?? console.log)(`[${id}] ${message}`),
+      fetch: fetchImpl,
       settings: {
         all: () => settings.get(),
         get: <T extends Record<string, unknown>>(defaults: T): T => ({ ...defaults, ...(settings.get().addonSettings[id] ?? {}) }) as T,
