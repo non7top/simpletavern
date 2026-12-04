@@ -2,6 +2,7 @@ import type { Message, StreamEvent } from '../../shared/types';
 import { fixTypes } from './rows';
 import type { AddonHost } from '../addons/host';
 import type { ContextInfo } from './context';
+import type { WriteFailures } from './failures';
 import { chatStream } from './llm';
 import { assemblePrompt, type GenerationKind } from './prompt';
 import type { SettingsService } from './settings';
@@ -13,6 +14,7 @@ export interface ChatDeps {
   host: AddonHost;
   settings: SettingsService;
   context: ContextInfo;
+  failures: WriteFailures;
   emit: (channel: string, payload: unknown) => void;
   fetchImpl?: typeof fetch;
 }
@@ -145,7 +147,7 @@ export class ChatService {
   }
 
   private async generate(threadId: number, targetId: number, kind: GenerationKind, instruction: string, undo: () => void, speakerId?: number): Promise<void> {
-    const { store, host, settings, context, emit } = this.deps;
+    const { store, host, settings, context, emit, failures } = this.deps;
     const fail = (error: unknown): never => {
       undo();
       emit('thread-changed', threadId);
@@ -214,13 +216,24 @@ export class ChatService {
       emit('thread-changed', threadId);
       return;
     }
-    const saved = store.getMessage(targetId);
-    if (!saved) return;
-    saved.message = text;
-    saved.messageIdsUsed = usedIds;
-    fixTypes(saved);
-    store.saveMessage(saved);
-    store.touchThread(threadId);
+    const persist = () => {
+      const saved = store.getMessage(targetId);
+      if (!saved) return false;
+      saved.message = text;
+      saved.messageIdsUsed = usedIds;
+      fixTypes(saved);
+      store.saveMessage(saved);
+      store.touchThread(threadId);
+      return true;
+    };
+    let stored: boolean;
+    try {
+      stored = failures.guard(`message:${targetId}`, `Reply in "${thread.name}"`, persist, { messageId: targetId, text });
+    } catch (error) {
+      emit('thread-changed', threadId);
+      throw error;
+    }
+    if (!stored) return;
     emit('thread-changed', threadId);
     emit('library-changed', null);
     await host.afterGenerate({ threadId, messageId: targetId, contextTokens, responseTokens });

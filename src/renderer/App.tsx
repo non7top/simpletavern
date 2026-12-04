@@ -1,5 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { AddonInfo, Character, CharacterSummary, DumpPreview, ImportResult, JobInfo, Settings, Thread, ThreadSummary } from '../shared/types';
+import type {
+  AddonInfo,
+  Character,
+  CharacterSummary,
+  DumpPreview,
+  ImportResult,
+  JobInfo,
+  LibraryStatus,
+  Settings,
+  Thread,
+  ThreadSummary,
+  WriteFailure,
+} from '../shared/types';
+import Banners from './Banners';
 import CharacterDialog from './CharacterDialog';
 import ChatView from './ChatView';
 import ImportDialog from './ImportDialog';
@@ -25,6 +38,8 @@ export default function App() {
   const [allCharacters, setAllCharacters] = useState<Map<number, Character>>(new Map());
   const [thread, setThread] = useState<Thread | null>(null);
   const [jobs, setJobs] = useState<JobInfo[]>([]);
+  const [library, setLibrary] = useState<LibraryStatus | null>(null);
+  const [failures, setFailures] = useState<WriteFailure[]>([]);
   const [dialog, setDialog] = useState<'settings' | 'character' | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [preview, setPreview] = useState<DumpPreview | null>(null);
@@ -51,8 +66,15 @@ export default function App() {
     void loadCharacters();
     void loadThreads();
     void api.jobs.list().then(setJobs);
+    void api.library.status().then(setLibrary);
+    void api.failures.list().then(setFailures);
     const offJobs = api.on.jobs(setJobs);
+    const offFailures = api.on.failures((list) => {
+      setFailures(list);
+      void api.library.status().then(setLibrary);
+    });
     const offLibrary = api.on.libraryChanged(() => {
+      void api.library.status().then(setLibrary);
       void loadCharacters();
       void loadThreads();
       setRefreshKey((value) => value + 1);
@@ -60,6 +82,7 @@ export default function App() {
     const offMenu = api.on.menu((command) => (command === 'import' ? void startImport() : void startExport()));
     return () => {
       offJobs();
+      offFailures();
       offLibrary();
       offMenu();
     };
@@ -169,6 +192,7 @@ export default function App() {
           onSettings={() => setDialog('settings')}
         />
         <main className="main">
+          <Banners status={library} failures={failures} onNotice={say} />
           {thread ? (
             <ChatView key={thread.id} thread={thread} character={character} characters={charactersById} settings={settings} refreshKey={refreshKey} onNotice={say} />
           ) : (

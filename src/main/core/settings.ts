@@ -15,11 +15,21 @@ export const DEFAULT_SETTINGS: Settings = {
 export class SettingsService {
   private cache: Settings | null = null;
 
-  constructor(private store: Store) {}
+  // `tolerateReadErrors` is for a damaged library opened read-only: unreadable settings fall back to the defaults instead of stopping the app.
+  constructor(
+    private store: Store,
+    private tolerateReadErrors = false,
+  ) {}
 
   get(): Settings {
     if (!this.cache) {
-      const saved = this.store.getKv('settings');
+      let saved: string | undefined;
+      try {
+        saved = this.store.getKv('settings');
+      } catch (error) {
+        if (!this.tolerateReadErrors) throw error;
+        return { ...DEFAULT_SETTINGS };
+      }
       this.cache = { ...DEFAULT_SETTINGS, ...(saved ? (JSON.parse(saved) as Partial<Settings>) : {}) };
     }
     return this.cache;

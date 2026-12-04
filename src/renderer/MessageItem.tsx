@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Message } from '../shared/types';
+import type { ListedMessage, Message } from '../shared/types';
 import Avatar from './Avatar';
 import { formatText, macros } from './format';
 import { imageSource, savedImages, splitImages } from './images';
@@ -11,7 +11,7 @@ export interface Speaker {
 }
 
 interface Props {
-  message: Message;
+  message: ListedMessage;
   text: string;
   speaker: Speaker;
   characterName: string;
@@ -58,6 +58,11 @@ export default function MessageItem(props: Props) {
         <div className="message-meta">
           <span className="speaker">{speaker.name}</span>
           {message.instruction && <span className="hint" title={message.instruction}>instruction</span>}
+          {message.unsaved && (
+            <span className="unsaved" title="This text is only in memory: the library could not be written. See the banner above.">
+              not saved
+            </span>
+          )}
         </div>
         {editing === null ? (
           <div className="message-text">

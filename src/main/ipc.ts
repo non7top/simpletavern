@@ -7,12 +7,18 @@ import type {
   DumpPreview,
   ImportMode,
   ImportResult,
+  LibraryStatus,
+  ListedMessage,
   NewCharacter,
   Settings,
 } from '../shared/types';
 import type { AddonHost } from './addons/host';
 import type { ChatService } from './core/chat';
 import type { ContextInfo } from './core/context';
+import { backupDb, backupDirFor, pruneBackups } from './core/db';
+import type { WriteFailures } from './core/failures';
+import { databaseFile } from './core/openLibrary';
+import { stamp, writeFileVerified } from './core/storage';
 import { exportDumpBuffer, importDump, type ParsedDump, parseDumpBuffer, previewDump } from './core/dump';
 import { listModels } from './core/llm';
 import type { SettingsService } from './core/settings';
@@ -25,6 +31,8 @@ export interface IpcDeps {
   context: ContextInfo;
   host: AddonHost;
   chat: ChatService;
+  failures: WriteFailures;
+  status: () => LibraryStatus;
   libraryPath: string;
   chooseLibrary: () => Promise<void>;
 }
@@ -39,12 +47,22 @@ const str = (value: unknown): string => {
 };
 
 export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) => void {
-  const { store, settings, context, host, chat } = deps;
+  const { store, settings, context, host, chat, failures } = deps;
   let pending: { dump: ParsedDump; fileName: string } | null = null;
 
   const emit = (channel: string, payload: unknown) => {
     const win = deps.window();
     if (win && !win.isDestroyed()) win.webContents.send(`ev:${channel}`, payload);
+  };
+
+  const writable = () => {
+    const status = deps.status();
+    if (status.readOnly) throw new Error(`The library is read-only (${status.reason ?? 'opened read-only'}). Changes cannot be saved.`);
+  };
+  // A write that fails for storage reasons is remembered under `key`, so the window can show it and offer a retry.
+  const write = <T>(key: string, label: string, fn: () => T, retained?: { messageId: number; text: string }): T => {
+    writable();
+    return failures.guard(key, label, fn, retained);
   };
 
   // Only the app window may call in; other web contents (the Perchance page) never get a handler.
@@ -57,7 +75,7 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
 
   handle('settings:get', () => settings.get());
   handle('settings:save', (patch) => {
-    const saved = settings.save(patch as Partial<Settings>);
+    const saved = write('settings', 'Settings', () => settings.save(patch as Partial<Settings>));
     context.forget();
     return saved;
   });
@@ -79,6 +97,7 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
   });
 
   handle('library:path', () => deps.libraryPath);
+  handle('library:status', () => deps.status());
   handle('library:choose', () => deps.chooseLibrary());
 
   handle('dump:pick', async (): Promise<DumpPreview | null> => {
@@ -98,7 +117,18 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
   handle('dump:apply', (mode): ImportResult => {
     if (!pending) throw new Error('No export was picked');
     if (mode !== 'merge' && mode !== 'replace') throw new Error('Unknown import mode');
-    const result = importDump(store, pending.dump, mode as ImportMode);
+    writable();
+    if (mode === 'replace' && store.hasData()) {
+      const directory = backupDirFor(databaseFile(deps.libraryPath));
+      try {
+        backupDb(store.db, directory, `before-import-${stamp()}`);
+        pruneBackups(directory, 'before-import-', 3);
+      } catch (error) {
+        throw new Error(`The library could not be backed up first, so nothing was replaced: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    const picked = pending.dump;
+    const result = write('import', 'Import', () => importDump(store, picked, mode as ImportMode));
     pending = null;
     emit('library-changed', null);
     return result;
@@ -112,14 +142,14 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     };
     const chosen = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
     if (chosen.canceled || !chosen.filePath) return null;
-    fs.writeFileSync(chosen.filePath, exportDumpBuffer(store, chosen.filePath.endsWith('.gz')));
+    writeFileVerified(chosen.filePath, exportDumpBuffer(store, chosen.filePath.endsWith('.gz')));
     return chosen.filePath;
   });
 
   handle('characters:list', () => store.listCharacters());
   handle('characters:get', (id) => store.getCharacter(num(id)) ?? null);
   handle('characters:create', (input) => {
-    const created = store.createCharacter(input as NewCharacter);
+    const created = write('character:new', 'New character', () => store.createCharacter(input as NewCharacter));
     emit('library-changed', null);
     return created;
   });
@@ -127,11 +157,12 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     const next = incoming as Character;
     const existing = store.getCharacter(num(next.id));
     if (!existing) throw new Error('Character not found');
-    store.saveCharacter({ ...existing, ...next, id: existing.id });
+    write(`character:${existing.id}`, `Character "${existing.name}"`, () => store.saveCharacter({ ...existing, ...next, id: existing.id }));
     emit('library-changed', null);
   });
   handle('characters:delete', (id) => {
-    store.deleteCharacter(num(id));
+    const characterId = num(id);
+    write(`character:${characterId}`, 'Deleting a character', () => store.deleteCharacter(characterId));
     emit('library-changed', null);
   });
 
@@ -139,7 +170,7 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
   handle('threads:listAll', () => store.listAllThreads());
   handle('threads:get', (id) => store.getThread(num(id)) ?? null);
   handle('threads:create', (characterId, name) => {
-    const thread = store.createThread(num(characterId), typeof name === 'string' ? name : undefined);
+    const thread = write('thread:new', 'New chat', () => store.createThread(num(characterId), typeof name === 'string' ? name : undefined));
     emit('library-changed', null);
     return thread;
   });
@@ -147,34 +178,60 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     const thread = store.getThread(num(id));
     if (!thread) throw new Error('Thread not found');
     thread.name = str(name).trim() || thread.name;
-    store.saveThread(thread);
+    write(`thread:${thread.id}`, `Renaming a chat`, () => store.saveThread(thread));
     emit('library-changed', null);
   });
   handle('threads:delete', (id) => {
-    chat.stop(num(id));
-    store.deleteThread(num(id));
+    const threadId = num(id);
+    chat.stop(threadId);
+    write(`thread:${threadId}`, 'Deleting a chat', () => store.deleteThread(threadId));
     emit('library-changed', null);
   });
 
-  handle('messages:list', (threadId) => store.listMessages(num(threadId)));
+  handle('messages:list', (threadId) =>
+    store.listMessages(num(threadId)).map((message): ListedMessage => {
+      const text = failures.pendingText(message.id);
+      return text === null ? message : { ...message, message: text, unsaved: true };
+    }),
+  );
   handle('messages:edit', (id, text) => {
     const message = store.getMessage(num(id));
     if (!message) throw new Error('Message not found');
-    message.message = str(text);
-    store.saveMessage(message);
+    const edited = str(text);
+    write(
+      `message:${message.id}`,
+      'Edit of a message',
+      () => {
+        const current = store.getMessage(message.id);
+        if (!current) return;
+        current.message = edited;
+        store.saveMessage(current);
+      },
+      { messageId: message.id, text: edited },
+    );
     emit('thread-changed', message.threadId);
   });
   handle('messages:delete', (id) => {
     const message = store.getMessage(num(id));
     if (!message) return;
-    store.deleteMessage(message.id);
+    write(`message-delete:${message.id}`, 'Deleting a message', () => store.deleteMessage(message.id));
+    failures.clear(`message:${message.id}`);
     emit('thread-changed', message.threadId);
     emit('library-changed', null);
   });
-  handle('messages:swipe', (id, direction) => chat.swipe(num(id), num(direction) < 0 ? -1 : 1));
+  handle('messages:swipe', (id, direction) => {
+    const messageId = num(id);
+    write(`message-swipe:${messageId}`, 'Switching a reply version', () => chat.swipe(messageId, num(direction) < 0 ? -1 : 1));
+  });
 
-  handle('chat:send', (threadId, text) => chat.send(num(threadId), str(text)));
-  handle('chat:regenerate', (threadId) => chat.regenerate(num(threadId)));
+  handle('chat:send', (threadId, text) => {
+    writable();
+    return chat.send(num(threadId), str(text));
+  });
+  handle('chat:regenerate', (threadId) => {
+    writable();
+    return chat.regenerate(num(threadId));
+  });
   handle('chat:stop', (threadId) => chat.stop(num(threadId)));
   handle('chat:is-generating', (threadId) => chat.isGenerating(num(threadId)));
 
@@ -185,6 +242,13 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
   handle('addons:call', (id, verb, args) => host.call(str(id), str(verb), args));
   handle('addons:errors', () => host.errors());
   handle('jobs:list', () => host.jobs.list());
+
+  handle('failures:list', () => failures.list());
+  handle('failures:retry', (id) => {
+    failures.retry(num(id));
+    emit('library-changed', null);
+  });
+  handle('failures:dismiss', (id) => failures.dismiss(num(id)));
 
   return emit;
 }

@@ -3,6 +3,7 @@ import type { AddonHost } from '../addons/host';
 import { makeDumpJson, memoryStore } from '../../test/fixture';
 import { ChatService } from './chat';
 import { ContextInfo } from './context';
+import { WriteFailures } from './failures';
 import { importDump, parseDumpBuffer } from './dump';
 import { SettingsService } from './settings';
 
@@ -29,6 +30,7 @@ function setup(respond: (body: { messages: { role: string; content: string }[] }
     return respond(body);
   }) as unknown as typeof fetch;
   const events: [string, unknown][] = [];
+  const failures = new WriteFailures();
   const afterGenerate = vi.fn();
   const host = {
     sections: async () => [],
@@ -41,11 +43,32 @@ function setup(respond: (body: { messages: { role: string; content: string }[] }
     host,
     settings,
     context: new ContextInfo(settings, fetchImpl),
+    failures,
     emit: (channel, payload) => events.push([channel, payload]),
     fetchImpl,
   });
-  return { store, chat, requests, events, afterGenerate, settings };
+  return { store, chat, requests, events, afterGenerate, settings, failures };
 }
+
+describe('chat service storage failures', () => {
+  it('keeps a reply that could not be saved, marks it, and saves it on retry', async () => {
+    const { store, chat, failures, afterGenerate } = setup(() => sseBody('Hello', ' there'));
+    const real = store.saveMessage.bind(store);
+    const spy = vi.spyOn(store, 'saveMessage').mockImplementationOnce(() => {
+      throw Object.assign(new Error('database or disk is full'), { errcode: 13 });
+    });
+    await expect(chat.send(1, 'Hi!')).rejects.toThrow(/disk is full/);
+    const reply = store.listMessages(1).at(-1);
+    expect(reply?.message).toBe('');
+    expect(failures.list()).toHaveLength(1);
+    expect(failures.pendingText(reply?.id ?? 0)).toBe('Hello there');
+    expect(afterGenerate).not.toHaveBeenCalled();
+    spy.mockImplementation(real);
+    failures.retry(failures.list()[0].id);
+    expect(store.getMessage(reply?.id ?? 0)?.message).toBe('Hello there');
+    expect(failures.list()).toEqual([]);
+  });
+});
 
 describe('chat service', () => {
   it('adds the user message and streams a reply into a new message', async () => {

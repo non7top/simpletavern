@@ -1,15 +1,20 @@
 import { app, BrowserWindow, dialog, Menu, shell } from 'electron';
+import type { LibraryStatus } from './shared/types';
 import path from 'node:path';
 import { AddonHost } from './main/addons/host';
 import { ADDONS } from './addons';
 import { ChatService } from './main/core/chat';
 import { ContextInfo } from './main/core/context';
-import { openDb } from './main/core/db';
+import { WriteFailures } from './main/core/failures';
 import { SettingsService } from './main/core/settings';
+import { freeBytes, MB } from './main/core/storage';
 import { Store } from './main/core/store';
 import { registerIpc } from './main/ipc';
-import { databaseFile, getLibraryPath, setLibraryPath } from './main/library';
+import { getLibraryPath, setLibraryPath } from './main/library';
 import { openPerchanceWindow, perchanceWindowFocused, togglePerchanceDevConsole } from './main/perchanceWindow';
+import { openLibraryInteractive } from './main/startup';
+
+const LOW_DISK_MB = 200;
 
 // Containers often cannot start a GPU process at all.
 if (process.env.SIMPLETAVERN_DISABLE_GPU) {
@@ -57,15 +62,34 @@ function toggleDevConsole(): void {
   mainWindow?.webContents.toggleDevTools();
 }
 
-app.whenReady().then(() => {
-  const libraryPath = getLibraryPath();
-  const store = new Store(openDb(databaseFile(libraryPath)));
-  const settings = new SettingsService(store);
+async function boot(): Promise<void> {
+  const opened = await openLibraryInteractive(getLibraryPath());
+  if (!opened) {
+    app.quit();
+    return;
+  }
+  const libraryPath = opened.path;
+  const store = new Store(opened.db);
+  const settings = new SettingsService(store, opened.readOnly);
   const context = new ContextInfo(settings);
   let emit: (channel: string, payload: unknown) => void = () => undefined;
+  const failures = new WriteFailures((list) => emit('failures', list));
   const host = new AddonHost({ store, settings, context, emit: (channel, payload) => emit(channel, payload) }, ADDONS);
   host.start();
-  const chat = new ChatService({ store, host, settings, context, emit: (channel, payload) => emit(channel, payload) });
+  const chat = new ChatService({ store, host, settings, context, failures, emit: (channel, payload) => emit(channel, payload) });
+  const status = (): LibraryStatus => {
+    const free = freeBytes(libraryPath);
+    const warnings = [...opened.warnings];
+    if (!opened.readOnly && free !== null && free < LOW_DISK_MB * MB) warnings.push(`Only ${Math.floor(free / MB)} MB are free on the library disk.`);
+    return { path: libraryPath, readOnly: opened.readOnly, reason: opened.reason, warnings };
+  };
+  app.on('before-quit', () => {
+    try {
+      opened.db.close();
+    } catch {
+      // Already closed or unusable; nothing more to save.
+    }
+  });
 
   const chooseLibrary = async () => {
     const chosen = await dialog.showOpenDialog({
@@ -79,7 +103,7 @@ app.whenReady().then(() => {
     app.exit(0);
   };
 
-  emit = registerIpc({ window: () => mainWindow, store, settings, context, host, chat, libraryPath, chooseLibrary });
+  emit = registerIpc({ window: () => mainWindow, store, settings, context, host, chat, failures, status, libraryPath, chooseLibrary });
 
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
@@ -118,6 +142,14 @@ app.whenReady().then(() => {
 
   mainWindow = createWindow();
   if (process.env.SIMPLETAVERN_OPEN_PERCHANCE) openPerchanceWindow();
-});
+}
+
+app
+  .whenReady()
+  .then(boot)
+  .catch((error) => {
+    dialog.showErrorBox('simpletavern could not start', error instanceof Error ? error.message : String(error));
+    app.exit(1);
+  });
 
 app.on('window-all-closed', () => app.quit());

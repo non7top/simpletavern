@@ -11,7 +11,7 @@ OpenAI-compatible local server such as LM Studio.
 - Swipes: retry adds a version to the newest reply; arrows switch between versions.
 - Export back to the same format. The export of an imported file is byte-identical until you change something.
 - Addons for everything beyond the core: sliding context window, summaries, lorebook. See [docs/ADDONS.md](docs/ADDONS.md).
-- Everything local: one library folder holding a SQLite file.
+- Everything local: one library folder holding a SQLite file. It is checked on start, backed up daily (last 7) and before a replacing import or a schema update (`backups/` in the library folder), and opens read-only when the folder cannot be written. A write that fails (disk full, permissions) is listed in a banner with a retry, and a reply that could not be saved stays on screen marked "not saved".
 
 First run: open Settings, set the server address (LM Studio is `http://localhost:1234/v1`), pick a
 model or leave it empty to use the one the server has loaded, then Import or New character.
@@ -27,6 +27,7 @@ Everything runs in containers; the only host requirements are Docker and make.
     make start      # run the app; needs an X server (WSLg works)
     make e2e        # drive the built app against a model server on the host's localhost:1234
     make smoke      # exercise the Perchance reference window and F12
+    make storage    # start the built app on read-only, damaged and missing library folders
     make win        # Windows installer into dist/ (Wine)
 
 `make e2e` takes `E2E_MODEL=<model key>` and `DUMP_FILE=<path to an export>`; with a dump it also

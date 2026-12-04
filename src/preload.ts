@@ -19,7 +19,7 @@ const api: SimpletavernApi = {
     listModels: call('settings:models'),
     testConnection: call('settings:test'),
   },
-  library: { path: call('library:path'), choose: call('library:choose') },
+  library: { path: call('library:path'), status: call('library:status'), choose: call('library:choose') },
   dump: { pick: call('dump:pick'), apply: call('dump:apply'), export: call('dump:export') },
   characters: {
     list: call('characters:list'),
@@ -55,12 +55,14 @@ const api: SimpletavernApi = {
     errors: call('addons:errors'),
   },
   jobs: { list: call('jobs:list') },
+  failures: { list: call('failures:list'), retry: call('failures:retry'), dismiss: call('failures:dismiss') },
   on: {
     stream: (callback) => subscribe('stream', callback),
     threadChanged: (callback) => subscribe('thread-changed', callback),
     libraryChanged: (callback) => subscribe('library-changed', callback),
     menu: (callback) => subscribe('menu', callback),
     jobs: (callback) => subscribe('jobs', callback),
+    failures: (callback) => subscribe('failures', callback),
   },
 };
 

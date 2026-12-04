@@ -1,5 +1,6 @@
 import type { AddonError, AddonInfo, JobInfo, Settings } from '../../shared/types';
 import type { ContextInfo } from '../core/context';
+import { inTransaction } from '../core/db';
 import { type ChatMsg, chatOnce, embed } from '../core/llm';
 import type { SettingsService } from '../core/settings';
 import type { Store } from '../core/store';
@@ -121,10 +122,12 @@ export class AddonHost {
       migrate: (statements) => {
         const row = store.db.prepare('SELECT schema_version FROM addon_state WHERE id = ?').get(id) as { schema_version: number } | undefined;
         for (let version = row?.schema_version ?? 0; version < statements.length; version++) {
-          store.db.exec(statements[version]);
-          store.db
-            .prepare('INSERT INTO addon_state (id, schema_version) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET schema_version = excluded.schema_version')
-            .run(id, version + 1);
+          inTransaction(store.db, () => {
+            store.db.exec(statements[version]);
+            store.db
+              .prepare('INSERT INTO addon_state (id, schema_version) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET schema_version = excluded.schema_version')
+              .run(id, version + 1);
+          });
         }
       },
     };
