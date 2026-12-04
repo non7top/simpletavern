@@ -1,0 +1,164 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { AddonHost } from '../addons/host';
+import { makeDumpJson, memoryStore } from '../../test/fixture';
+import { ChatService } from './chat';
+import { ContextInfo } from './context';
+import { importDump, parseDumpBuffer } from './dump';
+import { SettingsService } from './settings';
+
+const sseBody = (...parts: string[]) =>
+  new Response(
+    new ReadableStream({
+      start(controller) {
+        for (const part of parts) controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta: { content: part } }] })}\n\n`));
+        controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
+        controller.close();
+      },
+    }),
+  );
+
+function setup(respond: (body: { messages: { role: string; content: string }[] }) => Response) {
+  const store = memoryStore();
+  importDump(store, parseDumpBuffer(Buffer.from(makeDumpJson())), 'replace');
+  const settings = new SettingsService(store);
+  settings.save({ model: 'test-model', contextTokens: 4096, userName: 'Sam' });
+  const requests: { messages: { role: string; content: string }[] }[] = [];
+  const fetchImpl = (async (_url: string, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    requests.push(body);
+    return respond(body);
+  }) as unknown as typeof fetch;
+  const events: [string, unknown][] = [];
+  const afterGenerate = vi.fn();
+  const host = {
+    sections: async () => [],
+    transformHistory: async (_context: unknown, history: unknown) => history,
+    fit: async (_context: unknown, history: unknown) => history,
+    afterGenerate,
+  } as unknown as AddonHost;
+  const chat = new ChatService({
+    store,
+    host,
+    settings,
+    context: new ContextInfo(settings, fetchImpl),
+    emit: (channel, payload) => events.push([channel, payload]),
+    fetchImpl,
+  });
+  return { store, chat, requests, events, afterGenerate, settings };
+}
+
+describe('chat service', () => {
+  it('adds the user message and streams a reply into a new message', async () => {
+    const { store, chat, requests, events, afterGenerate } = setup(() => sseBody('Hello', ' there'));
+    await chat.send(1, 'Hi!');
+    const messages = store.listMessages(1);
+    expect(messages.at(-2)?.message).toBe('Hi!');
+    expect(messages.at(-2)?.characterId).toBe(-1);
+    expect(messages.at(-1)?.message).toBe('Hello there');
+    expect(messages.at(-1)?.characterId).toBe(1);
+    expect(messages.at(-1)?.messageIdsUsed).toContain(messages.at(-2)?.id);
+    expect(messages.at(-1)?.messageIdsUsed).not.toContain(messages.at(-1)?.id);
+    expect(events.some(([channel]) => channel === 'stream')).toBe(true);
+    expect(afterGenerate).toHaveBeenCalledOnce();
+    const sent = requests[0].messages;
+    expect(sent[0].role).toBe('system');
+    expect(sent.some((message) => message.role === 'user' && message.content === 'Hi!')).toBe(true);
+    expect(chat.isGenerating(1)).toBe(false);
+  });
+
+  it('writes a narrator message for /nar and stores the instruction', async () => {
+    const { store, chat, requests } = setup(() => sseBody('Rain falls.'));
+    await chat.send(1, '/nar a storm rolls in');
+    const last = store.listMessages(1).at(-1);
+    expect(last?.characterId).toBe(-2);
+    expect(last?.name).toBe('Narrator');
+    expect(last?.instruction).toBe('a storm rolls in');
+    expect(last?.message).toBe('Rain falls.');
+    expect(requests[0].messages.at(-1)?.content).toContain('a storm rolls in');
+  });
+
+  it('treats a bare /nar as a plain message and /nar with a trailing space as a command', async () => {
+    const { store, chat } = setup(() => sseBody('Reply.'));
+    await chat.send(1, '/nar');
+    const plain = store.listMessages(1).at(-2);
+    expect(plain?.characterId).toBe(-1);
+    expect(plain?.message).toBe('/nar');
+    expect(store.listMessages(1).at(-1)?.characterId).toBe(1);
+    await chat.send(1, '/nar <optional writing instruction>');
+    const narrated = store.listMessages(1).at(-1);
+    expect(narrated?.characterId).toBe(-2);
+    expect(narrated?.instruction).toBeNull();
+  });
+
+  it('writes a reply as another character for /ai @Name#id and drops the placeholder', async () => {
+    const { store, chat, requests } = setup(() => sseBody('Guest line.'));
+    await chat.send(1, '/ai @Character 2#2 <optional instruction>');
+    const last = store.listMessages(1).at(-1);
+    expect(last?.characterId).toBe(2);
+    expect(last?.instruction).toBeNull();
+    expect(last?.message).toBe('Guest line.');
+    expect(requests[0].messages.at(-1)?.content).toContain('as Character 2');
+    expect(requests[0].messages.at(-1)?.content).not.toContain('optional');
+  });
+
+  it('keeps the instruction after the mention and rejects an unknown character', async () => {
+    const { store, chat } = setup(() => sseBody('Ok.'));
+    await chat.send(1, '/ai @Character 2#2 laughs loudly');
+    expect(store.listMessages(1).at(-1)?.instruction).toBe('laughs loudly');
+    const count = store.listMessages(1).length;
+    await expect(chat.send(1, '/ai @Nobody#99')).rejects.toThrow(/Unknown character/);
+    expect(store.listMessages(1).length).toBe(count);
+  });
+
+  it('retry keeps the speaker of a guest character', async () => {
+    const { store, chat, requests } = setup(() => sseBody('Again.'));
+    await chat.send(1, '/ai @Character 2#2');
+    await chat.regenerate(1);
+    const last = store.listMessages(1).at(-1);
+    expect(last?.characterId).toBe(2);
+    expect(last?.variants).toHaveLength(2);
+    expect(requests[1].messages.at(-1)?.content).toContain('as Character 2');
+  });
+
+  it('removes the empty reply and the error is thrown when the server fails', async () => {
+    const { store, chat } = setup(() => new Response('boom', { status: 500 }));
+    const before = store.listMessages(1).length;
+    await expect(chat.send(1, 'Hi!')).rejects.toThrow();
+    expect(store.listMessages(1).length).toBe(before + 1);
+    expect(store.listMessages(1).at(-1)?.characterId).toBe(-1);
+  });
+
+  it('strips a leading think block', async () => {
+    const { store, chat } = setup(() => sseBody('<think>hidden', ' thoughts</think>', 'Visible.'));
+    await chat.send(1, 'Hi!');
+    expect(store.listMessages(1).at(-1)?.message).toBe('Visible.');
+  });
+
+  it('retry adds a variant to the newest AI message, and a reply after a user message', async () => {
+    let n = 0;
+    const { store, chat } = setup(() => sseBody(`Take ${++n}`));
+    const last = store.listMessages(1).at(-1);
+    expect(last?.characterId).toBe(-1);
+    await chat.regenerate(1);
+    const reply = store.listMessages(1).at(-1);
+    expect(reply?.message).toBe('Take 1');
+    await chat.regenerate(1);
+    const again = store.getMessage(reply?.id ?? 0);
+    expect(again?.message).toBe('Take 2');
+    expect(again?.variants.length).toBe(2);
+    chat.swipe(again?.id ?? 0, -1);
+    expect(store.getMessage(again?.id ?? 0)?.message).toBe('Take 1');
+  });
+
+  it('rejects unknown commands and /image', async () => {
+    const { chat } = setup(() => sseBody('x'));
+    await expect(chat.send(1, '/bogus hi')).rejects.toThrow(/Unknown command/);
+    await expect(chat.send(1, '/image a cat')).rejects.toThrow(/not supported/);
+  });
+
+  it('asks for a model when none is chosen and nothing is loaded', async () => {
+    const { chat, settings } = setup(() => new Response(JSON.stringify({ models: [] }), { status: 200 }));
+    settings.save({ model: '' });
+    await expect(chat.send(1, 'Hi!')).rejects.toThrow(/No model selected/);
+  });
+});

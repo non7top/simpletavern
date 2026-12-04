@@ -1,0 +1,13 @@
+node_modules/
+out/
+dist/
+.vite/
+*.log
+
+# Real chat dumps and libraries contain private data
+*.json.gz
+*.dexie.json
+library/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

@@ -1,0 +1,45 @@
+import type { Settings } from '../../shared/types';
+import type { Store } from './store';
+
+export const DEFAULT_SETTINGS: Settings = {
+  baseUrl: 'http://localhost:1234/v1',
+  apiKey: '',
+  model: '',
+  backgroundModel: '',
+  contextTokens: 0,
+  userName: 'User',
+  addonsEnabled: {},
+  addonSettings: {},
+};
+
+export class SettingsService {
+  private cache: Settings | null = null;
+
+  constructor(private store: Store) {}
+
+  get(): Settings {
+    if (!this.cache) {
+      const saved = this.store.getKv('settings');
+      this.cache = { ...DEFAULT_SETTINGS, ...(saved ? (JSON.parse(saved) as Partial<Settings>) : {}) };
+    }
+    return this.cache;
+  }
+
+  save(patch: Partial<Settings>): Settings {
+    const current = this.get();
+    const next: Settings = {
+      ...current,
+      ...patch,
+      addonsEnabled: { ...current.addonsEnabled, ...patch.addonsEnabled },
+      addonSettings: { ...current.addonSettings, ...patch.addonSettings },
+    };
+    this.store.setKv('settings', JSON.stringify(next));
+    this.cache = next;
+    return next;
+  }
+
+  reset(store: Store): void {
+    this.store = store;
+    this.cache = null;
+  }
+}

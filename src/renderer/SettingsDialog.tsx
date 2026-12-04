@@ -1,0 +1,163 @@
+import { useContext, useEffect, useState } from 'react';
+import type { AddonError, ConnectionTest, ModelInfo, Settings } from '../shared/types';
+import Dialog from './Dialog';
+import { AddonsContext, hasSlot, Slot } from './slots';
+import { api, errorText } from './util';
+
+interface Props {
+  settings: Settings;
+  onClose: () => void;
+  onSaved: (settings: Settings) => void;
+  onAddonsChanged: () => void;
+}
+
+export default function SettingsDialog({ settings, onClose, onSaved, onAddonsChanged }: Props) {
+  const addons = useContext(AddonsContext);
+  const [draft, setDraft] = useState(settings);
+  const [models, setModels] = useState<ModelInfo[]>([]);
+  const [test, setTest] = useState<ConnectionTest | null>(null);
+  const [library, setLibrary] = useState('');
+  const [addonErrors, setAddonErrors] = useState<AddonError[]>([]);
+  const [error, setError] = useState('');
+
+  const loadModels = () => void api.settings.listModels().then(setModels).catch(() => setModels([]));
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load once on open
+  useEffect(() => {
+    loadModels();
+    void api.library.path().then(setLibrary);
+    void api.addons.errors().then(setAddonErrors);
+  }, []);
+
+  const set = <K extends keyof Settings>(key: K, value: Settings[K]) => setDraft((current) => ({ ...current, [key]: value }));
+
+  const persist = async () => {
+    try {
+      const saved = await api.settings.save({
+        baseUrl: draft.baseUrl,
+        apiKey: draft.apiKey,
+        model: draft.model,
+        backgroundModel: draft.backgroundModel,
+        contextTokens: draft.contextTokens,
+        userName: draft.userName,
+      });
+      onSaved(saved);
+      return true;
+    } catch (failure) {
+      setError(errorText(failure));
+      return false;
+    }
+  };
+
+  return (
+    <Dialog title="Settings" onClose={onClose} wide>
+      <div className="form">
+        <h3>Model server</h3>
+        <label>
+          Base URL (OpenAI compatible)
+          <input value={draft.baseUrl} onChange={(event) => set('baseUrl', event.target.value)} placeholder="http://localhost:1234/v1" />
+        </label>
+        <label>
+          API key (optional)
+          <input type="password" value={draft.apiKey} onChange={(event) => set('apiKey', event.target.value)} />
+        </label>
+        <datalist id="model-list">
+          {models
+            .filter((model) => model.type !== 'embedding')
+            .map((model) => (
+              <option key={model.key} value={model.key}>
+                {model.loaded ? 'loaded' : model.displayName}
+              </option>
+            ))}
+        </datalist>
+        <label>
+          Model (empty uses the loaded one)
+          <input list="model-list" value={draft.model} onChange={(event) => set('model', event.target.value)} />
+        </label>
+        <label>
+          Background model for summaries (empty uses the chat model)
+          <input list="model-list" value={draft.backgroundModel} onChange={(event) => set('backgroundModel', event.target.value)} />
+        </label>
+        <label>
+          Context size in tokens (0 asks the server)
+          <input type="number" min="0" step="1024" value={draft.contextTokens} onChange={(event) => set('contextTokens', Number(event.target.value))} />
+        </label>
+        <label>
+          Your name
+          <input value={draft.userName} onChange={(event) => set('userName', event.target.value)} />
+        </label>
+        <div className="row">
+          <button
+            type="button"
+            onClick={async () => {
+              if (await persist()) {
+                setTest(await api.settings.testConnection());
+                loadModels();
+              }
+            }}
+          >
+            Save and test connection
+          </button>
+          {test && <span className={test.ok ? 'ok' : 'error'}>{test.message}</span>}
+        </div>
+
+        <h3>Library</h3>
+        <div className="row">
+          <code className="path">{library}</code>
+          <button type="button" onClick={() => void api.library.choose()}>
+            Change
+          </button>
+        </div>
+
+        <h3>Addons</h3>
+        {addons.map((addon) => (
+          <div key={addon.id} className="addon">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={addon.enabled}
+                disabled={!addon.canDisable}
+                onChange={(event) => void api.addons.setEnabled(addon.id, event.target.checked).then(onAddonsChanged)}
+              />
+              <span>
+                <strong>{addon.name}</strong> <span className="hint">v{addon.version}</span>
+                <span className="hint block">{addon.description}</span>
+                {!addon.available && <span className="error block">Needs: {addon.requires.join(', ')}</span>}
+              </span>
+            </label>
+            {addon.enabled && addon.available && hasSlot('settings.section', addon.id) && (
+              <div className="addon-section">
+                <Slot name="settings.section" addonId={addon.id} props={{}} />
+              </div>
+            )}
+          </div>
+        ))}
+        {addonErrors.length > 0 && (
+          <div className="error">
+            {addonErrors.slice(-5).map((entry) => (
+              <div key={`${entry.at}-${entry.addonId}`}>
+                {entry.addonId} ({entry.hook}): {entry.message}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {error && <div className="error">{error}</div>}
+        <div className="row">
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={async () => {
+              if (await persist()) onClose();
+            }}
+          >
+            Save
+          </button>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}

@@ -1,0 +1,5 @@
+# CI-only overlay: the default seccomp profile on the runner makes wine fail.
+services:
+  win:
+    security_opt:
+      - seccomp=unconfined

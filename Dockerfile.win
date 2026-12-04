@@ -1,0 +1,17 @@
+# electron-builder runs NSIS under Wine; this is upstream's Wine-equipped builder image.
+FROM electronuserland/builder:wine
+
+ARG UID=1000
+ARG GID=1000
+
+# Wine refuses a HOME it does not own, so the owner has to be the uid the build runs as.
+RUN mkdir -p /cache/home /cache/npm /cache/electron /cache/electron-builder /app/node_modules \
+    && chown -R ${UID}:${GID} /cache /app/node_modules
+
+ENV WINEDEBUG=-all \
+    HOME=/cache/home \
+    npm_config_cache=/cache/npm \
+    ELECTRON_CACHE=/cache/electron \
+    ELECTRON_BUILDER_CACHE=/cache/electron-builder
+
+WORKDIR /app

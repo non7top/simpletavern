@@ -1,0 +1,144 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Character, Message, Settings, StreamEvent, Thread } from '../shared/types';
+import Composer from './Composer';
+import ContextDialog from './ContextDialog';
+import MessageItem, { type Speaker } from './MessageItem';
+import { Slot } from './slots';
+import { api, errorText } from './util';
+
+interface Props {
+  thread: Thread;
+  character: Character | null;
+  characters: Map<number, Character>;
+  settings: Settings;
+  refreshKey: number;
+  onNotice: (text: string) => void;
+}
+
+export default function ChatView({ thread, character, characters, settings, refreshKey, onNotice }: Props) {
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [stream, setStream] = useState<StreamEvent | null>(null);
+  const [panel, setPanel] = useState(false);
+  const [contextFor, setContextFor] = useState<Message | null>(null);
+  const [version, setVersion] = useState(0);
+  const scroller = useRef<HTMLDivElement>(null);
+  const stickToBottom = useRef(true);
+
+  const reload = useCallback(async () => {
+    setMessages(await api.messages.list(thread.id));
+    setVersion((value) => value + 1);
+  }, [thread.id]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey forces a reload
+  useEffect(() => {
+    void reload();
+  }, [reload, refreshKey]);
+
+  useEffect(() => {
+    setStream(null);
+    stickToBottom.current = true;
+    void api.chat.isGenerating(thread.id).then(setBusy);
+    const offChanged = api.on.threadChanged((id) => id === thread.id && void reload());
+    const offStream = api.on.stream((event) => event.threadId === thread.id && setStream(event));
+    return () => {
+      offChanged();
+      offStream();
+    };
+  }, [thread.id, reload]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll on new content
+  useEffect(() => {
+    const element = scroller.current;
+    if (element && stickToBottom.current) element.scrollTop = element.scrollHeight;
+  }, [messages.length, stream?.text]);
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await action();
+    } catch (error) {
+      onNotice(errorText(error));
+    } finally {
+      setBusy(false);
+      setStream(null);
+      void reload();
+    }
+  };
+
+  const userName = settings.userName || 'User';
+  const characterName = character?.name ?? 'Character';
+  const speakerFor = (message: Message): Speaker => {
+    if (message.characterId === -1) return { name: userName, avatarUrl: thread.userCharacter?.avatar?.url ?? character?.userCharacter?.avatar?.url ?? '', kind: 'user' };
+    if (message.characterId === -2) return { name: message.name || 'Narrator', avatarUrl: '', kind: 'narrator' };
+    const speaker = characters.get(message.characterId) ?? character;
+    return { name: message.name || speaker?.name || 'Character', avatarUrl: speaker?.avatar?.url ?? '', kind: 'ai' };
+  };
+
+  const shortcuts = useMemo(() => thread.shortcutButtons ?? [], [thread.shortcutButtons]);
+  const lastId = messages.at(-1)?.id;
+
+  return (
+    <div className="chat">
+      <div className="chat-head">
+        <div>
+          <div className="chat-title">{thread.name}</div>
+          <div className="hint">
+            {characterName}
+            {settings.model ? ` - ${settings.model}` : ' - no model selected'}
+          </div>
+        </div>
+        <button type="button" onClick={() => setPanel((open) => !open)}>
+          {panel ? 'Hide panel' : 'Panel'}
+        </button>
+      </div>
+      <div className="chat-body">
+        <div className="chat-main">
+          <div
+            className="messages"
+            ref={scroller}
+            onScroll={(event) => {
+              const element = event.currentTarget;
+              stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+            }}
+          >
+            {messages.length === 0 && <div className="empty hint">No messages yet. Write one below, or press Send to let {characterName} start.</div>}
+            {messages.map((message) => (
+              <MessageItem
+                key={message.id}
+                message={message}
+                text={stream?.messageId === message.id ? stream.text : message.message}
+                speaker={speakerFor(message)}
+                characterName={characterName}
+                userName={userName}
+                isLast={message.id === lastId}
+                busy={busy}
+                streaming={busy && stream?.messageId === message.id}
+                onEdit={(id, text) => void api.messages.edit(id, text).catch((error) => onNotice(errorText(error)))}
+                onDelete={(id) => void api.messages.delete(id).catch((error) => onNotice(errorText(error)))}
+                onRetry={() => void run(() => api.chat.regenerate(thread.id))}
+                onSwipe={(id, direction) => void api.messages.swipe(id, direction)}
+                onShowContext={setContextFor}
+              />
+            ))}
+          </div>
+          <Composer
+            threadId={thread.id}
+            shortcuts={shortcuts}
+            characterName={characterName}
+            userName={userName}
+            busy={busy}
+            onSend={(text) => void run(() => api.chat.send(thread.id, text))}
+            onStop={() => void api.chat.stop(thread.id)}
+          />
+        </div>
+        {contextFor && <ContextDialog message={contextFor} messages={messages} nameOf={(message) => speakerFor(message).name} onClose={() => setContextFor(null)} />}
+        {panel && (
+          <aside className="chat-panel">
+            <Slot name="thread.panel" props={{ threadId: thread.id, refreshKey: version }} />
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}

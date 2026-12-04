@@ -1,0 +1,56 @@
+name: simpletavern build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      # One image (the Wine one) runs install, checks, bundle and packaging.
+      SERVICE: win
+      COMPOSE_FILE: docker-compose.yml:docker-compose.ci.yml
+      RUN_FLAGS: -T
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build Windows cross-build image
+        run: make image-win
+
+      - name: Install dependencies
+        run: make install
+
+      - name: Lint and type-check
+        run: make check
+
+      - name: Package Windows installer
+        run: make win
+
+      - name: Compute short SHA
+        id: vars
+        run: echo "sha_short=${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload installer
+        id: upload-installer
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/*.exe
+          retention-days: 14
+          archive: false
+
+      - name: Comment download link on PR
+        if: github.event_name == 'pull_request' && !env.ACT
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh pr comment "${{ github.event.pull_request.number }}" --body "Windows build ready for \`${{ steps.vars.outputs.sha_short }}\`: [installer](${{ steps.upload-installer.outputs.artifact-url }})"

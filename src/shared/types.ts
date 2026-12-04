@@ -1,0 +1,244 @@
+export interface Avatar {
+  url?: string;
+  size?: number;
+  shape?: string;
+}
+
+export interface Shortcut {
+  name: string;
+  message: string;
+  insertionType: string;
+  autoSend: boolean;
+  type: string;
+  [key: string]: unknown;
+}
+
+export interface InitialMessage {
+  author: string;
+  content: string;
+}
+
+// Typed views of the Dexie rows; unknown fields ride along untouched so export stays lossless.
+export interface Character {
+  id: number;
+  name: string;
+  roleInstruction: string;
+  reminderMessage: string;
+  generalWritingInstructions: string;
+  maxParagraphCountPerMessage: number;
+  initialMessages: InitialMessage[];
+  shortcutButtons: Shortcut[];
+  loreBookUrls: string[];
+  avatar: Avatar;
+  scene: { background?: unknown; music?: unknown };
+  userCharacter: { avatar?: Avatar; name?: string };
+  systemCharacter: { avatar?: Avatar; name?: string };
+  temperature: number;
+  maxTokensPerMessage: number;
+  modelName: string;
+  fitMessagesInContextMethod: string;
+  streamingResponse: boolean;
+  creationTime: number;
+  lastMessageTime: number;
+  $types?: Record<string, string>;
+  [key: string]: unknown;
+}
+
+export interface Thread {
+  id: number;
+  name: string;
+  characterId: number;
+  creationTime: number;
+  lastMessageTime: number;
+  lastViewTime: number;
+  isFav: boolean;
+  loreBookId: number;
+  shortcutButtons: Shortcut[];
+  userCharacter: { avatar?: Avatar; name?: string };
+  systemCharacter: { avatar?: Avatar; name?: string };
+  character: { avatar?: Avatar; name?: string };
+  $types?: Record<string, string>;
+  [key: string]: unknown;
+}
+
+export interface SummaryUse {
+  messageId: number;
+  level: number;
+}
+
+export interface Message {
+  id: number;
+  threadId: number;
+  characterId: number;
+  message: string;
+  name: string | null;
+  order: number;
+  creationTime: number;
+  // One slot is null: the active variant, whose text is in `message`.
+  variants: (string | null)[];
+  hiddenFrom: string[];
+  instruction: string | null;
+  summariesEndingHere: Record<string, string> | null;
+  summariesUsed: SummaryUse[] | null;
+  loreIdsUsed: number[];
+  messageIdsUsed: number[];
+  memoryQueriesUsed: string[];
+  avatar: Avatar;
+  $types?: Record<string, string>;
+  [key: string]: unknown;
+}
+
+export interface CharacterSummary {
+  id: number;
+  name: string;
+  avatarUrl: string;
+  lastMessageTime: number;
+  threadCount: number;
+}
+
+export interface ThreadSummary {
+  id: number;
+  characterId: number;
+  name: string;
+  lastMessageTime: number;
+  messageCount: number;
+  isFav: boolean;
+}
+
+export interface Settings {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  backgroundModel: string;
+  // 0 means ask the server.
+  contextTokens: number;
+  userName: string;
+  addonsEnabled: Record<string, boolean>;
+  addonSettings: Record<string, Record<string, unknown>>;
+}
+
+export interface ModelInfo {
+  key: string;
+  displayName: string;
+  type: string;
+  loaded: boolean;
+  contextLength: number | null;
+}
+
+export interface ConnectionTest {
+  ok: boolean;
+  message: string;
+  contextLength: number | null;
+}
+
+export interface DumpPreview {
+  fileName: string;
+  characters: number;
+  threads: number;
+  messages: number;
+  otherRows: Record<string, number>;
+  libraryHasData: boolean;
+}
+
+export type ImportMode = 'merge' | 'replace';
+
+export interface ImportResult {
+  characters: number;
+  threads: number;
+  messages: number;
+  skippedRows: number;
+  warnings: string[];
+}
+
+export interface AddonInfo {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  canDisable: boolean;
+  enabled: boolean;
+  available: boolean;
+  requires: string[];
+}
+
+export interface AddonError {
+  addonId: string;
+  hook: string;
+  message: string;
+  at: number;
+}
+
+export interface JobInfo {
+  key: string;
+  label: string;
+  state: 'queued' | 'running';
+}
+
+export interface StreamEvent {
+  threadId: number;
+  messageId: number;
+  text: string;
+}
+
+export type NewCharacter = Partial<Omit<Character, 'id'>> & { name: string };
+
+export interface SimpletavernApi {
+  settings: {
+    get: () => Promise<Settings>;
+    save: (patch: Partial<Settings>) => Promise<Settings>;
+    listModels: () => Promise<ModelInfo[]>;
+    testConnection: () => Promise<ConnectionTest>;
+  };
+  library: {
+    path: () => Promise<string>;
+    choose: () => Promise<void>;
+  };
+  dump: {
+    pick: () => Promise<DumpPreview | null>;
+    apply: (mode: ImportMode) => Promise<ImportResult>;
+    export: () => Promise<string | null>;
+  };
+  characters: {
+    list: () => Promise<CharacterSummary[]>;
+    get: (id: number) => Promise<Character | null>;
+    create: (input: NewCharacter) => Promise<Character>;
+    save: (character: Character) => Promise<void>;
+    delete: (id: number) => Promise<void>;
+  };
+  threads: {
+    list: (characterId: number) => Promise<ThreadSummary[]>;
+    listAll: () => Promise<ThreadSummary[]>;
+    get: (id: number) => Promise<Thread | null>;
+    create: (characterId: number, name?: string) => Promise<Thread>;
+    rename: (id: number, name: string) => Promise<void>;
+    delete: (id: number) => Promise<void>;
+  };
+  messages: {
+    list: (threadId: number) => Promise<Message[]>;
+    edit: (id: number, text: string) => Promise<void>;
+    delete: (id: number) => Promise<void>;
+    swipe: (id: number, direction: -1 | 1) => Promise<void>;
+  };
+  chat: {
+    send: (threadId: number, text: string) => Promise<void>;
+    regenerate: (threadId: number) => Promise<void>;
+    stop: (threadId: number) => Promise<void>;
+    isGenerating: (threadId: number) => Promise<boolean>;
+  };
+  addons: {
+    list: () => Promise<AddonInfo[]>;
+    setEnabled: (id: string, enabled: boolean) => Promise<void>;
+    call: (id: string, verb: string, args?: unknown) => Promise<unknown>;
+    errors: () => Promise<AddonError[]>;
+  };
+  jobs: {
+    list: () => Promise<JobInfo[]>;
+  };
+  on: {
+    stream: (callback: (event: StreamEvent) => void) => () => void;
+    threadChanged: (callback: (threadId: number) => void) => () => void;
+    libraryChanged: (callback: () => void) => () => void;
+    menu: (callback: (command: 'import' | 'export') => void) => () => void;
+    jobs: (callback: (jobs: JobInfo[]) => void) => () => void;
+  };
+}

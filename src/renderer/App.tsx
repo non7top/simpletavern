@@ -1,0 +1,224 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { AddonInfo, Character, CharacterSummary, DumpPreview, ImportResult, JobInfo, Settings, Thread, ThreadSummary } from '../shared/types';
+import CharacterDialog from './CharacterDialog';
+import ChatView from './ChatView';
+import ImportDialog from './ImportDialog';
+import SettingsDialog from './SettingsDialog';
+import Sidebar from './Sidebar';
+import { AddonsContext } from './slots';
+import { api, errorText } from './util';
+
+const loadId = (key: string): number | null => {
+  const value = Number(localStorage.getItem(key));
+  return Number.isFinite(value) && value > 0 ? value : null;
+};
+const saveId = (key: string, value: number | null) => (value === null ? localStorage.removeItem(key) : localStorage.setItem(key, String(value)));
+
+export default function App() {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [addons, setAddons] = useState<AddonInfo[]>([]);
+  const [characters, setCharacters] = useState<CharacterSummary[]>([]);
+  const [threads, setThreads] = useState<ThreadSummary[]>([]);
+  const [characterId, setCharacterId] = useState<number | null>(() => loadId('characterId'));
+  const [threadId, setThreadId] = useState<number | null>(() => loadId('threadId'));
+  const [character, setCharacter] = useState<Character | null>(null);
+  const [allCharacters, setAllCharacters] = useState<Map<number, Character>>(new Map());
+  const [thread, setThread] = useState<Thread | null>(null);
+  const [jobs, setJobs] = useState<JobInfo[]>([]);
+  const [dialog, setDialog] = useState<'settings' | 'character' | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [preview, setPreview] = useState<DumpPreview | null>(null);
+  const [notice, setNotice] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const say = useCallback((text: string) => setNotice(text), []);
+
+  const loadCharacters = useCallback(async () => {
+    const list = await api.characters.list();
+    setCharacters(list);
+    const loaded = await Promise.all(list.map((entry) => api.characters.get(entry.id)));
+    setAllCharacters(new Map(loaded.flatMap((entry) => (entry ? [[entry.id, entry] as const] : []))));
+  }, []);
+
+  const loadThreads = useCallback(async () => setThreads(await api.threads.listAll()), []);
+
+  const loadAddons = useCallback(async () => setAddons(await api.addons.list()), []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: subscribe once
+  useEffect(() => {
+    void api.settings.get().then(setSettings);
+    void loadAddons();
+    void loadCharacters();
+    void loadThreads();
+    void api.jobs.list().then(setJobs);
+    const offJobs = api.on.jobs(setJobs);
+    const offLibrary = api.on.libraryChanged(() => {
+      void loadCharacters();
+      void loadThreads();
+      setRefreshKey((value) => value + 1);
+    });
+    const offMenu = api.on.menu((command) => (command === 'import' ? void startImport() : void startExport()));
+    return () => {
+      offJobs();
+      offLibrary();
+      offMenu();
+    };
+  }, []);
+
+  useEffect(() => {
+    saveId('characterId', characterId);
+    setCharacter(characterId === null ? null : (allCharacters.get(characterId) ?? null));
+  }, [characterId, allCharacters]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey reloads the thread after an import
+  useEffect(() => {
+    saveId('threadId', threadId);
+    if (threadId === null) return setThread(null);
+    void api.threads.get(threadId).then(setThread);
+  }, [threadId, refreshKey]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => api.on.threadChanged(() => void loadThreads()), [loadThreads]);
+
+  const startImport = async () => {
+    try {
+      const picked = await api.dump.pick();
+      if (picked) setPreview(picked);
+    } catch (error) {
+      say(errorText(error));
+    }
+  };
+
+  const startExport = async () => {
+    try {
+      const path = await api.dump.export();
+      if (path) say(`Exported to ${path}`);
+    } catch (error) {
+      say(errorText(error));
+    }
+  };
+
+  const finishImport = (result: ImportResult) => {
+    setPreview(null);
+    say(
+      `Imported ${result.characters} characters, ${result.threads} chats, ${result.messages} messages.${result.warnings.length ? ` ${result.warnings.length} warnings.` : ''}`,
+    );
+    void loadCharacters();
+    setCharacterId(null);
+    setThreadId(null);
+  };
+
+  const selectCharacter = (id: number) => {
+    setCharacterId(id);
+    setThreadId(null);
+    void api.threads.list(id).then((list) => {
+      if (list[0]) setThreadId(list[0].id);
+    });
+  };
+
+  const newThread = async (id: number) => {
+    const created = await api.threads.create(id);
+    await loadThreads();
+    await loadCharacters();
+    setCharacterId(id);
+    setThreadId(created.id);
+  };
+
+  const charactersById = useMemo(() => allCharacters, [allCharacters]);
+
+  if (!settings) return <div className="splash">Loading...</div>;
+
+  return (
+    <AddonsContext.Provider value={addons}>
+      <div className="app">
+        <Sidebar
+          characters={characters}
+          threads={threads}
+          characterId={characterId}
+          threadId={threadId}
+          jobs={jobs}
+          onSelectCharacter={selectCharacter}
+          onSelectThread={(id, owner) => {
+            setCharacterId(owner);
+            setThreadId(id);
+          }}
+          onNewCharacter={() => {
+            setEditing(null);
+            setDialog('character');
+          }}
+          onEditCharacter={(id) => {
+            setEditing(id);
+            setDialog('character');
+          }}
+          onNewThread={(id) => void newThread(id).catch((error) => say(errorText(error)))}
+          onRenameThread={(id, name) => void api.threads.rename(id, name).then(() => loadThreads())}
+          onDeleteThread={(id) =>
+            void api.threads.delete(id).then(async () => {
+              if (id === threadId) setThreadId(null);
+              await loadThreads();
+              await loadCharacters();
+            })
+          }
+          onImport={() => void startImport()}
+          onExport={() => void startExport()}
+          onSettings={() => setDialog('settings')}
+        />
+        <main className="main">
+          {thread ? (
+            <ChatView key={thread.id} thread={thread} character={character} characters={charactersById} settings={settings} refreshKey={refreshKey} onNotice={say} />
+          ) : (
+            <div className="welcome">
+              <h1>simpletavern</h1>
+              <p className="hint">
+                {characters.length === 0
+                  ? 'Import a Perchance export or create a character to begin.'
+                  : characterId === null
+                    ? 'Pick a character on the left.'
+                    : 'Pick a chat, or start a new one.'}
+              </p>
+              {!settings.model && <p className="hint">Open Settings to set the model server address and a model.</p>}
+            </div>
+          )}
+        </main>
+        {notice && (
+          <div className="toast" role="status">
+            {notice}
+            <button type="button" className="btn-plain" onClick={() => setNotice('')}>
+              Close
+            </button>
+          </div>
+        )}
+        {preview && <ImportDialog preview={preview} onClose={() => setPreview(null)} onDone={finishImport} />}
+        {dialog === 'settings' && (
+          <SettingsDialog
+            settings={settings}
+            onClose={() => setDialog(null)}
+            onSaved={setSettings}
+            onAddonsChanged={() => void loadAddons()}
+          />
+        )}
+        {dialog === 'character' && (
+          <CharacterDialog
+            characterId={editing}
+            onClose={() => setDialog(null)}
+            onSaved={(id) => {
+              setDialog(null);
+              void loadCharacters().then(() => setCharacterId(id));
+            }}
+            onDeleted={() => {
+              setDialog(null);
+              setCharacterId(null);
+              setThreadId(null);
+              void loadCharacters();
+            }}
+          />
+        )}
+      </div>
+    </AddonsContext.Provider>
+  );
+}
