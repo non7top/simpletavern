@@ -228,9 +228,9 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     writable();
     return chat.send(num(threadId), str(text));
   });
-  handle('chat:regenerate', (threadId) => {
+  handle('chat:regenerate', (threadId, mode) => {
     writable();
-    return chat.regenerate(num(threadId));
+    return chat.regenerate(num(threadId), mode === 'retry' ? 'retry' : 'reply');
   });
   handle('chat:stop', (threadId) => chat.stop(num(threadId)));
   handle('chat:is-generating', (threadId) => chat.isGenerating(num(threadId)));

@@ -41,6 +41,7 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
         backgroundModel: draft.backgroundModel,
         contextTokens: draft.contextTokens,
         userName: draft.userName,
+        thinking: draft.thinking,
       });
       onSaved(saved);
       return true;
@@ -80,6 +81,14 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
         <label>
           Context size in tokens (0 asks the server)
           <input type="number" min="0" step="1024" value={draft.contextTokens} onChange={(event) => set('contextTokens', Number(event.target.value))} />
+        </label>
+        <label>
+          Model thinking
+          <select value={draft.thinking} onChange={(event) => set('thinking', event.target.value as Settings['thinking'])}>
+            <option value="default">Model default (reasoning models may think first)</option>
+            <option value="off">Off (asks the server for no thinking, also for summaries)</option>
+          </select>
+          <span className="hint">Off sends reasoning_effort none. A server that ignores it keeps the model thinking.</span>
         </label>
         <label>
           Your name

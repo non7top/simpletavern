@@ -1,4 +1,5 @@
-import { GENERATION_KEY, type GenerationInfo, tokensPerSecond } from '../../shared/generation';
+import { COMMAND_PATTERN } from '../../shared/commands';
+import { GENERATION_KEY, type GenerationInfo, tokensPerSecond, withReasoning } from '../../shared/generation';
 import type { Message, StreamEvent } from '../../shared/types';
 import { fixTypes } from './rows';
 import type { AddonHost } from '../addons/host';
@@ -8,7 +9,7 @@ import { type ChatMeta, chatStream } from './llm';
 import { assemblePrompt, type GenerationKind } from './prompt';
 import type { SettingsService } from './settings';
 import type { Store } from './store';
-import { discardActiveVariant, startNewVariant, switchVariant } from './swipes';
+import { activeIndex, discardActiveVariant, startNewVariant, switchVariant } from './swipes';
 import { estimateTokens } from './tokens';
 
 export interface ChatDeps {
@@ -34,6 +35,7 @@ const COMMANDS: Record<string, Command> = {
   sys: { kind: 'narrator', instruction: '', speaker: () => -2 },
 };
 
+const CUT_OFF_NOTE = '(The model used up the token limit while thinking, so the reply was written again with thinking off. This is the thinking that was cut off.)';
 const PLACEHOLDER = /<optional (?:writing )?instruction>/gi;
 const MENTION = /^@(.+?)#(\d+)(?=\s|$)\s*/;
 const EMIT_INTERVAL_MS = 40;
@@ -70,8 +72,7 @@ export class ChatService {
     if (this.running.has(threadId)) throw new Error('A reply is already being written in this thread');
     const stripped = rawText.replace(PLACEHOLDER, '');
     const text = stripped.trim();
-    // A command needs whitespace after its name, so a bare "/nar" is an ordinary message, as in Perchance.
-    const match = /^\/(\w+)[ \t]([\s\S]*)$/.exec(stripped.trimStart());
+    const match = COMMAND_PATTERN.exec(stripped.trimStart());
     if (match && match[1].toLowerCase() === 'image') throw new Error('Image generation is not supported');
 
     const command = match ? COMMANDS[match[1].toLowerCase()] : undefined;
@@ -113,14 +114,14 @@ export class ChatService {
     );
   }
 
-  // Writes another version of the newest message, or a reply if the newest message is the user's.
-  async regenerate(threadId: number): Promise<void> {
+  // Writes another version of the newest message. After a user message, 'reply' writes the character's answer and 'retry' rewrites the user message itself.
+  async regenerate(threadId: number, mode: 'retry' | 'reply' = 'reply'): Promise<void> {
     const { store, emit } = this.deps;
     if (this.running.has(threadId)) throw new Error('A reply is already being written in this thread');
     const thread = store.getThread(threadId);
     if (!thread) throw new Error('Thread not found');
     const last = store.listMessages(threadId).at(-1);
-    if (!last || last.characterId === -1) {
+    if (!last || (last.characterId === -1 && mode === 'reply')) {
       const target = store.insertMessage(threadId, { characterId: thread.characterId, message: '' });
       emit('thread-changed', threadId);
       await this.generate(threadId, target.id, 'ai', '', () => store.deleteMessage(target.id));
@@ -130,7 +131,7 @@ export class ChatService {
     startNewVariant(last);
     store.saveMessage(last);
     emit('thread-changed', threadId);
-    const kind: GenerationKind = last.characterId === -2 ? 'narrator' : 'ai';
+    const kind: GenerationKind = last.characterId === -2 ? 'narrator' : last.characterId === -1 ? 'user' : 'ai';
     await this.generate(
       threadId,
       last.id,
@@ -151,8 +152,8 @@ export class ChatService {
 
   private async generate(threadId: number, targetId: number, kind: GenerationKind, instruction: string, undo: () => void, speakerId?: number): Promise<void> {
     const { store, host, settings, context, emit, failures } = this.deps;
-    const fail = (error: unknown): never => {
-      undo();
+    const fail = (error: unknown, discard = true): never => {
+      if (discard) undo();
       emit('thread-changed', threadId);
       throw error instanceof Error ? error : new Error(String(error));
     };
@@ -166,7 +167,9 @@ export class ChatService {
     const model = current.model || (await context.loadedModel());
     if (!model) return fail(new Error('No model selected. Open Settings and choose one, or load a model in the server.'));
     const contextTokens = await context.tokens(model);
-    const responseTokens = character.maxTokensPerMessage || 500;
+    // -1 means no limit: nothing is sent, and a quarter of the context (at most 2048 tokens) is kept free for the reply.
+    const limit = character.maxTokensPerMessage === -1 ? undefined : character.maxTokensPerMessage || 500;
+    const responseTokens = limit ?? Math.min(Math.floor(contextTokens / 4), 2048);
 
     const controller = new AbortController();
     this.running.set(threadId, controller);
@@ -182,11 +185,12 @@ export class ChatService {
       const now = Date.now();
       if (!force && now - lastEmit < EMIT_INTERVAL_MS) return;
       lastEmit = now;
-      emit('stream', { threadId, messageId: targetId, text: written, tokensPerSecond: liveRate(now) } satisfies StreamEvent);
+      emit('stream', { threadId, messageId: targetId, text: written, reasoning: meta.reasoning ?? '', tokensPerSecond: liveRate(now) } satisfies StreamEvent);
     };
 
     let failure: unknown = null;
     let usedIds: number[] = [];
+    let cutOffThought = '';
     try {
       const characters = new Map(store.allCharacters().map((candidate) => [candidate.id, candidate]));
       const history = store.listMessages(threadId).filter((message) => message.order < target.order && message.id !== targetId);
@@ -204,19 +208,32 @@ export class ChatService {
       usedIds = prompt.historyIds;
       emitText(true);
       startedAt = Date.now();
-      await chatStream(
-        context.config(),
-        { model, messages: prompt.messages, temperature: character.temperature, maxTokens: responseTokens, signal: controller.signal },
-        (delta) => {
-          const now = Date.now();
-          firstAt ??= now;
-          chunks++;
-          written += delta;
-          emitText(false);
-        },
-        this.deps.fetchImpl,
-        meta,
-      );
+      const attempt = (reasoningEffort?: 'none') =>
+        chatStream(
+          context.config(),
+          { model, messages: prompt.messages, temperature: character.temperature, maxTokens: limit, reasoningEffort, onReasoning: () => emitText(false), signal: controller.signal },
+          (delta) => {
+            const now = Date.now();
+            firstAt ??= now;
+            chunks++;
+            written += delta;
+            emitText(false);
+          },
+          this.deps.fetchImpl,
+          meta,
+        );
+      await attempt(current.thinking === 'off' ? 'none' : undefined);
+      // A reasoning model can spend the whole token budget thinking and send no reply; try once more without thinking.
+      if (!stripThinking(written) && meta.finishReason === 'length' && (meta.reasoning?.length ?? 0) > 0 && current.thinking !== 'off' && !controller.signal.aborted) {
+        cutOffThought = meta.reasoning ?? '';
+        written = '';
+        chunks = 0;
+        firstAt = null;
+        meta.reasoning = '';
+        meta.finishReason = null;
+        startedAt = Date.now();
+        await attempt('none');
+      }
     } catch (error) {
       if (!controller.signal.aborted) failure = error;
     } finally {
@@ -224,9 +241,28 @@ export class ChatService {
     }
 
     const text = stripThinking(written);
+    const thought =
+      meta.reasoning?.trim() ||
+      /^\s*<think>([\s\S]*?)<\/think>/i.exec(written)?.[1].trim() ||
+      (cutOffThought.trim() ? `${CUT_OFF_NOTE}\n\n${cutOffThought.trim()}` : '');
     if (!text) {
-      if (failure) return fail(failure);
-      undo();
+      const keepThought = thought !== '';
+      if (keepThought) {
+        const saved = store.getMessage(targetId);
+        if (saved) {
+          saved.customData = withReasoning(saved.customData, saved.variants.length, activeIndex(saved), thought);
+          fixTypes(saved);
+          store.saveMessage(saved);
+        }
+      }
+      if (failure) return fail(failure, !keepThought);
+      if (!controller.signal.aborted) {
+        const thinking = (meta.reasoning?.length ?? 0) > 0 && meta.finishReason === 'length';
+        const used = limit ? ` The model used all ${limit} tokens thinking.` : ' The model ran into the length limit of the server while thinking.';
+        const hint = !thinking ? ' Try again.' : current.thinking === 'off' ? `${used} Thinking is off in Settings but this model kept going. Raise "Max tokens per message".` : `${used} Raise "Max tokens per message" or turn thinking off in Settings.`;
+        return fail(new Error(`The model sent an empty reply (finish reason: ${meta.finishReason ?? 'none'}), so no text was added.${hint}`), !keepThought);
+      }
+      if (!keepThought) undo();
       emit('thread-changed', threadId);
       return;
     }
@@ -238,7 +274,7 @@ export class ChatService {
       model,
       responseModel: meta.model ?? null,
       temperature: character.temperature ?? null,
-      maxTokens: responseTokens,
+      maxTokens: limit ?? -1,
       promptTokens: meta.promptTokens ?? null,
       completionTokens,
       tokensEstimated: meta.completionTokens === undefined,
@@ -251,7 +287,8 @@ export class ChatService {
     const persist = () => {
       const saved = store.getMessage(targetId);
       if (!saved) return false;
-      saved.customData = { ...(saved.customData && typeof saved.customData === 'object' ? (saved.customData as Record<string, unknown>) : {}), [GENERATION_KEY]: info };
+      const data = { ...(saved.customData && typeof saved.customData === 'object' ? (saved.customData as Record<string, unknown>) : {}), [GENERATION_KEY]: info };
+      saved.customData = withReasoning(data, saved.variants.length, activeIndex(saved), thought);
       saved.message = text;
       saved.messageIdsUsed = usedIds;
       fixTypes(saved);

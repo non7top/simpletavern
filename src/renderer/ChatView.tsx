@@ -55,17 +55,20 @@ export default function ChatView({ thread, character, characters, settings, refr
     if (element && stickToBottom.current) element.scrollTop = element.scrollHeight;
   }, [messages.length, stream?.text]);
 
-  const run = async (action: () => Promise<void>) => {
+  const run = async (action: () => Promise<void>): Promise<boolean> => {
     setBusy(true);
+    let ok = true;
     try {
       await action();
     } catch (error) {
+      ok = false;
       onNotice(errorText(error));
     } finally {
       setBusy(false);
       setStream(null);
       void reload();
     }
+    return ok;
   };
 
   const userName = userNameFor(thread, character, settings.userName);
@@ -122,6 +125,7 @@ export default function ChatView({ thread, character, characters, settings, refr
                 key={message.id}
                 message={message}
                 text={stream?.messageId === message.id ? stream.text : message.message}
+                liveReasoning={stream?.messageId === message.id ? stream.reasoning : ''}
                 speaker={speakerFor(message)}
                 characterName={characterName}
                 userName={userName}
@@ -131,7 +135,7 @@ export default function ChatView({ thread, character, characters, settings, refr
                 liveRate={stream?.messageId === message.id ? stream.tokensPerSecond : null}
                 onEdit={(id, text) => void api.messages.edit(id, text).catch((error) => onNotice(errorText(error)))}
                 onDelete={(id) => void api.messages.delete(id).catch((error) => onNotice(errorText(error)))}
-                onRetry={() => void run(() => api.chat.regenerate(thread.id))}
+                onRetry={(mode) => void run(() => api.chat.regenerate(thread.id, mode))}
                 onSwipe={(id, direction) => void api.messages.swipe(id, direction)}
                 onShowContext={setContextFor}
               />
@@ -144,7 +148,7 @@ export default function ChatView({ thread, character, characters, settings, refr
             userName={userName}
             placeholder={character?.messageInputPlaceholder}
             busy={busy}
-            onSend={(text) => void run(() => api.chat.send(thread.id, text))}
+            onSend={(text) => run(() => api.chat.send(thread.id, text))}
             onStop={() => void api.chat.stop(thread.id)}
           />
         </div>

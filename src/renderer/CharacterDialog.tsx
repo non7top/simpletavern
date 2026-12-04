@@ -168,8 +168,8 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
             <input type="number" step="0.05" min="0" max="2" {...bind('temperature')} />
           </label>
           <label>
-            Max tokens per message
-            <input type="number" step="50" min="16" {...bind('maxTokens')} />
+            Max tokens per message (-1 for no limit)
+            <input type="number" step="50" {...bind('maxTokens')} />
           </label>
         </div>
 

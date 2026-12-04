@@ -100,12 +100,6 @@ export default function App() {
     void api.threads.get(threadId).then(setThread);
   }, [threadId, refreshKey]);
 
-  useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => setNotice(''), 6000);
-    return () => clearTimeout(timer);
-  }, [notice]);
-
   useEffect(() => api.on.threadChanged(() => void loadThreads()), [loadThreads]);
 
   const startImport = async () => {

@@ -130,6 +130,8 @@ export interface Settings {
   // 0 means ask the server.
   contextTokens: number;
   userName: string;
+  // 'off' asks reasoning models not to think (reasoning_effort none); 'default' leaves it to the model.
+  thinking: 'default' | 'off';
   addonsEnabled: Record<string, boolean>;
   addonSettings: Record<string, Record<string, unknown>>;
 }
@@ -218,6 +220,8 @@ export interface StreamEvent {
   threadId: number;
   messageId: number;
   text: string;
+  // The thinking text so far, when the model sends it apart from the reply.
+  reasoning: string;
   // Tokens per second so far; null until enough has arrived to measure.
   tokensPerSecond: number | null;
 }
@@ -264,7 +268,7 @@ export interface SimpletavernApi {
   };
   chat: {
     send: (threadId: number, text: string) => Promise<void>;
-    regenerate: (threadId: number) => Promise<void>;
+    regenerate: (threadId: number, mode?: 'retry' | 'reply') => Promise<void>;
     stop: (threadId: number) => Promise<void>;
     isGenerating: (threadId: number) => Promise<boolean>;
   };

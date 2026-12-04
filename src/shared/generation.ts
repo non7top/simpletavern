@@ -1,6 +1,36 @@
 // What a reply was written with. Stored in the message's customData, which Perchance keeps through an export and import.
 export const GENERATION_KEY = '__simpletavernGeneration';
 
+// The thinking of a reasoning model, one entry per version of the reply (parallel to the message's variants).
+// An older build stored a single string, which belongs to the version that was active.
+export const REASONING_KEY = '__simpletavernReasoning';
+
+type Data = Record<string, unknown>;
+const asData = (customData: unknown): Data => (customData && typeof customData === 'object' ? (customData as Data) : {});
+
+export function reasoningSlots(customData: unknown, count: number, active: number): string[] {
+  const value = asData(customData)[REASONING_KEY];
+  const slots = Array.from({ length: Math.max(count, 1) }, () => '');
+  if (Array.isArray(value)) value.slice(0, slots.length).forEach((entry, index) => { slots[index] = typeof entry === 'string' ? entry : ''; });
+  else if (typeof value === 'string') slots[Math.min(Math.max(active, 0), slots.length - 1)] = value;
+  return slots;
+}
+
+export function setReasoningSlots(customData: unknown, slots: string[]): Data {
+  const { [REASONING_KEY]: _old, ...rest } = asData(customData);
+  return slots.some(Boolean) ? { ...rest, [REASONING_KEY]: slots } : rest;
+}
+
+export function readReasoning(customData: unknown, count: number, active: number): string {
+  return reasoningSlots(customData, count, active)[active] ?? '';
+}
+
+export function withReasoning(customData: unknown, count: number, active: number, text: string): Data {
+  const slots = reasoningSlots(customData, Math.max(count, active + 1), active);
+  slots[active] = text;
+  return setReasoningSlots(customData, slots);
+}
+
 export interface GenerationInfo {
   model: string;
   responseModel: string | null;
@@ -40,7 +70,7 @@ export function describeGeneration(info: GenerationInfo): string[] {
     `Tokens written: ${info.completionTokens}${info.tokensEstimated ? ' (estimated)' : ''}`,
     `Tokens in the prompt: ${info.promptTokens ?? 'not reported'}`,
     `Time to first token: ${info.firstTokenMs === null ? 'n/a' : seconds(info.firstTokenMs)}, total ${seconds(info.totalMs)}`,
-    `Temperature: ${info.temperature ?? 'server default'}, max tokens: ${info.maxTokens ?? 'server default'}`,
+    `Temperature: ${info.temperature ?? 'server default'}, max tokens: ${info.maxTokens === null ? 'server default' : info.maxTokens === -1 ? 'no limit' : info.maxTokens}`,
     `Finished: ${info.finishReason ?? 'unknown'}`,
   ];
 }

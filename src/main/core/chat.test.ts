@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AddonHost } from '../addons/host';
 import { makeDumpJson, memoryStore } from '../../test/fixture';
-import { readGeneration } from '../../shared/generation';
+import { readGeneration, readReasoning } from '../../shared/generation';
+import type { Message } from '../../shared/types';
+import { activeIndex } from './swipes';
 import { ChatService } from './chat';
 import { ContextInfo } from './context';
 import { WriteFailures } from './failures';
@@ -186,6 +188,135 @@ describe('chat service', () => {
     expect(store.listMessages(1).at(-1)?.characterId).toBe(-1);
   });
 
+  it('reports an empty reply instead of doing nothing, and keeps the old text on retry', async () => {
+    let n = 0;
+    const { store, chat } = setup(() => (n++ === 0 ? sseBody('First.') : sseBody()));
+    await chat.regenerate(1);
+    const reply = store.listMessages(1).at(-1);
+    await expect(chat.regenerate(1)).rejects.toThrow('empty reply');
+    const after = store.getMessage(reply?.id ?? 0);
+    expect(after?.message).toBe('First.');
+    expect(after?.variants.length).toBe(1);
+  });
+
+  it('retries without thinking when a reasoning model spends the whole budget and sends no reply', async () => {
+    const think = (text: string, finish: string | null) =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            const send = (delta: object, finish_reason: string | null = null) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta, finish_reason }] })}\n\n`));
+            if (text) send({ content: text });
+            else send({ reasoning_content: 'thinking and thinking' });
+            send({}, finish);
+            controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
+            controller.close();
+          },
+        }),
+      );
+    const { store, chat, requests } = setup((body) => (('reasoning_effort' in body) ? think('Answer.', 'stop') : think('', 'length')));
+    await chat.regenerate(1);
+    expect(store.listMessages(1).at(-1)?.message).toBe('Answer.');
+    expect(thoughtOf(store.listMessages(1).at(-1))).toContain('thinking and thinking');
+    expect(thoughtOf(store.listMessages(1).at(-1))).toContain('cut off');
+    expect(requests).toHaveLength(2);
+    expect('reasoning_effort' in requests[0]).toBe(false);
+    expect((requests[1] as { reasoning_effort?: string }).reasoning_effort).toBe('none');
+  });
+
+  it('says the model spent the whole budget thinking when the retry is empty too', async () => {
+    const stuck = () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            const line = (delta: object, finish_reason: string | null = null) => new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta, finish_reason }] })}\n\n`);
+            controller.enqueue(line({ reasoning_content: 'still thinking' }));
+            controller.enqueue(line({}, 'length'));
+            controller.close();
+          },
+        }),
+      );
+    const { chat } = setup(stuck);
+    await expect(chat.regenerate(1)).rejects.toThrow('used all');
+  });
+
+  it('keeps the thinking on an empty message when the model spent the whole budget thinking', async () => {
+    const stuck = () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            const line = (delta: object, finish_reason: string | null = null) => new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta, finish_reason }] })}\n\n`);
+            controller.enqueue(line({ reasoning_content: 'still thinking' }));
+            controller.enqueue(line({}, 'length'));
+            controller.close();
+          },
+        }),
+      );
+    const { store, chat } = setup(stuck);
+    await expect(chat.regenerate(1)).rejects.toThrow('used all');
+    const last = store.listMessages(1).at(-1);
+    expect(last?.message).toBe('');
+    expect(thoughtOf(last)).toContain('still thinking');
+  });
+
+  const thoughtOf = (message: Message | undefined) => (message ? readReasoning(message.customData, message.variants.length, activeIndex(message)) : '');
+
+  const thinkingReply = (thought: string, answer: string) =>
+    new Response(
+      new ReadableStream({
+        async start(controller) {
+          const line = (delta: object, finish_reason: string | null = null) => new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta, finish_reason }] })}\n\n`);
+          if (thought) controller.enqueue(line({ reasoning_content: thought }));
+          // Stream events are throttled to one per 40 ms.
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          controller.enqueue(line({ content: answer }));
+          controller.enqueue(line({}, 'stop'));
+          controller.close();
+        },
+      }),
+    );
+
+  it('keeps the thinking text with the reply, streams it live, and drops it from a later version without any', async () => {
+    let n = 0;
+    const { store, chat, events } = setup(() => (n++ === 0 ? thinkingReply('First I weigh it.', 'Answer one.') : thinkingReply('', 'Answer two.')));
+    await chat.regenerate(1);
+    const reply = store.listMessages(1).at(-1);
+    expect(thoughtOf(reply)).toBe('First I weigh it.');
+    expect(events.some(([channel, payload]) => channel === 'stream' && (payload as { reasoning: string }).reasoning === 'First I weigh it.')).toBe(true);
+    await chat.regenerate(1);
+    const again = store.getMessage(reply?.id ?? 0);
+    expect(thoughtOf(again)).toBe('');
+    chat.swipe(again?.id ?? 0, -1);
+    expect(thoughtOf(store.getMessage(reply?.id ?? 0))).toBe('First I weigh it.');
+    chat.swipe(again?.id ?? 0, 1);
+    expect(thoughtOf(store.getMessage(reply?.id ?? 0))).toBe('');
+  });
+
+  it('keeps a think block written inside the reply text as thinking', async () => {
+    const { store, chat } = setup(() => sseBody('<think>inner thought</think>', 'Visible.'));
+    await chat.regenerate(1);
+    const reply = store.listMessages(1).at(-1);
+    expect(reply?.message).toBe('Visible.');
+    expect(thoughtOf(reply)).toBe('inner thought');
+  });
+
+  it('asks for no thinking on the first request when Settings say so, without a second try', async () => {
+    const { chat, requests, settings } = setup(() => thinkingReply('', 'Fine.'));
+    settings.save({ thinking: 'off' });
+    await chat.regenerate(1);
+    expect(requests).toHaveLength(1);
+    expect((requests[0] as { reasoning_effort?: string }).reasoning_effort).toBe('none');
+  });
+
+  it('sends no max_tokens for -1 and records no limit', async () => {
+    const { store, chat, requests } = setup(() => sseBody('Ok.'));
+    const character = store.getCharacter(1);
+    if (!character) throw new Error('fixture missing');
+    store.saveCharacter({ ...character, maxTokensPerMessage: -1 });
+    await chat.regenerate(1);
+    expect('max_tokens' in requests[0]).toBe(false);
+    expect(readGeneration(store.listMessages(1).at(-1)?.customData)?.maxTokens).toBe(-1);
+  });
+
   it('strips a leading think block', async () => {
     const { store, chat } = setup(() => sseBody('<think>hidden', ' thoughts</think>', 'Visible.'));
     await chat.send(1, 'Hi!');
@@ -206,6 +337,23 @@ describe('chat service', () => {
     expect(again?.variants.length).toBe(2);
     chat.swipe(again?.id ?? 0, -1);
     expect(store.getMessage(again?.id ?? 0)?.message).toBe('Take 1');
+  });
+
+  it('retry on a written user message makes a new version of it as the user, and reply answers it', async () => {
+    let n = 0;
+    const { store, chat, requests } = setup(() => sseBody(`Take ${++n}`));
+    await chat.send(1, '/user waves hello');
+    const written = store.listMessages(1).at(-1);
+    expect(written?.characterId).toBe(-1);
+    await chat.regenerate(1, 'retry');
+    const again = store.getMessage(written?.id ?? 0);
+    expect(again?.characterId).toBe(-1);
+    expect(again?.message).toBe('Take 2');
+    expect(again?.variants).toHaveLength(2);
+    expect(requests[1].messages[0].content).toContain('You are writing messages for Sam');
+    await chat.regenerate(1, 'reply');
+    expect(store.listMessages(1).at(-1)?.characterId).not.toBe(-1);
+    expect(store.listMessages(1).length).toBe(written ? store.listMessages(1).length : 0);
   });
 
   it('rejects unknown commands and /image', async () => {

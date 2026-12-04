@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Shortcut } from '../shared/types';
 import { macros } from './format';
+import { isCommand } from '../shared/commands';
 import { type ComposerAction, actionForKey } from './keys';
 import { clampToViewport, placeholderRange } from './template';
 
@@ -11,7 +12,8 @@ interface Props {
   userName: string;
   placeholder?: string;
   busy: boolean;
-  onSend: (text: string) => void;
+  // Resolves to false when nothing could be written.
+  onSend: (text: string) => Promise<boolean> | void;
   onStop: () => void;
 }
 
@@ -74,8 +76,10 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
 
   const send = (value: string) => {
     if (busy) return;
-    onSend(value);
+    const result = onSend(value);
     setText('');
+    // A failed command leaves nothing in the chat (a plain message stays there), so its text goes back into the box.
+    if (result && isCommand(value)) void result.then((ok) => ok || setText((current) => current || value));
   };
 
   const holdsTemplate = (shortcut: Shortcut) => text.trim() === shortcut.message.trim();
@@ -104,7 +108,7 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
 
   const run = (action: ComposerAction) => {
     if (action === 'send') return send(text);
-    send(`/user ${text}`);
+    send(isCommand(text) ? text : `/user ${text}`);
   };
 
   const makeDefault = (action: ComposerAction) => {

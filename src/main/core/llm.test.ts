@@ -61,6 +61,23 @@ describe('chat client', () => {
     expect(calls[0].body).toMatchObject({ model: 'm', stream: true, temperature: 0.5, max_tokens: 50 });
   });
 
+  it('collects streamed reasoning text apart from the reply and sends reasoning_effort when asked', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fake = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return sse(`data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: 'hmm ok' } }] })}\n\n`, delta('Hi'), `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`);
+    }) as unknown as typeof fetch;
+    const meta: { reasoning?: string } = {};
+    const seen: string[] = [];
+    const text = await chatStream(config, { model: 'm', messages: [{ role: 'user', content: 'x' }], reasoningEffort: 'none', onReasoning: (part) => seen.push(part) }, () => undefined, fake, meta);
+    expect(text).toBe('Hi');
+    expect(meta.reasoning).toBe('hmm ok');
+    expect(seen).toEqual(['hmm ok']);
+    expect(bodies[0].reasoning_effort).toBe('none');
+    await chatStream(config, { model: 'm', messages: [{ role: 'user', content: 'x' }] }, () => undefined, fake);
+    expect('reasoning_effort' in bodies[1]).toBe(false);
+  });
+
   it('retries once with folded messages when the template rejects the system role', async () => {
     const bodies: { messages: { role: string }[] }[] = [];
     const fake = (async (_url: string, init: RequestInit) => {

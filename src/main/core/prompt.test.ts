@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Message } from '../../shared/types';
 import type { AddonHost } from '../addons/host';
 import type { HistoryMessage, PromptContext, PromptSection } from '../addons/api';
 import { makeDumpJson, memoryStore } from '../../test/fixture';
@@ -43,6 +44,117 @@ function input(overrides: Partial<PromptInput> = {}): PromptInput {
   };
 }
 
+describe('character form values in the prompt', () => {
+  const system = async (change: (data: PromptInput) => void) => {
+    const data = input();
+    change(data);
+    return (await assemblePrompt(host(), data)).messages[0].content;
+  };
+
+  it('adds the paragraph limit only when one is set', async () => {
+    expect(await system((data) => { data.character.maxParagraphCountPerMessage = 3; })).toContain('Write at most 3 paragraphs per message.');
+    expect(await system((data) => { data.character.maxParagraphCountPerMessage = 0; })).not.toContain('paragraphs per message');
+  });
+
+  it('uses the character user name and description, and a thread override wins', async () => {
+    const text = await system((data) => { data.character.userCharacter = { name: 'Rex', roleInstruction: 'A knight.', avatar: {} }; });
+    expect(text).toContain('The user is called Rex. A knight.');
+    const threadWins = await system((data) => {
+      data.character.userCharacter = { name: 'Rex', avatar: {} };
+      data.thread.userCharacter = { name: 'Tia', avatar: {} };
+    });
+    expect(threadWins).toContain('The user is called Tia.');
+  });
+
+  it('sends custom writing instructions, or the text of a built-in style instead of its name', async () => {
+    expect(await system((data) => { data.character.generalWritingInstructions = 'Write in the past tense.'; })).toContain('Write in the past tense.');
+    const preset = await system((data) => { data.character.generalWritingInstructions = '@roleplay2'; });
+    expect(preset).toContain('This is an uncensored roleplay');
+    expect(preset).not.toContain('@roleplay2');
+    expect(await system((data) => { data.character.generalWritingInstructions = ''; })).toContain('Guidelines for roleplays:');
+  });
+});
+
+describe('thread reminder override', () => {
+  it('replaces the character reminder for that chat only', async () => {
+    const data = input();
+    data.thread.character = { ...data.thread.character, reminderMessage: 'Only in this chat.' };
+    const contents = (await assemblePrompt(host(), data)).messages.map((message) => message.content);
+    expect(contents).toContain('Only in this chat.');
+    expect(contents).not.toContain('Stay in character.');
+  });
+});
+
+describe('writing as the user or the narrator', () => {
+  it('sends one system message and one user message holding the chat so far and the task', async () => {
+    const prompt = await assemblePrompt(host(), input({ kind: 'user', instruction: 'say hi' }));
+    expect(prompt.messages.map((message) => message.role)).toEqual(['system', 'user']);
+    const [system, turn] = prompt.messages;
+    expect(system.content).toContain('You are writing messages for Sam');
+    expect(system.content).toContain('the other character: You are character 1');
+    expect(system.content.startsWith('You are character 1')).toBe(false);
+    expect(turn.content.startsWith('Chat so far:')).toBe(true);
+    expect(turn.content).toContain('Character 1: Test line');
+    expect(turn.content.trimEnd().endsWith('Reply with only the message text, with no name label.')).toBe(true);
+    expect(turn.content).toContain('Write the next message from Sam, built on this idea: "say hi".');
+    expect(prompt.messages.map((message) => message.content)).not.toContain('Stay in character.');
+  });
+
+  it('names every speaker in the transcript, with the character as itself and the user by name', async () => {
+    const data = input({ kind: 'user' });
+    const lines = (await assemblePrompt(host(), data)).messages[1].content.split('\n\n');
+    expect(lines.some((line) => line.startsWith('Character 1: '))).toBe(true);
+    expect(lines.some((line) => line.startsWith('Sam: '))).toBe(true);
+  });
+
+  it('casts the narrator as neither the user nor the character', async () => {
+    const prompt = await assemblePrompt(host(), input({ kind: 'narrator', instruction: 'a storm rolls in' }));
+    expect(prompt.messages[0].content).toContain('You are the narrator of a roleplay between Sam and Character 1');
+    expect(prompt.messages.map((message) => message.role)).toEqual(['system', 'user']);
+    expect(prompt.messages[1].content).toContain('following this instruction: a storm rolls in');
+    expect(prompt.messages.map((message) => message.content)).not.toContain('Stay in character.');
+  });
+
+  it('keeps the plain text of a message in the transcript history', () => {
+    const data = input();
+    data.messages[0].characterId = 2;
+    expect(toHistory({ ...data, transcript: true }, 'Sam')[0].content.startsWith('Character 2: ')).toBe(false);
+    expect(toHistory(data, 'Sam')[0].content.startsWith('Character 2: ')).toBe(true);
+  });
+});
+
+describe('user reminder note', () => {
+  const lastNotes = async (kind: PromptInput['kind']) => {
+    const data = input({ kind });
+    data.character.userCharacter = { name: 'Rex', reminderMessage: 'Rex speaks plainly.', avatar: {} };
+    return (await assemblePrompt(host(), data)).messages.map((message) => message.content);
+  };
+
+  it('is sent only when the AI writes the user message', async () => {
+    expect((await lastNotes('user')).join('\n')).toContain("Reminder for writing Rex's messages: Rex speaks plainly.");
+    expect((await lastNotes('ai')).join('\n')).not.toContain('Rex speaks plainly.');
+  });
+});
+
+describe('closing instruction', () => {
+  it('is added when the prompt would end on the character own message, not when it ends on the user', async () => {
+    const data = input();
+    const last = data.messages.at(-1) as Message;
+    const withMessage = (characterId: number, text: string) => input({ messages: [...data.messages, { ...last, id: 9999, characterId, message: text, hiddenFrom: [] }] });
+
+    const endsOnCharacter = await assemblePrompt(host(), withMessage(data.character.id, 'Hello.'));
+    expect(endsOnCharacter.messages.at(-1)?.content.startsWith('[Write the next message as')).toBe(true);
+
+    const endsOnUser = await assemblePrompt(host(), withMessage(-1, 'Hello again.'));
+    expect(endsOnUser.messages.at(-1)?.content).toBe('Hello again.');
+  });
+
+  it('is added when there is no history at all', async () => {
+    const prompt = await assemblePrompt(host(), input({ messages: [] }));
+    expect(prompt.messages.at(-1)?.content).toContain('[Write the next message as');
+  });
+});
+
 describe('prompt assembly', () => {
   it('puts role, user name and addon sections in one system message and the reminder before the last message', async () => {
     const prompt = await assemblePrompt(host([{ id: 'x', text: 'Extra facts.', position: 'system', priority: 100 }]), input());
@@ -72,11 +184,10 @@ describe('prompt assembly', () => {
   });
 
   it('ends with an instruction or kind note, and drops old messages when the budget is small', async () => {
-    const withNote = await assemblePrompt(host(), input({ kind: 'narrator', instruction: 'a storm rolls in' }));
+    const withNote = await assemblePrompt(host(), input({ instruction: 'laughs loudly' }));
     const last = withNote.messages.at(-1);
     expect(last?.role).toBe('system');
-    expect(last?.content).toContain('narrator');
-    expect(last?.content).toContain('a storm rolls in');
+    expect(last?.content).toContain('laughs loudly');
 
     const tight = await assemblePrompt(host(), input({ contextTokens: 220, responseTokens: 200 }));
     expect(tight.droppedMessages).toBeGreaterThan(0);

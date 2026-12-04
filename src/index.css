@@ -132,6 +132,9 @@ textarea { resize: vertical; }
 .context .pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
 .context details { padding: 4px 0; color: var(--muted); }
 .context summary { cursor: pointer; }
+.thinking { margin: 4px 0 8px; font-size: 0.85rem; color: var(--muted); }
+.thinking summary { cursor: pointer; }
+.thinking-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; border-left: 2px solid var(--border); padding: 4px 0 4px 8px; margin-top: 4px; }
 .message-image { margin: 6px 0; }
 .message-image img { display: block; max-width: 100%; max-height: 520px; border-radius: 6px; object-fit: contain; }
 .image-missing { border: 1px dashed var(--border); border-radius: 6px; padding: 6px 8px; margin: 6px 0; text-align: left; }

@@ -1,5 +1,5 @@
-import { describeGeneration, formatRate, readGeneration } from '../shared/generation';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { describeGeneration, formatRate, readGeneration, readReasoning } from '../shared/generation';
 import type { ListedMessage, Message } from '../shared/types';
 import Avatar from './Avatar';
 import { formatText, macros } from './format';
@@ -17,6 +17,7 @@ export interface Speaker {
 interface Props {
   message: ListedMessage;
   text: string;
+  liveReasoning: string;
   speaker: Speaker;
   characterName: string;
   userName: string;
@@ -26,7 +27,7 @@ interface Props {
   liveRate: number | null;
   onEdit: (id: number, text: string) => void;
   onDelete: (id: number) => void;
-  onRetry: () => void;
+  onRetry: (mode: 'retry' | 'reply') => void;
   onSwipe: (id: number, direction: -1 | 1) => void;
   onShowContext: (message: Message) => void;
 }
@@ -56,6 +57,7 @@ export default function MessageItem(props: Props) {
   const variants = Math.max(message.variants.length, 1);
   const position = message.variants.indexOf(null) + 1 || variants;
   const generation = readGeneration(message.customData);
+  const thought = streaming ? props.liveReasoning : readReasoning(message.customData, variants, position - 1);
   const bubble = useRef<HTMLDivElement>(null);
   const wrapperStyle = [speaker.wrapperStyle, message.wrapperStyle].filter(Boolean).join(';');
 
@@ -82,9 +84,15 @@ export default function MessageItem(props: Props) {
             </span>
           )}
         </div>
+        {editing === null && thought && (
+          <details className="thinking" open={streaming && !shown}>
+            <summary>{streaming && !shown ? 'Thinking...' : `Thinking (${thought.length} characters)`}</summary>
+            <div className="thinking-text">{thought}</div>
+          </details>
+        )}
         {editing === null ? (
           <div className="message-text">
-            {shown ? richText(shown, message.customData) : <span className="hint">{streaming ? 'Thinking...' : '(empty)'}</span>}
+            {shown ? richText(shown, message.customData) : thought ? null : <span className="hint">{streaming ? 'Thinking...' : '(empty)'}</span>}
           </div>
         ) : (
           <div className="message-edit">
@@ -127,9 +135,14 @@ export default function MessageItem(props: Props) {
             <button type="button" className="btn-plain" title="What the character used to write this message" onClick={() => props.onShowContext(message)}>
               {'\u{1F9E0}'}
             </button>
-            {isLast && (
-              <button type="button" className="btn-plain" disabled={busy} onClick={props.onRetry}>
-                {speaker.kind === 'user' ? 'Reply' : 'Retry'}
+            {isLast && speaker.kind === 'user' && (
+              <button type="button" className="btn-plain" disabled={busy} onClick={() => props.onRetry('reply')}>
+                Reply
+              </button>
+            )}
+            {isLast && (speaker.kind !== 'user' || message.instruction || generation) && (
+              <button type="button" className="btn-plain" disabled={busy} title={speaker.kind === 'user' ? 'Write this message again' : undefined} onClick={() => props.onRetry('retry')}>
+                Retry
               </button>
             )}
             <button

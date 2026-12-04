@@ -16,6 +16,9 @@ export interface ChatRequest {
   messages: ChatMsg[];
   temperature?: number;
   maxTokens?: number;
+  // 'none' asks a reasoning model to skip its thinking so the reply fits the token budget.
+  reasoningEffort?: 'none';
+  onReasoning?: (text: string) => void;
   signal?: AbortSignal;
 }
 
@@ -25,6 +28,8 @@ export interface ChatMeta {
   finishReason?: string | null;
   promptTokens?: number;
   completionTokens?: number;
+  // Reasoning text the server streamed apart from the reply.
+  reasoning?: string;
 }
 
 export class LlmError extends Error {
@@ -123,6 +128,7 @@ function chatBody(request: ChatRequest, messages: ChatMsg[], stream: boolean) {
     ...(stream ? { stream_options: { include_usage: true } } : {}),
     ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
     ...(request.maxTokens ? { max_tokens: request.maxTokens } : {}),
+    ...(request.reasoningEffort ? { reasoning_effort: request.reasoningEffort } : {}),
   };
 }
 
@@ -157,7 +163,7 @@ export async function chatStream(
     if (data === '[DONE]') return;
     const chunk = JSON.parse(data) as {
       model?: string;
-      choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[];
+      choices?: { delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null }; finish_reason?: string | null }[];
       usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
       error?: { message?: string };
     };
@@ -167,6 +173,11 @@ export async function chatStream(
     if (finish) meta.finishReason = finish;
     if (typeof chunk.usage?.prompt_tokens === 'number') meta.promptTokens = chunk.usage.prompt_tokens;
     if (typeof chunk.usage?.completion_tokens === 'number') meta.completionTokens = chunk.usage.completion_tokens;
+    const thought = chunk.choices?.[0]?.delta?.reasoning_content ?? chunk.choices?.[0]?.delta?.reasoning;
+    if (thought) {
+      meta.reasoning = (meta.reasoning ?? '') + thought;
+      request.onReasoning?.(thought);
+    }
     const delta = chunk.choices?.[0]?.delta?.content;
     if (delta) {
       text += delta;
