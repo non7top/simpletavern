@@ -30,7 +30,8 @@ const COMMANDS: Record<string, Command> = {
   sys: { kind: 'narrator', instruction: '', speaker: () => -2 },
 };
 
-const PLACEHOLDER = /<optional writing instruction>/gi;
+const PLACEHOLDER = /<optional (?:writing )?instruction>/gi;
+const MENTION = /^@(.+?)#(\d+)(?=\s|$)\s*/;
 const EMIT_INTERVAL_MS = 40;
 
 const stripThinking = (text: string) => text.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '').trim();
@@ -71,10 +72,17 @@ export class ChatService {
     let target: Message;
     let kind: GenerationKind = 'ai';
     let instruction = '';
+    let speakerId: number | undefined;
     if (command && match) {
       kind = command.kind;
       instruction = match[2].trim();
-      const speaker = command.speaker(thread.characterId);
+      const mention = kind === 'ai' ? MENTION.exec(instruction) : null;
+      if (mention) {
+        if (!store.getCharacter(Number(mention[2]))) throw new Error(`Unknown character ${mention[1]}#${mention[2]}`);
+        speakerId = Number(mention[2]);
+        instruction = instruction.slice(mention[0].length).trim();
+      }
+      const speaker = speakerId ?? command.speaker(thread.characterId);
       target = store.insertMessage(threadId, {
         characterId: speaker,
         message: '',
@@ -86,9 +94,16 @@ export class ChatService {
       target = store.insertMessage(threadId, { characterId: thread.characterId, message: '' });
     }
     emit('thread-changed', threadId);
-    await this.generate(threadId, target.id, kind, instruction, () => {
-      store.deleteMessage(target.id);
-    });
+    await this.generate(
+      threadId,
+      target.id,
+      kind,
+      instruction,
+      () => {
+        store.deleteMessage(target.id);
+      },
+      speakerId,
+    );
   }
 
   // Writes another version of the newest message, or a reply if the newest message is the user's.
@@ -109,18 +124,25 @@ export class ChatService {
     store.saveMessage(last);
     emit('thread-changed', threadId);
     const kind: GenerationKind = last.characterId === -2 ? 'narrator' : 'ai';
-    await this.generate(threadId, last.id, kind, last.instruction ?? '', () => {
-      const current = store.getMessage(last.id);
-      if (current) {
-        discardActiveVariant(current);
-        store.saveMessage(current);
-      } else {
-        store.insertMessageRow(snapshot);
-      }
-    });
+    await this.generate(
+      threadId,
+      last.id,
+      kind,
+      last.instruction ?? '',
+      () => {
+        const current = store.getMessage(last.id);
+        if (current) {
+          discardActiveVariant(current);
+          store.saveMessage(current);
+        } else {
+          store.insertMessageRow(snapshot);
+        }
+      },
+      last.characterId > 0 ? last.characterId : undefined,
+    );
   }
 
-  private async generate(threadId: number, targetId: number, kind: GenerationKind, instruction: string, undo: () => void): Promise<void> {
+  private async generate(threadId: number, targetId: number, kind: GenerationKind, instruction: string, undo: () => void, speakerId?: number): Promise<void> {
     const { store, host, settings, context, emit } = this.deps;
     const fail = (error: unknown): never => {
       undo();
@@ -130,7 +152,7 @@ export class ChatService {
 
     const thread = store.getThread(threadId);
     const target = store.getMessage(targetId);
-    const character = thread ? store.getCharacter(thread.characterId) : undefined;
+    const character = thread ? store.getCharacter(speakerId ?? thread.characterId) : undefined;
     if (!thread || !target || !character) return fail(new Error('Thread or character not found'));
 
     const current = settings.get();

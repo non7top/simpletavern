@@ -75,6 +75,36 @@ describe('chat service', () => {
     expect(requests[0].messages.at(-1)?.content).toContain('a storm rolls in');
   });
 
+  it('writes a reply as another character for /ai @Name#id and drops the placeholder', async () => {
+    const { store, chat, requests } = setup(() => sseBody('Guest line.'));
+    await chat.send(1, '/ai @Character 2#2 <optional instruction>');
+    const last = store.listMessages(1).at(-1);
+    expect(last?.characterId).toBe(2);
+    expect(last?.instruction).toBeNull();
+    expect(last?.message).toBe('Guest line.');
+    expect(requests[0].messages.at(-1)?.content).toContain('as Character 2');
+    expect(requests[0].messages.at(-1)?.content).not.toContain('optional');
+  });
+
+  it('keeps the instruction after the mention and rejects an unknown character', async () => {
+    const { store, chat } = setup(() => sseBody('Ok.'));
+    await chat.send(1, '/ai @Character 2#2 laughs loudly');
+    expect(store.listMessages(1).at(-1)?.instruction).toBe('laughs loudly');
+    const count = store.listMessages(1).length;
+    await expect(chat.send(1, '/ai @Nobody#99')).rejects.toThrow(/Unknown character/);
+    expect(store.listMessages(1).length).toBe(count);
+  });
+
+  it('retry keeps the speaker of a guest character', async () => {
+    const { store, chat, requests } = setup(() => sseBody('Again.'));
+    await chat.send(1, '/ai @Character 2#2');
+    await chat.regenerate(1);
+    const last = store.listMessages(1).at(-1);
+    expect(last?.characterId).toBe(2);
+    expect(last?.variants).toHaveLength(2);
+    expect(requests[1].messages.at(-1)?.content).toContain('as Character 2');
+  });
+
   it('removes the empty reply and the error is thrown when the server fails', async () => {
     const { store, chat } = setup(() => new Response('boom', { status: 500 }));
     const before = store.listMessages(1).length;

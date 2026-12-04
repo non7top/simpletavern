@@ -39,7 +39,8 @@ function speakerName(message: Message, characters: Map<number, Character>, userN
   return characters.get(message.characterId)?.name ?? 'Character';
 }
 
-export function toHistory(input: Pick<PromptInput, 'messages' | 'characters' | 'thread'>, userName: string): HistoryMessage[] {
+export function toHistory(input: Pick<PromptInput, 'messages' | 'characters' | 'thread'> & { speakerId?: number }, userName: string): HistoryMessage[] {
+  const speakerId = input.speakerId ?? input.thread.characterId;
   const history: HistoryMessage[] = [];
   for (const message of input.messages) {
     if (message.hiddenFrom?.includes('ai')) continue;
@@ -47,18 +48,19 @@ export function toHistory(input: Pick<PromptInput, 'messages' | 'characters' | '
     if (!text) continue;
     const name = speakerName(message, input.characters, userName);
     const role = message.characterId === -1 ? 'user' : message.characterId === -2 ? 'system' : 'assistant';
-    const otherCharacter = role === 'assistant' && message.characterId !== input.thread.characterId;
+    const otherCharacter = role === 'assistant' && message.characterId !== speakerId;
     const content = otherCharacter ? `${name}: ${text}` : text;
     history.push({ id: message.id, order: message.order, role, content, characterId: message.characterId, name, tokens: estimateTokens(content) });
   }
   return history;
 }
 
-function generationNote(kind: GenerationKind, character: Character, userName: string, instruction: string): string {
+function generationNote(kind: GenerationKind, character: Character, userName: string, instruction: string, guest: boolean): string {
   const extra = instruction ? ` Instruction: ${instruction}` : '';
   if (kind === 'user') return `[Write the next message from ${userName}'s point of view. Write only that message.${extra}]`;
   if (kind === 'narrator') return `[Write the next narrator message: events and surroundings, without speaking as a character. Write only that message.${extra}]`;
-  return instruction ? `[Writing instruction for ${character.name}'s next message: ${instruction}]` : '';
+  if (instruction) return `[Writing instruction for ${character.name}'s next message: ${instruction}]`;
+  return guest ? `[Write the next message as ${character.name}. Write only that message.]` : '';
 }
 
 const bySection = (a: PromptSection, b: PromptSection) => a.priority - b.priority;
@@ -100,11 +102,11 @@ export async function assemblePrompt(host: AddonHost, input: PromptInput): Promi
     .filter((section) => section.position === 'beforeLast')
     .sort(bySection)
     .map((section) => section.text.trim());
-  const tail = generationNote(input.kind, character, userName, input.instruction);
+  const tail = generationNote(input.kind, character, userName, input.instruction, character.id !== input.thread.characterId);
 
   const fixedTokens = estimateTokens(systemText) + estimateTokens(noteTexts.join('\n')) + estimateTokens(tail) + SLACK_TOKENS;
   const budget = Math.max(input.contextTokens - input.responseTokens - fixedTokens, 0);
-  let history = await host.transformHistory(context, toHistory(input, userName));
+  let history = await host.transformHistory(context, toHistory({ ...input, speakerId: character.id }, userName));
   const before = history.length;
   history = await host.fit(context, history, budget);
 
