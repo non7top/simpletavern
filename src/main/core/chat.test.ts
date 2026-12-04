@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AddonHost } from '../addons/host';
 import { makeDumpJson, memoryStore } from '../../test/fixture';
+import { readGeneration } from '../../shared/generation';
 import { ChatService } from './chat';
 import { ContextInfo } from './context';
 import { WriteFailures } from './failures';
@@ -67,6 +68,40 @@ describe('chat service storage failures', () => {
     failures.retry(failures.list()[0].id);
     expect(store.getMessage(reply?.id ?? 0)?.message).toBe('Hello there');
     expect(failures.list()).toEqual([]);
+  });
+});
+
+describe('chat service generation info', () => {
+  it('records the model, speed and an estimated token count on the reply', async () => {
+    const { store, chat } = setup(() => sseBody('Hello', ' there'));
+    await chat.send(1, 'Hi!');
+    const info = readGeneration(store.listMessages(1).at(-1)?.customData);
+    expect(info).toMatchObject({ model: 'test-model', completionTokens: 3, tokensEstimated: true, maxTokens: 500 });
+    expect(info?.totalMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('uses the token counts and model name the server reports', async () => {
+    const chunk = (payload: unknown) => `data: ${JSON.stringify(payload)}\n\n`;
+    const { store, chat, requests } = setup(
+      () =>
+        new Response(
+          [
+            chunk({ model: 'server-name', choices: [{ delta: { content: 'Hi there' } }] }),
+            chunk({ choices: [{ delta: {}, finish_reason: 'stop' }] }),
+            chunk({ choices: [], usage: { prompt_tokens: 120, completion_tokens: 7 } }),
+            'data: [DONE]\n\n',
+          ].join(''),
+        ),
+    );
+    await chat.send(1, 'Hi!');
+    expect((requests[0] as unknown as { stream_options: unknown }).stream_options).toEqual({ include_usage: true });
+    expect(readGeneration(store.listMessages(1).at(-1)?.customData)).toMatchObject({
+      responseModel: 'server-name',
+      promptTokens: 120,
+      completionTokens: 7,
+      tokensEstimated: false,
+      finishReason: 'stop',
+    });
   });
 });
 

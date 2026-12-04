@@ -114,6 +114,7 @@ export default function ChatView({ thread, character, characters, settings, refr
                 isLast={message.id === lastId}
                 busy={busy}
                 streaming={busy && stream?.messageId === message.id}
+                liveRate={stream?.messageId === message.id ? stream.tokensPerSecond : null}
                 onEdit={(id, text) => void api.messages.edit(id, text).catch((error) => onNotice(errorText(error)))}
                 onDelete={(id) => void api.messages.delete(id).catch((error) => onNotice(errorText(error)))}
                 onRetry={() => void run(() => api.chat.regenerate(thread.id))}

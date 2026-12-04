@@ -123,6 +123,7 @@ textarea { resize: vertical; }
 .message-narrator .message-main { background: var(--narrator); border-style: dashed; text-align: center; }
 .message-meta { display: flex; gap: 8px; align-items: baseline; margin-bottom: 2px; }
 .speaker { font-weight: 600; font-size: 0.9rem; }
+.rate { margin-left: auto; font-variant-numeric: tabular-nums; }
 .message-text p { margin: 0 0 0.6em; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-text p:last-child { margin-bottom: 0; }
 .context h3 { margin-top: 12px; }

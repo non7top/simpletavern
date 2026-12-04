@@ -161,16 +161,29 @@ const refilled = await draftText();
 check('a badge click with just /nar in the box fills the template and does not send', refilled === '/nar <optional writing instruction>' && (await list(thread.id)).length === sentBefore, JSON.stringify(refilled));
 const beforeBadge = (await list(thread.id)).length;
 await fkey(3);
-await sleep(500);
+let liveRate = '';
+for (let i = 0; i < 40 && !liveRate; i++) {
+  await sleep(100);
+  liveRate = await inApp("(document.querySelector('.composer-actions .btn-danger-solid') && [...document.querySelectorAll('.message')].at(-1).querySelector('.rate')?.innerText) || ''");
+}
+check('a speed shows while the reply is still streaming', /tok\/s/.test(liveRate), JSON.stringify(liveRate));
 await idle();
 const viaBadge = await list(thread.id);
 check('using the badge again (F3) sends it and the placeholder is dropped', viaBadge.length === beforeBadge + 1 && viaBadge.at(-1).characterId === -2 && viaBadge.at(-1).instruction === null && viaBadge.at(-1).message.trim().length > 0, JSON.stringify(viaBadge.at(-1)?.message.slice(0, 60)));
 check('the box is empty after sending', (await draftText()) === '');
 
+const generation = viaBadge.at(-1).customData?.__simpletavernGeneration;
+check('a reply records the model, token counts and speed', Boolean(generation) && generation.completionTokens > 0 && generation.promptTokens > 0 && generation.tokensEstimated === false && generation.totalMs > 0, JSON.stringify(generation));
+const rateShown = await inApp("[...document.querySelectorAll('.message:not(.message-user)')].at(-1).querySelector('.rate')?.innerText ?? ''");
+check('the reply shows its speed', /tok\/s|tokens/.test(rateShown), JSON.stringify(rateShown));
+const models = await inApp('window.simpletavern.settings.listModels()');
+check('the model list carries sizes', Array.isArray(models) && models.some((model) => model.sizeBytes > 0 && model.details), JSON.stringify(models?.[0]));
+
 await inApp("[...document.querySelectorAll('.message:not(.message-user)')].at(-1).querySelector('button[title^=\"What the character used\"]').click()");
 await sleep(500);
 const context = await inApp("(() => { const d = document.querySelector('.context'); return d ? { text: d.innerText, summary: d.querySelector('details summary')?.innerText ?? '' } : null; })()");
 check('the brain button shows what the character used', Boolean(context) && /Instruction used/i.test(context.text) && /Show \d+ messages/.test(context.summary), JSON.stringify(context?.summary));
+check('the brain dialog shows what the reply was written with', /Written with/.test(context.text) && /Tokens in the prompt: \d+/.test(context.text), JSON.stringify(context.text.slice(0, 200)));
 await inApp("document.querySelector('.dialog-head button').click()");
 
 await inApp("(() => { [...document.querySelectorAll('.tabs button')].find((b) => b.innerText === 'Characters')?.click(); })()");

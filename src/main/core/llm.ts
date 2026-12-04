@@ -19,6 +19,14 @@ export interface ChatRequest {
   signal?: AbortSignal;
 }
 
+// What the server said about a streamed reply besides its text.
+export interface ChatMeta {
+  model?: string;
+  finishReason?: string | null;
+  promptTokens?: number;
+  completionTokens?: number;
+}
+
 export class LlmError extends Error {
   constructor(
     message: string,
@@ -83,6 +91,8 @@ export async function listModels(config: LlmConfig, fetchImpl: Fetch = fetch): P
           type: String(model.type ?? 'llm'),
           loaded: instances.length > 0,
           contextLength: loadedContext ?? (typeof model.max_context_length === 'number' ? model.max_context_length : null),
+          sizeBytes: typeof model.size_bytes === 'number' ? model.size_bytes : null,
+          details: [model.params_string, (model.quantization as { name?: string } | undefined)?.name].filter(Boolean).join(' '),
         };
       });
     }
@@ -96,6 +106,8 @@ export async function listModels(config: LlmConfig, fetchImpl: Fetch = fetch): P
     type: 'llm',
     loaded: false,
     contextLength: null,
+    sizeBytes: null,
+    details: '',
   }));
 }
 
@@ -108,6 +120,7 @@ function chatBody(request: ChatRequest, messages: ChatMsg[], stream: boolean) {
     model: request.model,
     messages,
     stream,
+    ...(stream ? { stream_options: { include_usage: true } } : {}),
     ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
     ...(request.maxTokens ? { max_tokens: request.maxTokens } : {}),
   };
@@ -135,14 +148,25 @@ export async function chatStream(
   request: ChatRequest,
   onDelta: (text: string) => void,
   fetchImpl: Fetch = fetch,
+  meta: ChatMeta = {},
 ): Promise<string> {
   const response = await open(config, request, true, fetchImpl);
   if (!response.body) throw new LlmError('The server sent no response body');
   let text = '';
   const parser = createSseParser((data) => {
     if (data === '[DONE]') return;
-    const chunk = JSON.parse(data) as { choices?: { delta?: { content?: string | null } }[]; error?: { message?: string } };
+    const chunk = JSON.parse(data) as {
+      model?: string;
+      choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[];
+      usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
+      error?: { message?: string };
+    };
     if (chunk.error) throw new LlmError(chunk.error.message ?? 'The server reported an error');
+    if (chunk.model) meta.model = chunk.model;
+    const finish = chunk.choices?.[0]?.finish_reason;
+    if (finish) meta.finishReason = finish;
+    if (typeof chunk.usage?.prompt_tokens === 'number') meta.promptTokens = chunk.usage.prompt_tokens;
+    if (typeof chunk.usage?.completion_tokens === 'number') meta.completionTokens = chunk.usage.completion_tokens;
     const delta = chunk.choices?.[0]?.delta?.content;
     if (delta) {
       text += delta;

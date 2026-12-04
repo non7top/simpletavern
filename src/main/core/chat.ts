@@ -1,13 +1,15 @@
+import { GENERATION_KEY, type GenerationInfo, tokensPerSecond } from '../../shared/generation';
 import type { Message, StreamEvent } from '../../shared/types';
 import { fixTypes } from './rows';
 import type { AddonHost } from '../addons/host';
 import type { ContextInfo } from './context';
 import type { WriteFailures } from './failures';
-import { chatStream } from './llm';
+import { type ChatMeta, chatStream } from './llm';
 import { assemblePrompt, type GenerationKind } from './prompt';
 import type { SettingsService } from './settings';
 import type { Store } from './store';
 import { discardActiveVariant, startNewVariant, switchVariant } from './swipes';
+import { estimateTokens } from './tokens';
 
 export interface ChatDeps {
   store: Store;
@@ -35,6 +37,7 @@ const COMMANDS: Record<string, Command> = {
 const PLACEHOLDER = /<optional (?:writing )?instruction>/gi;
 const MENTION = /^@(.+?)#(\d+)(?=\s|$)\s*/;
 const EMIT_INTERVAL_MS = 40;
+const LIVE_RATE_MIN_MS = 300;
 
 const stripThinking = (text: string) => text.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '').trim();
 
@@ -169,11 +172,17 @@ export class ChatService {
     this.running.set(threadId, controller);
     let written = '';
     let lastEmit = 0;
+    let startedAt = Date.now();
+    let firstAt: number | null = null;
+    let chunks = 0;
+    const meta: ChatMeta = {};
+    // Chunks stand in for tokens while streaming; the exact count arrives with the server's usage report.
+    const liveRate = (now: number) => (firstAt !== null && chunks > 1 && now - firstAt >= LIVE_RATE_MIN_MS ? ((chunks - 1) * 1000) / (now - firstAt) : null);
     const emitText = (force: boolean) => {
       const now = Date.now();
       if (!force && now - lastEmit < EMIT_INTERVAL_MS) return;
       lastEmit = now;
-      emit('stream', { threadId, messageId: targetId, text: written } satisfies StreamEvent);
+      emit('stream', { threadId, messageId: targetId, text: written, tokensPerSecond: liveRate(now) } satisfies StreamEvent);
     };
 
     let failure: unknown = null;
@@ -194,14 +203,19 @@ export class ChatService {
       });
       usedIds = prompt.historyIds;
       emitText(true);
+      startedAt = Date.now();
       await chatStream(
         context.config(),
         { model, messages: prompt.messages, temperature: character.temperature, maxTokens: responseTokens, signal: controller.signal },
         (delta) => {
+          const now = Date.now();
+          firstAt ??= now;
+          chunks++;
           written += delta;
           emitText(false);
         },
         this.deps.fetchImpl,
+        meta,
       );
     } catch (error) {
       if (!controller.signal.aborted) failure = error;
@@ -216,9 +230,28 @@ export class ChatService {
       emit('thread-changed', threadId);
       return;
     }
+    const finishedAt = Date.now();
+    const completionTokens = meta.completionTokens ?? estimateTokens(written);
+    const firstTokenMs = firstAt === null ? null : firstAt - startedAt;
+    const totalMs = finishedAt - startedAt;
+    const info: GenerationInfo = {
+      model,
+      responseModel: meta.model ?? null,
+      temperature: character.temperature ?? null,
+      maxTokens: responseTokens,
+      promptTokens: meta.promptTokens ?? null,
+      completionTokens,
+      tokensEstimated: meta.completionTokens === undefined,
+      firstTokenMs,
+      totalMs,
+      tokensPerSecond: tokensPerSecond(completionTokens, firstTokenMs, totalMs),
+      finishReason: controller.signal.aborted ? 'stopped' : (meta.finishReason ?? null),
+      at: finishedAt,
+    };
     const persist = () => {
       const saved = store.getMessage(targetId);
       if (!saved) return false;
+      saved.customData = { ...(saved.customData && typeof saved.customData === 'object' ? (saved.customData as Record<string, unknown>) : {}), [GENERATION_KEY]: info };
       saved.message = text;
       saved.messageIdsUsed = usedIds;
       fixTypes(saved);

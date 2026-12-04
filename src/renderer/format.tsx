@@ -2,6 +2,13 @@ import type { ReactNode } from 'react';
 
 const INLINE = /(\*\*[^*]+\*\*|\*[^*\n]+\*)/g;
 
+// Decimal units, as LM Studio shows model sizes.
+export function formatSize(bytes: number | null): string {
+  if (bytes === null) return '';
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(bytes >= 1e10 ? 1 : 2)} GB`;
+  return `${Math.max(Math.round(bytes / 1e6), 1)} MB`;
+}
+
 export function macros(text: string, characterName: string, userName: string): string {
   return text.replace(/\{\{char\}\}/gi, characterName).replace(/\{\{user\}\}/gi, userName);
 }

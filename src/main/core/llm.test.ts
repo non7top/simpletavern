@@ -90,15 +90,24 @@ describe('chat client', () => {
       return new Response(
         JSON.stringify({
           models: [
-            { key: 'a', display_name: 'A', type: 'llm', max_context_length: 8000, loaded_instances: [{ config: { context_length: 4096 } }] },
+            {
+              key: 'a',
+              display_name: 'A',
+              type: 'llm',
+              max_context_length: 8000,
+              size_bytes: 14333911424,
+              params_string: '24B',
+              quantization: { name: 'Q4_K_M' },
+              loaded_instances: [{ config: { context_length: 4096 } }],
+            },
             { key: 'b', type: 'embedding', max_context_length: 2048, loaded_instances: [] },
           ],
         }),
       );
     }) as unknown as typeof fetch;
     expect(await listModels(config, fake)).toEqual([
-      { key: 'a', displayName: 'A', type: 'llm', loaded: true, contextLength: 4096 },
-      { key: 'b', displayName: 'b', type: 'embedding', loaded: false, contextLength: 2048 },
+      { key: 'a', displayName: 'A', type: 'llm', loaded: true, contextLength: 4096, sizeBytes: 14333911424, details: '24B Q4_K_M' },
+      { key: 'b', displayName: 'b', type: 'embedding', loaded: false, contextLength: 2048, sizeBytes: null, details: '' },
     ]);
   });
 

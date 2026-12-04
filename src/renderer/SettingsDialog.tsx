@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from 'react';
 import type { AddonError, ConnectionTest, ModelInfo, Settings } from '../shared/types';
 import Dialog from './Dialog';
+import { formatSize } from './format';
 import { AddonsContext, hasSlot, Slot } from './slots';
 import { api, errorText } from './util';
 
@@ -65,9 +66,7 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
           {models
             .filter((model) => model.type !== 'embedding')
             .map((model) => (
-              <option key={model.key} value={model.key}>
-                {model.loaded ? 'loaded' : model.displayName}
-              </option>
+              <option key={model.key} value={model.key} label={[model.loaded ? 'loaded' : '', model.details, formatSize(model.sizeBytes)].filter(Boolean).join(', ')} />
             ))}
         </datalist>
         <label>

@@ -123,6 +123,9 @@ export interface ModelInfo {
   type: string;
   loaded: boolean;
   contextLength: number | null;
+  sizeBytes: number | null;
+  // Parameter count and quantization as the server reports them, for example "24B Q4_K_M".
+  details: string;
 }
 
 export interface ConnectionTest {
@@ -198,6 +201,8 @@ export interface StreamEvent {
   threadId: number;
   messageId: number;
   text: string;
+  // Tokens per second so far; null until enough has arrived to measure.
+  tokensPerSecond: number | null;
 }
 
 export type NewCharacter = Partial<Omit<Character, 'id'>> & { name: string };
