@@ -1,7 +1,7 @@
 #!/bin/sh
 # Starts the built app, runs scripts/smoke-check.mjs against it, then stops it.
 set -eu
-PORT=9222
+PORT=${SMOKE_PORT:-19224}
 SIMPLETAVERN_OPEN_PERCHANCE=1 SIMPLETAVERN_REMOTE_DEBUGGING_PORT=$PORT npx electron . > /tmp/simpletavern-smoke.log 2>&1 &
 APP=$!
 trap 'kill $APP 2>/dev/null || true' EXIT

@@ -2,8 +2,8 @@
 # Starts the built app with a throwaway profile and runs scripts/e2e-check.mjs against it.
 # Needs a model server on localhost:1234 (run with host networking). DUMP_FILE optionally names a Perchance export to round-trip.
 set -eu
-PORT=9222
-INSPECT=9229
+PORT=${E2E_PORT:-19222}
+INSPECT=${E2E_INSPECT_PORT:-19229}
 PROFILE=$(mktemp -d)
 mkdir -p out/e2e
 SIMPLETAVERN_REMOTE_DEBUGGING_PORT=$PORT npx electron --inspect=$INSPECT --user-data-dir="$PROFILE" . > "$PROFILE/app.log" 2>&1 &
