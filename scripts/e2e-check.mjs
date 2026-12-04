@@ -87,7 +87,7 @@ check('page reloaded', (await inApp('performance.timeOrigin')) !== origin);
 console.log('model after reload:', JSON.stringify((await inApp('window.simpletavern.settings.get()')).model));
 const ui = await inApp("(() => { const sidebar = document.querySelector('.sidebar')?.innerText ?? ''; return { sidebar: sidebar.length > 0, hasCharacter: sidebar.includes('E2E Pirate') }; })()");
 check('UI lists the character after reload', ui.sidebar && ui.hasCharacter);
-await inApp("(() => { [...document.querySelectorAll('.character-row')].find((b) => b.innerText.includes('E2E Pirate'))?.click(); })()");
+await inApp("(() => { [...document.querySelectorAll('.card-main')].find((b) => b.innerText.includes('E2E Pirate'))?.click(); })()");
 await sleep(1500);
 const view = await inApp("(() => ({ messages: document.querySelectorAll('.message').length, composer: Boolean(document.querySelector('.composer textarea')) }))()");
 check('UI opens the chat and shows messages', view.messages >= 3 && view.composer, JSON.stringify(view));
@@ -155,17 +155,17 @@ check('the box is empty after sending', (await draftText()) === '');
 
 await inApp("(() => { [...document.querySelectorAll('.tabs button')].find((b) => b.innerText === 'Characters')?.click(); })()");
 await sleep(500);
-const listed = await inApp("[...document.querySelectorAll('.sidebar-list .character-name')].map((n) => n.innerText)");
+const listed = await inApp("[...document.querySelectorAll('.sidebar-list .card-title')].map((n) => n.innerText)");
 check('Characters tab lists the character', listed.includes('E2E Pirate'), JSON.stringify(listed));
 const shot2 = await renderer.send('Page.captureScreenshot', { format: 'png' });
 fs.writeFileSync('out/e2e/characters.png', Buffer.from(shot2.result.data, 'base64'));
 
 if (dumpFile) {
-  const count = await inApp("document.querySelectorAll('.character-row').length");
+  const count = await inApp("document.querySelectorAll('.card-main').length");
   for (let index = 0; index < count; index++) {
     await inApp("(() => { [...document.querySelectorAll('.tabs button')].find((b) => b.innerText === 'Characters')?.click(); })()");
     await sleep(300);
-    await inApp(`document.querySelectorAll('.character-row')[${index}].click()`);
+    await inApp(`document.querySelectorAll('.card-main')[${index}].click()`);
     await sleep(1500);
     const avatars = await inApp("(() => { const imgs = [...document.querySelectorAll('.messages img.avatar')]; return { messages: document.querySelectorAll('.message').length, images: imgs.length, loaded: imgs.filter((i) => i.complete && i.naturalWidth > 0).length, letters: document.querySelectorAll('.messages .avatar-letter').length, pictures: document.querySelectorAll('.message-image img').length, picturesLoaded: [...document.querySelectorAll('.message-image img')].filter((i) => i.complete && i.naturalWidth > 0).length, notGenerated: document.querySelectorAll('.image-missing').length, rawTags: [...document.querySelectorAll('.message-text')].filter((n) => n.innerText.includes('<image>')).length }; })()");
     console.log(`imported character ${index + 1} chat avatars:`, JSON.stringify(avatars));

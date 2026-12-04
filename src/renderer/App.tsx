@@ -40,9 +40,7 @@ export default function App() {
     setAllCharacters(new Map(loaded.flatMap((entry) => (entry ? [[entry.id, entry] as const] : []))));
   }, []);
 
-  const loadThreads = useCallback(async (id: number | null) => {
-    setThreads(id === null ? [] : await api.threads.list(id));
-  }, []);
+  const loadThreads = useCallback(async () => setThreads(await api.threads.listAll()), []);
 
   const loadAddons = useCallback(async () => setAddons(await api.addons.list()), []);
 
@@ -51,10 +49,12 @@ export default function App() {
     void api.settings.get().then(setSettings);
     void loadAddons();
     void loadCharacters();
+    void loadThreads();
     void api.jobs.list().then(setJobs);
     const offJobs = api.on.jobs(setJobs);
     const offLibrary = api.on.libraryChanged(() => {
       void loadCharacters();
+      void loadThreads();
       setRefreshKey((value) => value + 1);
     });
     const offMenu = api.on.menu((command) => (command === 'import' ? void startImport() : void startExport()));
@@ -67,9 +67,8 @@ export default function App() {
 
   useEffect(() => {
     saveId('characterId', characterId);
-    void loadThreads(characterId);
     setCharacter(characterId === null ? null : (allCharacters.get(characterId) ?? null));
-  }, [characterId, allCharacters, loadThreads]);
+  }, [characterId, allCharacters]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey reloads the thread after an import
   useEffect(() => {
@@ -84,7 +83,7 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  useEffect(() => api.on.threadChanged(() => void loadThreads(characterId)), [characterId, loadThreads]);
+  useEffect(() => api.on.threadChanged(() => void loadThreads()), [loadThreads]);
 
   const startImport = async () => {
     try {
@@ -124,8 +123,9 @@ export default function App() {
 
   const newThread = async (id: number) => {
     const created = await api.threads.create(id);
-    await loadThreads(id);
+    await loadThreads();
     await loadCharacters();
+    setCharacterId(id);
     setThreadId(created.id);
   };
 
@@ -143,7 +143,10 @@ export default function App() {
           threadId={threadId}
           jobs={jobs}
           onSelectCharacter={selectCharacter}
-          onSelectThread={setThreadId}
+          onSelectThread={(id, owner) => {
+            setCharacterId(owner);
+            setThreadId(id);
+          }}
           onNewCharacter={() => {
             setEditing(null);
             setDialog('character');
@@ -153,11 +156,11 @@ export default function App() {
             setDialog('character');
           }}
           onNewThread={(id) => void newThread(id).catch((error) => say(errorText(error)))}
-          onRenameThread={(id, name) => void api.threads.rename(id, name).then(() => loadThreads(characterId))}
+          onRenameThread={(id, name) => void api.threads.rename(id, name).then(() => loadThreads())}
           onDeleteThread={(id) =>
             void api.threads.delete(id).then(async () => {
               if (id === threadId) setThreadId(null);
-              await loadThreads(characterId);
+              await loadThreads();
               await loadCharacters();
             })
           }
