@@ -21,12 +21,26 @@ interface Props {
   onSettings: () => void;
 }
 
+type Tab = 'characters' | 'chats';
+
 export default function Sidebar(props: Props) {
+  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem('sidebarTab') === 'chats' ? 'chats' : 'characters'));
   const [filter, setFilter] = useState('');
   const shown = useMemo(
     () => props.characters.filter((character) => character.name.toLowerCase().includes(filter.trim().toLowerCase())),
     [props.characters, filter],
   );
+  const current = props.characters.find((character) => character.id === props.characterId);
+
+  const openTab = (next: Tab) => {
+    setTab(next);
+    localStorage.setItem('sidebarTab', next);
+  };
+
+  const pickCharacter = (id: number) => {
+    props.onSelectCharacter(id);
+    openTab('chats');
+  };
 
   return (
     <aside className="sidebar">
@@ -43,67 +57,86 @@ export default function Sidebar(props: Props) {
             Settings
           </button>
         </div>
-        <input type="search" placeholder="Search characters" value={filter} onChange={(event) => setFilter(event.target.value)} />
+        <nav className="tabs">
+          <button type="button" className={tab === 'characters' ? 'active' : ''} onClick={() => openTab('characters')}>
+            Characters
+          </button>
+          <button type="button" className={tab === 'chats' ? 'active' : ''} onClick={() => openTab('chats')}>
+            Chats
+          </button>
+        </nav>
+        {tab === 'characters' && (
+          <input type="search" placeholder="Search characters" value={filter} onChange={(event) => setFilter(event.target.value)} />
+        )}
       </div>
       <div className="sidebar-list">
-        {shown.map((character) => {
-          const selected = character.id === props.characterId;
-          return (
-            <div key={character.id} className={selected ? 'character selected' : 'character'}>
-              <button type="button" className="character-row" onClick={() => props.onSelectCharacter(character.id)}>
-                <Avatar name={character.name} url={character.avatarUrl} size={32} />
-                <span className="character-name">{character.name}</span>
-                <span className="hint">{character.threadCount}</span>
+        {tab === 'characters' && (
+          <>
+            {shown.map((character) => (
+              <div key={character.id} className={character.id === props.characterId ? 'character selected' : 'character'}>
+                <button type="button" className="character-row" onClick={() => pickCharacter(character.id)}>
+                  <Avatar name={character.name} url={character.avatarUrl} size={32} />
+                  <span className="character-name">{character.name}</span>
+                  <span className="hint">{character.threadCount}</span>
+                </button>
+                <button type="button" className="btn-plain" onClick={() => props.onEditCharacter(character.id)}>
+                  Edit
+                </button>
+              </div>
+            ))}
+            {shown.length === 0 && <div className="hint pad">{props.characters.length ? 'No match.' : 'No characters yet. Import an export or create one.'}</div>}
+            <div className="pad">
+              <button type="button" onClick={props.onNewCharacter}>
+                New character
               </button>
-              {selected && (
-                <div className="threads">
-                  <div className="row">
-                    <button type="button" className="btn-primary" onClick={() => props.onNewThread(character.id)}>
-                      New chat
+            </div>
+          </>
+        )}
+        {tab === 'chats' && (
+          <>
+            {current ? (
+              <>
+                <div className="chats-head">
+                  <Avatar name={current.name} url={current.avatarUrl} size={24} />
+                  <span className="character-name">{current.name}</span>
+                  <button type="button" className="btn-primary" onClick={() => props.onNewThread(current.id)}>
+                    New chat
+                  </button>
+                </div>
+                {props.threads.map((thread) => (
+                  <div key={thread.id} className={thread.id === props.threadId ? 'thread selected' : 'thread'}>
+                    <button type="button" className="thread-main" onClick={() => props.onSelectThread(thread.id)}>
+                      <span className="thread-name">{thread.name}</span>
+                      <span className="hint">
+                        {thread.messageCount} msgs, {timeAgo(thread.lastMessageTime)}
+                      </span>
                     </button>
-                    <button type="button" onClick={() => props.onEditCharacter(character.id)}>
-                      Edit character
+                    <button
+                      type="button"
+                      className="btn-plain"
+                      onClick={() => {
+                        const name = window.prompt('Rename chat', thread.name);
+                        if (name) props.onRenameThread(thread.id, name);
+                      }}
+                    >
+                      Rename
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-plain btn-danger"
+                      onClick={() => window.confirm(`Delete "${thread.name}"?`) && props.onDeleteThread(thread.id)}
+                    >
+                      Delete
                     </button>
                   </div>
-                  {props.threads.map((thread) => (
-                    <div key={thread.id} className={thread.id === props.threadId ? 'thread selected' : 'thread'}>
-                      <button type="button" className="thread-main" onClick={() => props.onSelectThread(thread.id)}>
-                        <span className="thread-name">{thread.name}</span>
-                        <span className="hint">
-                          {thread.messageCount} msgs, {timeAgo(thread.lastMessageTime)}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-plain"
-                        onClick={() => {
-                          const name = window.prompt('Rename chat', thread.name);
-                          if (name) props.onRenameThread(thread.id, name);
-                        }}
-                      >
-                        Rename
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-plain btn-danger"
-                        onClick={() => window.confirm(`Delete "${thread.name}"?`) && props.onDeleteThread(thread.id)}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  ))}
-                  {props.threads.length === 0 && <div className="hint">No chats yet.</div>}
-                </div>
-              )}
-            </div>
-          );
-        })}
-        {shown.length === 0 && <div className="hint pad">{props.characters.length ? 'No match.' : 'No characters yet. Import an export or create one.'}</div>}
-        <div className="pad">
-          <button type="button" onClick={props.onNewCharacter}>
-            New character
-          </button>
-        </div>
+                ))}
+                {props.threads.length === 0 && <div className="hint pad">No chats yet.</div>}
+              </>
+            ) : (
+              <div className="hint pad">Pick a character on the Characters tab.</div>
+            )}
+          </>
+        )}
       </div>
       {props.jobs.length > 0 && (
         <div className="jobs hint">
