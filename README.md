@@ -18,6 +18,25 @@ model or leave it empty to use the one the server has loaded, then Import or New
 
 Stack: Electron, React, electron-vite, `node:sqlite`, vitest, biome. See [DESIGN.md](DESIGN.md) for the plan.
 
+## Install
+
+Windows x86-64 only. Download `simpletavern-Setup-<version>.exe` from the [releases page](https://github.com/non7top/simpletavern/releases) and run it, or install without a window:
+
+```sh
+simpletavern-Setup-<version>.exe /S
+simpletavern-Setup-<version>.exe /S /D=C:\Tools\simpletavern
+```
+
+The installer is per-user (no admin rights needed). `/S` is silent, `/D=` sets the folder and must be the last argument, without quotes. To remove it silently run `Uninstall simpletavern.exe /S` from the install folder.
+
+Check a download with GitHub's attestation, using a `gh` that is logged in:
+
+```sh
+gh attestation verify simpletavern-Setup-<version>.exe --repo non7top/simpletavern
+```
+
+Each release also lists `SHA256SUMS` and has a keyless cosign `.cosign.bundle` next to the installer and `SHA256SUMS`.
+
 ## Development
 
 Everything runs in containers; the only host requirements are Docker and make.
