@@ -23,6 +23,7 @@ interface Props {
   onDelete: (id: number) => void;
   onRetry: () => void;
   onSwipe: (id: number, direction: -1 | 1) => void;
+  onShowContext: (message: Message) => void;
 }
 
 function richText(text: string, customData: unknown) {
@@ -99,6 +100,9 @@ export default function MessageItem(props: Props) {
             )}
             <button type="button" className="btn-plain" disabled={busy} onClick={() => setEditing(message.message)}>
               Edit
+            </button>
+            <button type="button" className="btn-plain" title="What the character used to write this message" onClick={() => props.onShowContext(message)}>
+              {'\u{1F9E0}'}
             </button>
             {isLast && (
               <button type="button" className="btn-plain" disabled={busy} onClick={props.onRetry}>

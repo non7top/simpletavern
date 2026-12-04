@@ -18,6 +18,12 @@ export const lorebook: AddonModule = {
     const used = new Map<number, number[]>();
 
     context.ipc.handle('stats', () => ({ entries: entries().length }));
+    context.ipc.handle('byIds', (args) => {
+      const ids = new Set((args as { ids: number[] }).ids);
+      return entries()
+        .filter((entry) => ids.has(entry.id))
+        .map((entry) => ({ id: entry.id, text: entry.text }));
+    });
 
     return {
       promptSections: (prompt) => {

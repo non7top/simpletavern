@@ -159,6 +159,12 @@ const viaBadge = await list(thread.id);
 check('using the badge again (F3) sends it and the placeholder is dropped', viaBadge.length === beforeBadge + 1 && viaBadge.at(-1).characterId === -2 && viaBadge.at(-1).instruction === null && viaBadge.at(-1).message.trim().length > 0, JSON.stringify(viaBadge.at(-1)?.message.slice(0, 60)));
 check('the box is empty after sending', (await draftText()) === '');
 
+await inApp("[...document.querySelectorAll('.message:not(.message-user)')].at(-1).querySelector('button[title^=\"What the character used\"]').click()");
+await sleep(500);
+const context = await inApp("(() => { const d = document.querySelector('.context'); return d ? { text: d.innerText, summary: d.querySelector('details summary')?.innerText ?? '' } : null; })()");
+check('the brain button shows what the character used', Boolean(context) && /Instruction used/i.test(context.text) && /Show \d+ messages/.test(context.summary), JSON.stringify(context?.summary));
+await inApp("document.querySelector('.dialog-head button').click()");
+
 await inApp("(() => { [...document.querySelectorAll('.tabs button')].find((b) => b.innerText === 'Characters')?.click(); })()");
 await sleep(500);
 const listed = await inApp("[...document.querySelectorAll('.sidebar-list .card-title')].map((n) => n.innerText)");
@@ -175,6 +181,11 @@ if (dumpFile) {
     await sleep(1500);
     const avatars = await inApp("(() => { const imgs = [...document.querySelectorAll('.messages img.avatar')]; return { messages: document.querySelectorAll('.message').length, images: imgs.length, loaded: imgs.filter((i) => i.complete && i.naturalWidth > 0).length, letters: document.querySelectorAll('.messages .avatar-letter').length, pictures: document.querySelectorAll('.message-image img').length, picturesLoaded: [...document.querySelectorAll('.message-image img')].filter((i) => i.complete && i.naturalWidth > 0).length, notGenerated: document.querySelectorAll('.image-missing').length, rawTags: [...document.querySelectorAll('.message-text')].filter((n) => n.innerText.includes('<image>')).length }; })()");
     console.log(`imported character ${index + 1} chat avatars:`, JSON.stringify(avatars));
+    await inApp("[...document.querySelectorAll('.message:not(.message-user)')].at(-1)?.querySelector('button[title^=\"What the character used\"]')?.click()");
+    await sleep(500);
+    const brain = await inApp("(() => { const d = document.querySelector('.context'); return d ? { sections: [...d.querySelectorAll('h3')].map((h) => h.innerText), summaries: [...d.querySelectorAll('p.pre b')].length, messages: d.querySelector('details summary')?.innerText ?? '' } : null; })()");
+    console.log(`imported character ${index + 1} brain dialog:`, JSON.stringify(brain));
+    await inApp("document.querySelector('.dialog-head button')?.click()");
     if (index === 1) {
       await inApp("document.querySelector('.message-image')?.scrollIntoView({ block: 'center' })");
       await sleep(500);

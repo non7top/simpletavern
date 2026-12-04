@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Character, Message, Settings, StreamEvent, Thread } from '../shared/types';
 import Composer from './Composer';
+import ContextDialog from './ContextDialog';
 import MessageItem, { type Speaker } from './MessageItem';
 import { Slot } from './slots';
 import { api, errorText } from './util';
@@ -19,6 +20,7 @@ export default function ChatView({ thread, character, characters, settings, refr
   const [busy, setBusy] = useState(false);
   const [stream, setStream] = useState<StreamEvent | null>(null);
   const [panel, setPanel] = useState(false);
+  const [contextFor, setContextFor] = useState<Message | null>(null);
   const [version, setVersion] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -116,6 +118,7 @@ export default function ChatView({ thread, character, characters, settings, refr
                 onDelete={(id) => void api.messages.delete(id).catch((error) => onNotice(errorText(error)))}
                 onRetry={() => void run(() => api.chat.regenerate(thread.id))}
                 onSwipe={(id, direction) => void api.messages.swipe(id, direction)}
+                onShowContext={setContextFor}
               />
             ))}
           </div>
@@ -129,6 +132,7 @@ export default function ChatView({ thread, character, characters, settings, refr
             onStop={() => void api.chat.stop(thread.id)}
           />
         </div>
+        {contextFor && <ContextDialog message={contextFor} messages={messages} nameOf={(message) => speakerFor(message).name} onClose={() => setContextFor(null)} />}
         {panel && (
           <aside className="chat-panel">
             <Slot name="thread.panel" props={{ threadId: thread.id, refreshKey: version }} />
