@@ -1,4 +1,4 @@
-FROM node:24-bookworm
+FROM node:26-bookworm
 
 # Electron (Chromium) runtime libraries and Xvfb for headless runs.
 RUN rm -rf /var/lib/apt/lists/* \
