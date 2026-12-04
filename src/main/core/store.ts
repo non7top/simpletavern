@@ -173,8 +173,10 @@ export class Store {
   }
 
   deleteThread(id: number): void {
-    this.db.prepare('DELETE FROM messages WHERE thread_id = ?').run(id);
-    this.db.prepare('DELETE FROM threads WHERE id = ?').run(id);
+    inTransaction(this.db, () => {
+      this.db.prepare('DELETE FROM messages WHERE thread_id = ?').run(id);
+      this.db.prepare('DELETE FROM threads WHERE id = ?').run(id);
+    });
   }
 
   // Messages

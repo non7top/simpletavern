@@ -123,6 +123,9 @@ export interface ModelInfo {
   type: string;
   loaded: boolean;
   contextLength: number | null;
+  sizeBytes: number | null;
+  // Parameter count and quantization as the server reports them, for example "24B Q4_K_M".
+  details: string;
 }
 
 export interface ConnectionTest {
@@ -174,10 +177,32 @@ export interface JobInfo {
   state: 'queued' | 'running';
 }
 
+export interface LibraryStatus {
+  path: string;
+  readOnly: boolean;
+  reason: string | null;
+  warnings: string[];
+}
+
+export interface WriteFailure {
+  id: number;
+  label: string;
+  reason: string;
+  at: number;
+  messageId: number | null;
+}
+
+// A message as listed to the window; `unsaved` is never stored.
+export interface ListedMessage extends Message {
+  unsaved?: boolean;
+}
+
 export interface StreamEvent {
   threadId: number;
   messageId: number;
   text: string;
+  // Tokens per second so far; null until enough has arrived to measure.
+  tokensPerSecond: number | null;
 }
 
 export type NewCharacter = Partial<Omit<Character, 'id'>> & { name: string };
@@ -191,6 +216,7 @@ export interface SimpletavernApi {
   };
   library: {
     path: () => Promise<string>;
+    status: () => Promise<LibraryStatus>;
     choose: () => Promise<void>;
   };
   dump: {
@@ -214,7 +240,7 @@ export interface SimpletavernApi {
     delete: (id: number) => Promise<void>;
   };
   messages: {
-    list: (threadId: number) => Promise<Message[]>;
+    list: (threadId: number) => Promise<ListedMessage[]>;
     edit: (id: number, text: string) => Promise<void>;
     delete: (id: number) => Promise<void>;
     swipe: (id: number, direction: -1 | 1) => Promise<void>;
@@ -234,11 +260,17 @@ export interface SimpletavernApi {
   jobs: {
     list: () => Promise<JobInfo[]>;
   };
+  failures: {
+    list: () => Promise<WriteFailure[]>;
+    retry: (id: number) => Promise<void>;
+    dismiss: (id: number) => Promise<void>;
+  };
   on: {
     stream: (callback: (event: StreamEvent) => void) => () => void;
     threadChanged: (callback: (threadId: number) => void) => () => void;
     libraryChanged: (callback: () => void) => () => void;
     menu: (callback: (command: 'import' | 'export') => void) => () => void;
     jobs: (callback: (jobs: JobInfo[]) => void) => () => void;
+    failures: (callback: (list: WriteFailure[]) => void) => () => void;
   };
 }

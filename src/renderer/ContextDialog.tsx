@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { describeGeneration, readGeneration } from '../shared/generation';
 import type { Message } from '../shared/types';
 import Dialog from './Dialog';
 import { api } from './util';
@@ -33,11 +34,23 @@ export default function ContextDialog({ message, messages, nameOf, onClose }: Pr
     const text = byId.get(use.messageId)?.summariesEndingHere?.[String(use.level)];
     return text ? [{ key: `${use.messageId}-${use.level}`, level: use.level, text }] : [];
   });
+  const generation = readGeneration(message.customData);
   const used = (message.messageIdsUsed ?? []).filter((id) => id !== -1).map((id) => byId.get(id));
 
   return (
     <Dialog title="What the character used for this message" onClose={onClose} wide>
       <div className="context">
+        <h3>Written with</h3>
+        {generation ? (
+          <ul>
+            {describeGeneration(generation).map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="hint">Not recorded for this message.</p>
+        )}
+
         <h3>Instruction used</h3>
         {message.instruction ? <p className="pre">{message.instruction}</p> : <p className="hint">None.</p>}
 

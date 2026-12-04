@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { Message } from '../shared/types';
+import { describeGeneration, formatRate, readGeneration } from '../shared/generation';
+import type { ListedMessage, Message } from '../shared/types';
 import Avatar from './Avatar';
 import { formatText, macros } from './format';
 import { imageSource, savedImages, splitImages } from './images';
@@ -11,7 +12,7 @@ export interface Speaker {
 }
 
 interface Props {
-  message: Message;
+  message: ListedMessage;
   text: string;
   speaker: Speaker;
   characterName: string;
@@ -19,6 +20,7 @@ interface Props {
   isLast: boolean;
   busy: boolean;
   streaming: boolean;
+  liveRate: number | null;
   onEdit: (id: number, text: string) => void;
   onDelete: (id: number) => void;
   onRetry: () => void;
@@ -50,6 +52,7 @@ export default function MessageItem(props: Props) {
   const shown = macros(props.text, props.characterName, props.userName);
   const variants = Math.max(message.variants.length, 1);
   const position = message.variants.indexOf(null) + 1 || variants;
+  const generation = readGeneration(message.customData);
 
   return (
     <div className={`message message-${speaker.kind}`}>
@@ -58,6 +61,17 @@ export default function MessageItem(props: Props) {
         <div className="message-meta">
           <span className="speaker">{speaker.name}</span>
           {message.instruction && <span className="hint" title={message.instruction}>instruction</span>}
+          {streaming && props.liveRate !== null && <span className="hint rate">{formatRate(props.liveRate)}</span>}
+          {!streaming && generation && (
+            <span className="hint rate" title={describeGeneration(generation).join('\n')}>
+              {formatRate(generation.tokensPerSecond) || `${generation.completionTokens} tokens`}
+            </span>
+          )}
+          {message.unsaved && (
+            <span className="unsaved" title="This text is only in memory: the library could not be written. See the banner above.">
+              not saved
+            </span>
+          )}
         </div>
         {editing === null ? (
           <div className="message-text">

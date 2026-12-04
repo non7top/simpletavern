@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AddonHost } from '../addons/host';
 import { makeDumpJson, memoryStore } from '../../test/fixture';
+import { readGeneration } from '../../shared/generation';
 import { ChatService } from './chat';
 import { ContextInfo } from './context';
+import { WriteFailures } from './failures';
 import { importDump, parseDumpBuffer } from './dump';
 import { SettingsService } from './settings';
 
@@ -29,6 +31,7 @@ function setup(respond: (body: { messages: { role: string; content: string }[] }
     return respond(body);
   }) as unknown as typeof fetch;
   const events: [string, unknown][] = [];
+  const failures = new WriteFailures();
   const afterGenerate = vi.fn();
   const host = {
     sections: async () => [],
@@ -41,11 +44,66 @@ function setup(respond: (body: { messages: { role: string; content: string }[] }
     host,
     settings,
     context: new ContextInfo(settings, fetchImpl),
+    failures,
     emit: (channel, payload) => events.push([channel, payload]),
     fetchImpl,
   });
-  return { store, chat, requests, events, afterGenerate, settings };
+  return { store, chat, requests, events, afterGenerate, settings, failures };
 }
+
+describe('chat service storage failures', () => {
+  it('keeps a reply that could not be saved, marks it, and saves it on retry', async () => {
+    const { store, chat, failures, afterGenerate } = setup(() => sseBody('Hello', ' there'));
+    const real = store.saveMessage.bind(store);
+    const spy = vi.spyOn(store, 'saveMessage').mockImplementationOnce(() => {
+      throw Object.assign(new Error('database or disk is full'), { errcode: 13 });
+    });
+    await expect(chat.send(1, 'Hi!')).rejects.toThrow(/disk is full/);
+    const reply = store.listMessages(1).at(-1);
+    expect(reply?.message).toBe('');
+    expect(failures.list()).toHaveLength(1);
+    expect(failures.pendingText(reply?.id ?? 0)).toBe('Hello there');
+    expect(afterGenerate).not.toHaveBeenCalled();
+    spy.mockImplementation(real);
+    failures.retry(failures.list()[0].id);
+    expect(store.getMessage(reply?.id ?? 0)?.message).toBe('Hello there');
+    expect(failures.list()).toEqual([]);
+  });
+});
+
+describe('chat service generation info', () => {
+  it('records the model, speed and an estimated token count on the reply', async () => {
+    const { store, chat } = setup(() => sseBody('Hello', ' there'));
+    await chat.send(1, 'Hi!');
+    const info = readGeneration(store.listMessages(1).at(-1)?.customData);
+    expect(info).toMatchObject({ model: 'test-model', completionTokens: 3, tokensEstimated: true, maxTokens: 500 });
+    expect(info?.totalMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('uses the token counts and model name the server reports', async () => {
+    const chunk = (payload: unknown) => `data: ${JSON.stringify(payload)}\n\n`;
+    const { store, chat, requests } = setup(
+      () =>
+        new Response(
+          [
+            chunk({ model: 'server-name', choices: [{ delta: { content: 'Hi there' } }] }),
+            chunk({ choices: [{ delta: {}, finish_reason: 'stop' }] }),
+            chunk({ choices: [], usage: { prompt_tokens: 120, completion_tokens: 7 } }),
+            'data: [DONE]\n\n',
+          ].join(''),
+        ),
+    );
+    await chat.send(1, 'Hi!');
+    expect((requests[0] as unknown as { stream_options: unknown }).stream_options).toEqual({ include_usage: true });
+    expect(readGeneration(store.listMessages(1).at(-1)?.customData)).toMatchObject({
+      responseModel: 'server-name',
+      promptTokens: 120,
+      completionTokens: 7,
+      tokensEstimated: false,
+      finishReason: 'stop',
+    });
+  });
+});
 
 describe('chat service', () => {
   it('adds the user message and streams a reply into a new message', async () => {

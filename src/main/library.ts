@@ -18,11 +18,10 @@ function readSettings(): AppSettings {
 }
 
 // The library folder holds simpletavern.sqlite. Defaults to a folder inside the app's data directory.
-export function getLibraryPath(): string {
+// A saved folder that is gone is reported by the caller, not replaced by the default.
+export function getLibraryPath(): { path: string; configured: boolean } {
   const saved = readSettings().libraryPath;
-  const chosen = saved && fs.existsSync(saved) ? saved : path.join(app.getPath('userData'), 'library');
-  fs.mkdirSync(chosen, { recursive: true });
-  return chosen;
+  return saved ? { path: saved, configured: true } : { path: path.join(app.getPath('userData'), 'library'), configured: false };
 }
 
 export function setLibraryPath(libraryPath: string): void {
@@ -33,5 +32,3 @@ export function setLibraryPath(libraryPath: string): void {
   fs.writeFileSync(temp, JSON.stringify({ libraryPath, recent }, null, 2));
   fs.renameSync(temp, settingsFile());
 }
-
-export const databaseFile = (libraryPath: string) => path.join(libraryPath, 'simpletavern.sqlite');

@@ -60,6 +60,12 @@ input[type='checkbox'] { width: auto; }
 textarea { resize: vertical; }
 
 .hint { color: var(--muted); font-size: 0.85rem; }
+.unsaved { color: var(--danger); font-size: 0.75rem; border: 1px solid var(--danger); border-radius: 3px; padding: 0 4px; }
+.banners { display: flex; flex-direction: column; }
+.banner { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 14px; font-size: 0.85rem; border-bottom: 1px solid var(--border); }
+.banner-warn { background: var(--narrator); }
+.banner-error { background: #fdeaec; color: var(--danger); }
+.banner-tools { display: flex; gap: 4px; flex: none; }
 .hint.block { display: block; }
 .error { color: var(--danger); }
 .ok { color: var(--ok); }
@@ -117,6 +123,7 @@ textarea { resize: vertical; }
 .message-narrator .message-main { background: var(--narrator); border-style: dashed; text-align: center; }
 .message-meta { display: flex; gap: 8px; align-items: baseline; margin-bottom: 2px; }
 .speaker { font-weight: 600; font-size: 0.9rem; }
+.rate { margin-left: auto; font-variant-numeric: tabular-nums; }
 .message-text p { margin: 0 0 0.6em; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-text p:last-child { margin-bottom: 0; }
 .context h3 { margin-top: 12px; }

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Shortcut } from '../shared/types';
 import { macros } from './format';
 import { type ComposerAction, actionForKey } from './keys';
+import { clampToViewport, placeholderRange } from './template';
 
 interface Props {
   threadId: number;
@@ -31,6 +32,24 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
   const [defaultAction, setDefaultAction] = useState<ComposerAction>(loadDefault);
   const [menu, setMenu] = useState<{ x: number; y: number; action: ComposerAction } | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const menuBox = useRef<HTMLDivElement>(null);
+  const selectAfterFill = useRef<{ start: number; end: number } | null>(null);
+
+  // The menu opens at the pointer, which can be at the window edge: measure it and move it back inside.
+  useLayoutEffect(() => {
+    const box = menuBox.current;
+    if (!menu || !box) return;
+    const { width, height } = box.getBoundingClientRect();
+    box.style.left = `${clampToViewport(menu.x, width, window.innerWidth)}px`;
+    box.style.top = `${clampToViewport(menu.y, height, window.innerHeight)}px`;
+  }, [menu]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once the new text is in the box
+  useLayoutEffect(() => {
+    const range = selectAfterFill.current;
+    selectAfterFill.current = null;
+    if (range) input.current?.setSelectionRange(range.start, range.end);
+  }, [text]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset the draft when the thread changes
   useEffect(() => {
@@ -65,6 +84,7 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
     if (busy) return;
     if (shortcut.autoSend || holdsTemplate(shortcut)) return send(shortcut.message);
     setText(shortcut.message);
+    selectAfterFill.current = placeholderRange(shortcut.message);
     input.current?.focus();
   };
 
@@ -151,7 +171,7 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
         </div>
       </div>
       {menu && (
-        <div className="context-menu" style={{ left: menu.x, top: menu.y }}>
+        <div className="context-menu" ref={menuBox} style={{ left: menu.x, top: menu.y }}>
           <button type="button" className="btn-plain" disabled={menu.action === defaultAction} onClick={() => makeDefault(menu.action)}>
             {menu.action === defaultAction ? 'Default' : 'Make default'}
           </button>

@@ -1,18 +1,22 @@
+import { GENERATION_KEY, type GenerationInfo, tokensPerSecond } from '../../shared/generation';
 import type { Message, StreamEvent } from '../../shared/types';
 import { fixTypes } from './rows';
 import type { AddonHost } from '../addons/host';
 import type { ContextInfo } from './context';
-import { chatStream } from './llm';
+import type { WriteFailures } from './failures';
+import { type ChatMeta, chatStream } from './llm';
 import { assemblePrompt, type GenerationKind } from './prompt';
 import type { SettingsService } from './settings';
 import type { Store } from './store';
 import { discardActiveVariant, startNewVariant, switchVariant } from './swipes';
+import { estimateTokens } from './tokens';
 
 export interface ChatDeps {
   store: Store;
   host: AddonHost;
   settings: SettingsService;
   context: ContextInfo;
+  failures: WriteFailures;
   emit: (channel: string, payload: unknown) => void;
   fetchImpl?: typeof fetch;
 }
@@ -33,6 +37,7 @@ const COMMANDS: Record<string, Command> = {
 const PLACEHOLDER = /<optional (?:writing )?instruction>/gi;
 const MENTION = /^@(.+?)#(\d+)(?=\s|$)\s*/;
 const EMIT_INTERVAL_MS = 40;
+const LIVE_RATE_MIN_MS = 300;
 
 const stripThinking = (text: string) => text.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '').trim();
 
@@ -145,7 +150,7 @@ export class ChatService {
   }
 
   private async generate(threadId: number, targetId: number, kind: GenerationKind, instruction: string, undo: () => void, speakerId?: number): Promise<void> {
-    const { store, host, settings, context, emit } = this.deps;
+    const { store, host, settings, context, emit, failures } = this.deps;
     const fail = (error: unknown): never => {
       undo();
       emit('thread-changed', threadId);
@@ -167,11 +172,17 @@ export class ChatService {
     this.running.set(threadId, controller);
     let written = '';
     let lastEmit = 0;
+    let startedAt = Date.now();
+    let firstAt: number | null = null;
+    let chunks = 0;
+    const meta: ChatMeta = {};
+    // Chunks stand in for tokens while streaming; the exact count arrives with the server's usage report.
+    const liveRate = (now: number) => (firstAt !== null && chunks > 1 && now - firstAt >= LIVE_RATE_MIN_MS ? ((chunks - 1) * 1000) / (now - firstAt) : null);
     const emitText = (force: boolean) => {
       const now = Date.now();
       if (!force && now - lastEmit < EMIT_INTERVAL_MS) return;
       lastEmit = now;
-      emit('stream', { threadId, messageId: targetId, text: written } satisfies StreamEvent);
+      emit('stream', { threadId, messageId: targetId, text: written, tokensPerSecond: liveRate(now) } satisfies StreamEvent);
     };
 
     let failure: unknown = null;
@@ -192,14 +203,19 @@ export class ChatService {
       });
       usedIds = prompt.historyIds;
       emitText(true);
+      startedAt = Date.now();
       await chatStream(
         context.config(),
         { model, messages: prompt.messages, temperature: character.temperature, maxTokens: responseTokens, signal: controller.signal },
         (delta) => {
+          const now = Date.now();
+          firstAt ??= now;
+          chunks++;
           written += delta;
           emitText(false);
         },
         this.deps.fetchImpl,
+        meta,
       );
     } catch (error) {
       if (!controller.signal.aborted) failure = error;
@@ -214,13 +230,43 @@ export class ChatService {
       emit('thread-changed', threadId);
       return;
     }
-    const saved = store.getMessage(targetId);
-    if (!saved) return;
-    saved.message = text;
-    saved.messageIdsUsed = usedIds;
-    fixTypes(saved);
-    store.saveMessage(saved);
-    store.touchThread(threadId);
+    const finishedAt = Date.now();
+    const completionTokens = meta.completionTokens ?? estimateTokens(written);
+    const firstTokenMs = firstAt === null ? null : firstAt - startedAt;
+    const totalMs = finishedAt - startedAt;
+    const info: GenerationInfo = {
+      model,
+      responseModel: meta.model ?? null,
+      temperature: character.temperature ?? null,
+      maxTokens: responseTokens,
+      promptTokens: meta.promptTokens ?? null,
+      completionTokens,
+      tokensEstimated: meta.completionTokens === undefined,
+      firstTokenMs,
+      totalMs,
+      tokensPerSecond: tokensPerSecond(completionTokens, firstTokenMs, totalMs),
+      finishReason: controller.signal.aborted ? 'stopped' : (meta.finishReason ?? null),
+      at: finishedAt,
+    };
+    const persist = () => {
+      const saved = store.getMessage(targetId);
+      if (!saved) return false;
+      saved.customData = { ...(saved.customData && typeof saved.customData === 'object' ? (saved.customData as Record<string, unknown>) : {}), [GENERATION_KEY]: info };
+      saved.message = text;
+      saved.messageIdsUsed = usedIds;
+      fixTypes(saved);
+      store.saveMessage(saved);
+      store.touchThread(threadId);
+      return true;
+    };
+    let stored: boolean;
+    try {
+      stored = failures.guard(`message:${targetId}`, `Reply in "${thread.name}"`, persist, { messageId: targetId, text });
+    } catch (error) {
+      emit('thread-changed', threadId);
+      throw error;
+    }
+    if (!stored) return;
     emit('thread-changed', threadId);
     emit('library-changed', null);
     await host.afterGenerate({ threadId, messageId: targetId, contextTokens, responseTokens });

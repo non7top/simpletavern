@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Character, Message, Settings, StreamEvent, Thread } from '../shared/types';
+import type { Character, ListedMessage, Message, Settings, StreamEvent, Thread } from '../shared/types';
 import Composer from './Composer';
 import ContextDialog from './ContextDialog';
 import MessageItem, { type Speaker } from './MessageItem';
@@ -16,7 +16,7 @@ interface Props {
 }
 
 export default function ChatView({ thread, character, characters, settings, refreshKey, onNotice }: Props) {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<ListedMessage[]>([]);
   const [busy, setBusy] = useState(false);
   const [stream, setStream] = useState<StreamEvent | null>(null);
   const [panel, setPanel] = useState(false);
@@ -114,6 +114,7 @@ export default function ChatView({ thread, character, characters, settings, refr
                 isLast={message.id === lastId}
                 busy={busy}
                 streaming={busy && stream?.messageId === message.id}
+                liveRate={stream?.messageId === message.id ? stream.tokensPerSecond : null}
                 onEdit={(id, text) => void api.messages.edit(id, text).catch((error) => onNotice(errorText(error)))}
                 onDelete={(id) => void api.messages.delete(id).catch((error) => onNotice(errorText(error)))}
                 onRetry={() => void run(() => api.chat.regenerate(thread.id))}
