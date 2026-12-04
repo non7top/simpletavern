@@ -30,6 +30,7 @@ const api: SimpletavernApi = {
   },
   threads: {
     list: call('threads:list'),
+    listAll: call('threads:listAll'),
     get: call('threads:get'),
     create: call('threads:create'),
     rename: call('threads:rename'),

@@ -100,11 +100,19 @@ export class Store {
   // Threads
 
   listThreads(characterId: number): ThreadSummary[] {
+    return this.threadSummaries(characterId);
+  }
+
+  listAllThreads(): ThreadSummary[] {
+    return this.threadSummaries(null);
+  }
+
+  private threadSummaries(characterId: number | null): ThreadSummary[] {
     const rows = this.db
       .prepare(
         `SELECT t.id, t.character_id AS characterId, t.name, t.last_message_time AS lastMessageTime, t.raw,
                 (SELECT COUNT(*) FROM messages m WHERE m.thread_id = t.id) AS messageCount
-         FROM threads t WHERE t.character_id = ? ORDER BY t.last_message_time DESC, t.id DESC`,
+         FROM threads t WHERE (?1 IS NULL OR t.character_id = ?1) ORDER BY t.last_message_time DESC, t.id DESC`,
       )
       .all(characterId) as { id: number; characterId: number; name: string; lastMessageTime: number; raw: string; messageCount: number }[];
     return rows.map((row) => ({

@@ -205,6 +205,7 @@ export interface SimpletavernApi {
   };
   threads: {
     list: (characterId: number) => Promise<ThreadSummary[]>;
+    listAll: () => Promise<ThreadSummary[]>;
     get: (id: number) => Promise<Thread | null>;
     create: (characterId: number, name?: string) => Promise<Thread>;
     rename: (id: number, name: string) => Promise<void>;

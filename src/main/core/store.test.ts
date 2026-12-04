@@ -31,6 +31,7 @@ describe('store', () => {
     store.insertMessage(b.id, { characterId: -1, message: 'x' });
     expect(two.order).toBe(1);
     expect(store.listThreads(character.id)).toHaveLength(2);
+    expect(store.listAllThreads().length).toBeGreaterThanOrEqual(2);
     store.deleteCharacter(character.id);
     expect(store.listCharacters()).toHaveLength(0);
     expect(store.listMessages(a.id)).toHaveLength(0);

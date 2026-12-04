@@ -136,6 +136,7 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
   });
 
   handle('threads:list', (characterId) => store.listThreads(num(characterId)));
+  handle('threads:listAll', () => store.listAllThreads());
   handle('threads:get', (id) => store.getThread(num(id)) ?? null);
   handle('threads:create', (characterId, name) => {
     const thread = store.createThread(num(characterId), typeof name === 'string' ? name : undefined);
