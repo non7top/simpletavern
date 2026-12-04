@@ -95,6 +95,44 @@ console.log('chat head:', JSON.stringify(await inApp("document.querySelector('.c
 const shot = await renderer.send('Page.captureScreenshot', { format: 'png' });
 fs.writeFileSync('out/e2e/chat.png', Buffer.from(shot.result.data, 'base64'));
 
+const key = (type, extra) => renderer.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...extra });
+const idle = async () => {
+  for (let i = 0; i < 120; i++) {
+    await sleep(500);
+    if (!(await inApp(`window.simpletavern.chat.isGenerating(${thread.id})`))) return;
+  }
+};
+await inApp("document.querySelector('.composer textarea').focus()");
+await renderer.send('Input.insertText', { text: 'line one' });
+await key('keyDown', { modifiers: 8, text: '\r' });
+await key('keyUp', { modifiers: 8 });
+await renderer.send('Input.insertText', { text: 'line two' });
+const draft = await inApp("document.querySelector('.composer textarea').value");
+check('Shift+Enter adds a newline and does not send', draft === 'line one\nline two', JSON.stringify(draft));
+await inApp("(() => { const t = document.querySelector('.composer textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, ''); t.dispatchEvent(new Event('input', { bubbles: true })); })()");
+await inApp("(() => { [...document.querySelectorAll('.composer-actions button')].find((b) => b.innerText === 'Impersonate').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 600, clientY: 700 })); })()");
+await sleep(300);
+const menuText = await inApp("document.querySelector('.context-menu')?.innerText");
+check('right-click offers Make default', menuText === 'Make default', JSON.stringify(menuText));
+await inApp("document.querySelector('.context-menu button').click()");
+await sleep(300);
+const defaults = await inApp("(() => ({ stored: localStorage.getItem('composerDefault'), primary: document.querySelector('.composer-actions .btn-primary')?.innerText, menuGone: !document.querySelector('.context-menu') }))()");
+check('Make default switches the primary button', defaults.stored === 'impersonate' && defaults.primary === 'Impersonate' && defaults.menuGone, JSON.stringify(defaults));
+await inApp("document.querySelector('.composer textarea').focus()");
+const before = (await list(thread.id)).length;
+await key('keyDown', { text: '\r' });
+await key('keyUp');
+await sleep(500);
+await idle();
+let after = await list(thread.id);
+check('Enter runs the default button (Impersonate writes a user message)', after.length === before + 1 && after.at(-1).characterId === -1 && after.at(-1).message.trim().length > 0, JSON.stringify(after.at(-1)?.message.slice(0, 60)));
+await key('keyDown', { modifiers: 2, text: '\r' });
+await key('keyUp', { modifiers: 2 });
+await sleep(500);
+await idle();
+const final = await list(thread.id);
+check('Ctrl+Enter runs the other button (Send gets a reply)', final.length === after.length + 1 && final.at(-1).characterId > 0 && final.at(-1).message.trim().length > 0, JSON.stringify(final.at(-1)?.message.slice(0, 60)));
+
 await inApp("(() => { [...document.querySelectorAll('.tabs button')].find((b) => b.innerText === 'Characters')?.click(); })()");
 await sleep(500);
 const listed = await inApp("[...document.querySelectorAll('.sidebar-list .character-name')].map((n) => n.innerText)");

@@ -127,7 +127,10 @@ textarea { resize: vertical; }
 .shortcuts button { border-radius: 999px; font-size: 0.85rem; padding: 3px 12px; background: var(--accent-soft); }
 .composer-row { display: flex; gap: 8px; align-items: stretch; }
 .composer-row textarea { flex: 1; }
-.composer-row button { min-width: 70px; }
+.composer-actions { display: flex; flex-direction: column; gap: 6px; }
+.composer-actions button { min-width: 100px; flex: 1; }
+.context-menu { position: fixed; z-index: 20; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 16px rgba(20, 30, 60, 0.25); padding: 3px; }
+.context-menu button { display: block; width: 100%; text-align: left; padding: 4px 12px; }
 
 .backdrop { position: fixed; inset: 0; background: rgba(20, 28, 50, 0.45); display: flex; align-items: center; justify-content: center; z-index: 10; }
 .dialog { background: var(--panel); border-radius: 10px; width: min(520px, 92vw); max-height: 88vh; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(20, 30, 60, 0.3); }
