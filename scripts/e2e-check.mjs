@@ -95,6 +95,13 @@ console.log('chat head:', JSON.stringify(await inApp("document.querySelector('.c
 const shot = await renderer.send('Page.captureScreenshot', { format: 'png' });
 fs.writeFileSync('out/e2e/chat.png', Buffer.from(shot.result.data, 'base64'));
 
+await inApp("(() => { [...document.querySelectorAll('.tabs button')].find((b) => b.innerText === 'Characters')?.click(); })()");
+await sleep(500);
+const listed = await inApp("[...document.querySelectorAll('.sidebar-list .character-name')].map((n) => n.innerText)");
+check('Characters tab lists the character', listed.includes('E2E Pirate'), JSON.stringify(listed));
+const shot2 = await renderer.send('Page.captureScreenshot', { format: 'png' });
+fs.writeFileSync('out/e2e/characters.png', Buffer.from(shot2.result.data, 'base64'));
+
 renderer.close();
 main.close();
 console.log(failures ? `${failures} check(s) failed` : 'all checks passed');

@@ -77,7 +77,7 @@ textarea { resize: vertical; }
 .sidebar-list { flex: 1; overflow-y: auto; }
 .character-row { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: none; border-radius: 0; box-shadow: none; background: none; padding: 7px 10px; }
 .character-row:hover { background: var(--panel-2); }
-.character.selected > .character-row { background: var(--accent-soft); }
+.character.selected { background: var(--accent-soft); }
 .character-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .character { display: flex; align-items: center; }
 .character > .character-row { flex: 1; min-width: 0; }
