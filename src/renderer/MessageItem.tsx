@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Message } from '../shared/types';
 import Avatar from './Avatar';
 import { formatText, macros } from './format';
+import { imageSource, savedImages, splitImages } from './images';
 
 export interface Speaker {
   name: string;
@@ -24,6 +25,24 @@ interface Props {
   onSwipe: (id: number, direction: -1 | 1) => void;
 }
 
+function richText(text: string, customData: unknown) {
+  const images = savedImages(customData);
+  return splitImages(text).map((piece, index) => {
+    const key = index;
+    if (piece.kind === 'text') return <div key={key}>{formatText(piece.text)}</div>;
+    const source = imageSource(images, piece.prompt);
+    return source ? (
+      <figure key={key} className="message-image">
+        <img src={source} alt={piece.prompt} title={piece.prompt} />
+      </figure>
+    ) : (
+      <div key={key} className="image-missing hint" title={piece.prompt}>
+        Image not generated: {piece.prompt.replace(/\s*\(img\d+:\d+\)$/, '').slice(0, 140)}
+      </div>
+    );
+  });
+}
+
 export default function MessageItem(props: Props) {
   const { message, speaker, isLast, busy, streaming } = props;
   const [editing, setEditing] = useState<string | null>(null);
@@ -41,7 +60,7 @@ export default function MessageItem(props: Props) {
         </div>
         {editing === null ? (
           <div className="message-text">
-            {shown ? formatText(shown) : <span className="hint">{streaming ? 'Thinking...' : '(empty)'}</span>}
+            {shown ? richText(shown, message.customData) : <span className="hint">{streaming ? 'Thinking...' : '(empty)'}</span>}
           </div>
         ) : (
           <div className="message-edit">

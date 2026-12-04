@@ -117,6 +117,9 @@ textarea { resize: vertical; }
 .speaker { font-weight: 600; font-size: 0.9rem; }
 .message-text p { margin: 0 0 0.6em; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-text p:last-child { margin-bottom: 0; }
+.message-image { margin: 6px 0; }
+.message-image img { display: block; max-width: 100%; max-height: 520px; border-radius: 6px; object-fit: contain; }
+.image-missing { border: 1px dashed var(--border); border-radius: 6px; padding: 6px 8px; margin: 6px 0; text-align: left; }
 .message-actions { display: flex; gap: 2px; align-items: center; margin-top: 4px; opacity: 0.55; }
 .message:hover .message-actions { opacity: 1; }
 .swipes { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; }
