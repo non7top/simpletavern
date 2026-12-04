@@ -145,6 +145,12 @@ await inApp("[...document.querySelectorAll('.shortcuts button')].find((b) => b.i
 await sleep(300);
 const second = await inApp("(() => ({ text: document.querySelector('.composer textarea').value, armed: document.querySelector('.shortcuts button.armed')?.innerText }))()");
 check('clicking a badge brings its template to the box', second.text === '/nar <optional writing instruction>' && second.armed?.startsWith('Narrator'), JSON.stringify(second));
+await inApp("(() => { const t = document.querySelector('.composer textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, '/nar'); t.dispatchEvent(new Event('input', { bubbles: true })); })()");
+const sentBefore = (await list(thread.id)).length;
+await inApp("[...document.querySelectorAll('.shortcuts button')].find((b) => b.innerText.startsWith('Narrator')).click()");
+await sleep(500);
+const refilled = await draftText();
+check('a badge click with just /nar in the box fills the template and does not send', refilled === '/nar <optional writing instruction>' && (await list(thread.id)).length === sentBefore, JSON.stringify(refilled));
 const beforeBadge = (await list(thread.id)).length;
 await fkey(3);
 await sleep(500);

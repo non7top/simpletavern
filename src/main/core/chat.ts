@@ -63,8 +63,10 @@ export class ChatService {
     const thread = store.getThread(threadId);
     if (!thread) throw new Error('Thread not found');
     if (this.running.has(threadId)) throw new Error('A reply is already being written in this thread');
-    const text = rawText.replace(PLACEHOLDER, '').trim();
-    const match = /^\/(\w+)\b[ \t]*([\s\S]*)$/.exec(text);
+    const stripped = rawText.replace(PLACEHOLDER, '');
+    const text = stripped.trim();
+    // A command needs whitespace after its name, so a bare "/nar" is an ordinary message, as in Perchance.
+    const match = /^\/(\w+)[ \t]([\s\S]*)$/.exec(stripped.trimStart());
     if (match && match[1].toLowerCase() === 'image') throw new Error('Image generation is not supported');
 
     const command = match ? COMMANDS[match[1].toLowerCase()] : undefined;

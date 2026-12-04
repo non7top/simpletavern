@@ -22,9 +22,6 @@ const TITLES: Record<ComposerAction, string> = {
 // F11 toggles full screen and F12 the dev console.
 const MAX_FUNCTION_KEYS = 10;
 
-// "/ai @Chloe#1 <optional instruction>" -> "/ai @Chloe#1"
-const templatePrefix = (message: string) => message.replace(/<[^>]*>/g, '').trim();
-
 function loadDefault(): ComposerAction {
   return localStorage.getItem('composerDefault') === 'impersonate' ? 'impersonate' : 'send';
 }
@@ -33,13 +30,11 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
   const [text, setText] = useState('');
   const [defaultAction, setDefaultAction] = useState<ComposerAction>(loadDefault);
   const [menu, setMenu] = useState<{ x: number; y: number; action: ComposerAction } | null>(null);
-  const [armed, setArmed] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset the draft when the thread changes
   useEffect(() => {
     setText('');
-    setArmed(null);
     input.current?.focus();
   }, [threadId]);
 
@@ -61,16 +56,15 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
     if (busy) return;
     onSend(value);
     setText('');
-    setArmed(null);
   };
 
-  // First use puts the template in the box; using the same badge again sends what is there.
+  const holdsTemplate = (shortcut: Shortcut) => text.trim() === shortcut.message.trim();
+
+  // The box replaces its content with the template; the badge sends only while the box still holds it unchanged.
   const activate = (shortcut: Shortcut) => {
     if (busy) return;
-    if (shortcut.autoSend) return send(shortcut.message);
-    if (armed === shortcut.name && text.startsWith(templatePrefix(shortcut.message))) return send(text);
+    if (shortcut.autoSend || holdsTemplate(shortcut)) return send(shortcut.message);
     setText(shortcut.message);
-    setArmed(shortcut.name);
     input.current?.focus();
   };
 
@@ -89,7 +83,7 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
 
   const run = (action: ComposerAction) => {
     if (action === 'send') return send(text);
-    send(`/user ${text}`.trim());
+    send(`/user ${text}`);
   };
 
   const makeDefault = (action: ComposerAction) => {
@@ -123,7 +117,7 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
             key={shortcut.name}
             type="button"
             disabled={busy}
-            className={armed === shortcut.name ? 'armed' : ''}
+            className={holdsTemplate(shortcut) ? 'armed' : ''}
             title={`${shortcut.message}\nClick to fill the box, click again to send${index < MAX_FUNCTION_KEYS ? ` (F${index + 1})` : ''}.`}
             onClick={() => activate(shortcut)}
           >

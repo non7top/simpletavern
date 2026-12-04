@@ -75,6 +75,19 @@ describe('chat service', () => {
     expect(requests[0].messages.at(-1)?.content).toContain('a storm rolls in');
   });
 
+  it('treats a bare /nar as a plain message and /nar with a trailing space as a command', async () => {
+    const { store, chat } = setup(() => sseBody('Reply.'));
+    await chat.send(1, '/nar');
+    const plain = store.listMessages(1).at(-2);
+    expect(plain?.characterId).toBe(-1);
+    expect(plain?.message).toBe('/nar');
+    expect(store.listMessages(1).at(-1)?.characterId).toBe(1);
+    await chat.send(1, '/nar <optional writing instruction>');
+    const narrated = store.listMessages(1).at(-1);
+    expect(narrated?.characterId).toBe(-2);
+    expect(narrated?.instruction).toBeNull();
+  });
+
   it('writes a reply as another character for /ai @Name#id and drops the placeholder', async () => {
     const { store, chat, requests } = setup(() => sseBody('Guest line.'));
     await chat.send(1, '/ai @Character 2#2 <optional instruction>');
