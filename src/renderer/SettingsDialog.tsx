@@ -17,6 +17,8 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
   const [draft, setDraft] = useState(settings);
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [test, setTest] = useState<ConnectionTest | null>(null);
+  const [imageModels, setImageModels] = useState<string[]>([]);
+  const [imageTest, setImageTest] = useState<ConnectionTest | null>(null);
   const [library, setLibrary] = useState('');
   const [addonErrors, setAddonErrors] = useState<AddonError[]>([]);
   const [error, setError] = useState('');
@@ -42,6 +44,8 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
         contextTokens: draft.contextTokens,
         userName: draft.userName,
         thinking: draft.thinking,
+        imageUrl: draft.imageUrl,
+        imageModel: draft.imageModel,
       });
       onSaved(saved);
       return true;
@@ -107,6 +111,34 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
             Save and test connection
           </button>
           {test && <span className={test.ok ? 'ok' : 'error'}>{test.message}</span>}
+        </div>
+
+        <h3>Images (SwarmUI)</h3>
+        <label>
+          SwarmUI address
+          <input value={draft.imageUrl} onChange={(event) => set('imageUrl', event.target.value)} placeholder="http://localhost:7801" />
+        </label>
+        <datalist id="image-model-list">
+          {imageModels.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+        <label>
+          Image model (empty uses the one SwarmUI has loaded)
+          <input list="image-model-list" value={draft.imageModel} onChange={(event) => set('imageModel', event.target.value)} />
+        </label>
+        <div className="row">
+          <button
+            type="button"
+            onClick={async () => {
+              if (!(await persist())) return;
+              setImageTest(await api.images.test());
+              void api.images.models().then(setImageModels).catch(() => setImageModels([]));
+            }}
+          >
+            Save and test SwarmUI
+          </button>
+          {imageTest && <span className={imageTest.ok ? 'ok' : 'error'}>{imageTest.message}</span>}
         </div>
 
         <h3>Library</h3>

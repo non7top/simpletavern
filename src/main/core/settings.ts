@@ -9,6 +9,8 @@ export const DEFAULT_SETTINGS: Settings = {
   contextTokens: 0,
   userName: 'Anon',
   thinking: 'default',
+  imageUrl: 'http://localhost:7801',
+  imageModel: '',
   addonsEnabled: {},
   addonSettings: {},
 };

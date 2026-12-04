@@ -30,9 +30,10 @@ interface Props {
   onRetry: (mode: 'retry' | 'reply') => void;
   onSwipe: (id: number, direction: -1 | 1) => void;
   onShowContext: (message: Message) => void;
+  onGenerateImage: (messageId: number, prompt: string) => Promise<void>;
 }
 
-function richText(text: string, customData: unknown) {
+function richText(text: string, customData: unknown, draw: (prompt: string) => void, drawing: Set<string>) {
   const images = savedImages(customData);
   return splitImages(text).map((piece, index) => {
     const key = index;
@@ -41,10 +42,16 @@ function richText(text: string, customData: unknown) {
     return source ? (
       <figure key={key} className="message-image">
         <img src={source} alt={piece.prompt} title={piece.prompt} />
+        <button type="button" className="btn-plain" disabled={drawing.has(piece.prompt)} onClick={() => draw(piece.prompt)}>
+          {drawing.has(piece.prompt) ? 'Drawing...' : 'Draw again'}
+        </button>
       </figure>
     ) : (
       <div key={key} className="image-missing hint" title={piece.prompt}>
-        Image not generated: {piece.prompt.replace(/\s*\(img\d+:\d+\)$/, '').slice(0, 140)}
+        Image not generated: {piece.prompt.replace(/\s*\(img\d+:\d+\)$/, '').slice(0, 140)}{' '}
+        <button type="button" className="btn-plain" disabled={drawing.has(piece.prompt)} onClick={() => draw(piece.prompt)}>
+          {drawing.has(piece.prompt) ? 'Drawing...' : 'Draw'}
+        </button>
       </div>
     );
   });
@@ -53,6 +60,17 @@ function richText(text: string, customData: unknown) {
 export default function MessageItem(props: Props) {
   const { message, speaker, isLast, busy, streaming } = props;
   const [editing, setEditing] = useState<string | null>(null);
+  const [drawing, setDrawing] = useState<Set<string>>(new Set());
+  const draw = (prompt: string) => {
+    setDrawing((current) => new Set(current).add(prompt));
+    void props.onGenerateImage(message.id, prompt).finally(() =>
+      setDrawing((current) => {
+        const next = new Set(current);
+        next.delete(prompt);
+        return next;
+      }),
+    );
+  };
   const shown = macros(props.text, props.characterName, props.userName);
   const variants = Math.max(message.variants.length, 1);
   const position = message.variants.indexOf(null) + 1 || variants;
@@ -92,7 +110,7 @@ export default function MessageItem(props: Props) {
         )}
         {editing === null ? (
           <div className="message-text">
-            {shown ? richText(shown, message.customData) : thought ? null : <span className="hint">{streaming ? 'Thinking...' : '(empty)'}</span>}
+            {shown ? richText(shown, message.customData, draw, drawing) : thought ? null : <span className="hint">{streaming ? 'Thinking...' : '(empty)'}</span>}
           </div>
         ) : (
           <div className="message-edit">

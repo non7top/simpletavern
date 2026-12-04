@@ -138,6 +138,7 @@ export default function ChatView({ thread, character, characters, settings, refr
                 onRetry={(mode) => void run(() => api.chat.regenerate(thread.id, mode))}
                 onSwipe={(id, direction) => void api.messages.swipe(id, direction)}
                 onShowContext={setContextFor}
+                onGenerateImage={(id, prompt) => api.images.generate(id, prompt).catch((error) => onNotice(errorText(error)))}
               />
             ))}
           </div>

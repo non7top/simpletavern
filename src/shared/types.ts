@@ -132,6 +132,9 @@ export interface Settings {
   userName: string;
   // 'off' asks reasoning models not to think (reasoning_effort none); 'default' leaves it to the model.
   thinking: 'default' | 'off';
+  // SwarmUI address and checkpoint file for <image> prompts; an empty model uses the one SwarmUI has loaded, else the first it lists.
+  imageUrl: string;
+  imageModel: string;
   addonsEnabled: Record<string, boolean>;
   addonSettings: Record<string, Record<string, unknown>>;
 }
@@ -244,6 +247,11 @@ export interface SimpletavernApi {
     pick: () => Promise<DumpPreview | null>;
     apply: (mode: ImportMode) => Promise<ImportResult>;
     export: () => Promise<string | null>;
+  };
+  images: {
+    generate: (messageId: number, prompt: string) => Promise<void>;
+    models: () => Promise<string[]>;
+    test: () => Promise<ConnectionTest>;
   };
   characters: {
     list: () => Promise<CharacterSummary[]>;
