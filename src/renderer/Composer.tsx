@@ -124,7 +124,7 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
             type="button"
             disabled={busy}
             className={armed === shortcut.name ? 'armed' : ''}
-            title={`${shortcut.message}${index < MAX_FUNCTION_KEYS ? ` (F${index + 1})` : ''}`}
+            title={`${shortcut.message}\nClick to fill the box, click again to send${index < MAX_FUNCTION_KEYS ? ` (F${index + 1})` : ''}.`}
             onClick={() => activate(shortcut)}
           >
             {macros(shortcut.name, characterName, userName)}
