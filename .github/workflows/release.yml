@@ -1,0 +1,115 @@
+name: Release
+
+on:
+  workflow_run:
+    workflows: ["release-please"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to (re)build and publish, e.g. v0.1.0'
+        required: true
+
+jobs:
+  # A tag made by release-please with GITHUB_TOKEN does not trigger push-tag workflows,
+  # and release-please runs on every push, so look for a tag on the exact commit.
+  check-release-tag:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.find_tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # A backfill builds the dispatch ref, not the tag, so a fix to this workflow takes effect.
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Find a release tag pointing at this commit
+        id: find_tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: check-release-tag
+    if: needs.check-release-tag.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      SERVICE: win
+      COMPOSE_FILE: docker-compose.yml:docker-compose.ci.yml
+      RUN_FLAGS: -T
+      TAG: ${{ needs.check-release-tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || github.event.workflow_run.head_sha }}
+
+      - name: Build Windows cross-build image
+        run: make image-win
+
+      - name: Install dependencies
+        run: make install
+
+      - name: Lint, type-check and test
+        run: make check
+
+      - name: Package Windows installer
+        run: make win
+
+      - name: Check the installer carries the tag version
+        run: |
+          shopt -s nullglob
+          files=(dist/simpletavern-Setup-"${TAG#v}".exe)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "expected dist/simpletavern-Setup-${TAG#v}.exe, found: $(ls dist)" >&2
+            exit 1
+          fi
+
+      - name: Write SHA256SUMS
+        working-directory: dist
+        run: sha256sum "simpletavern-Setup-${TAG#v}.exe" > SHA256SUMS
+
+      # Attest the final bytes: nothing may rewrite these files afterwards.
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4.2.2
+        with:
+          subject-path: |
+            dist/simpletavern-Setup-*.exe
+            dist/win-unpacked/simpletavern.exe
+            dist/SHA256SUMS
+
+      - uses: sigstore/cosign-installer@v4.1.2
+
+      - name: Sign release artifacts (cosign, keyless)
+        run: |
+          shopt -s nullglob
+          signed=0
+          for f in dist/simpletavern-Setup-*.exe dist/SHA256SUMS; do
+            cosign sign-blob --yes --bundle "$f.cosign.bundle" "$f"
+            signed=$((signed + 1))
+          done
+          if [ "$signed" -eq 0 ]; then
+            echo "nothing to sign" >&2
+            exit 1
+          fi
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          shopt -s nullglob
+          files=(dist/simpletavern-Setup-*.exe dist/SHA256SUMS dist/*.cosign.bundle)
+          gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" "${files[@]}"
