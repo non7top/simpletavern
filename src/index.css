@@ -125,6 +125,9 @@ textarea { resize: vertical; }
 .composer { padding: 10px 16px 14px; background: var(--panel); border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
 .shortcuts { display: flex; gap: 6px; flex-wrap: wrap; }
 .shortcuts button { border-radius: 999px; font-size: 0.85rem; padding: 3px 12px; background: var(--accent-soft); }
+.shortcuts kbd { font: inherit; font-size: 0.7rem; color: var(--muted); margin-left: 6px; }
+.shortcuts button.armed { background: var(--accent); color: #fff; border-color: var(--accent); }
+.shortcuts button.armed kbd { color: #dbe6ff; }
 .composer-row { display: flex; gap: 8px; align-items: stretch; }
 .composer-row textarea { flex: 1; }
 .composer-actions { display: flex; flex-direction: column; gap: 6px; }

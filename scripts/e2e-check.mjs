@@ -133,12 +133,48 @@ await idle();
 const final = await list(thread.id);
 check('Ctrl+Enter runs the other button (Send gets a reply)', final.length === after.length + 1 && final.at(-1).characterId > 0 && final.at(-1).message.trim().length > 0, JSON.stringify(final.at(-1)?.message.slice(0, 60)));
 
+const fkey = async (n) => {
+  for (const type of ['rawKeyDown', 'keyUp']) await renderer.send('Input.dispatchKeyEvent', { type, key: `F${n}`, code: `F${n}`, windowsVirtualKeyCode: 111 + n });
+};
+const draftText = () => inApp("document.querySelector('.composer textarea').value");
+await fkey(1);
+await sleep(300);
+const first = await draftText();
+check('F1 puts the first badge template in the box', first === '/ai <optional writing instruction>', JSON.stringify(first));
+await inApp("[...document.querySelectorAll('.shortcuts button')].find((b) => b.innerText.startsWith('Narrator')).click()");
+await sleep(300);
+const second = await inApp("(() => ({ text: document.querySelector('.composer textarea').value, armed: document.querySelector('.shortcuts button.armed')?.innerText }))()");
+check('clicking a badge brings its template to the box', second.text === '/nar <optional writing instruction>' && second.armed?.startsWith('Narrator'), JSON.stringify(second));
+const beforeBadge = (await list(thread.id)).length;
+await fkey(3);
+await sleep(500);
+await idle();
+const viaBadge = await list(thread.id);
+check('using the badge again (F3) sends it and the placeholder is dropped', viaBadge.length === beforeBadge + 1 && viaBadge.at(-1).characterId === -2 && viaBadge.at(-1).instruction === null && viaBadge.at(-1).message.trim().length > 0, JSON.stringify(viaBadge.at(-1)?.message.slice(0, 60)));
+check('the box is empty after sending', (await draftText()) === '');
+
 await inApp("(() => { [...document.querySelectorAll('.tabs button')].find((b) => b.innerText === 'Characters')?.click(); })()");
 await sleep(500);
 const listed = await inApp("[...document.querySelectorAll('.sidebar-list .character-name')].map((n) => n.innerText)");
 check('Characters tab lists the character', listed.includes('E2E Pirate'), JSON.stringify(listed));
 const shot2 = await renderer.send('Page.captureScreenshot', { format: 'png' });
 fs.writeFileSync('out/e2e/characters.png', Buffer.from(shot2.result.data, 'base64'));
+
+if (dumpFile) {
+  const count = await inApp("document.querySelectorAll('.character-row').length");
+  for (let index = 0; index < count; index++) {
+    await inApp("(() => { [...document.querySelectorAll('.tabs button')].find((b) => b.innerText === 'Characters')?.click(); })()");
+    await sleep(300);
+    await inApp(`document.querySelectorAll('.character-row')[${index}].click()`);
+    await sleep(1500);
+    const avatars = await inApp("(() => { const imgs = [...document.querySelectorAll('.messages img.avatar')]; return { messages: document.querySelectorAll('.message').length, images: imgs.length, loaded: imgs.filter((i) => i.complete && i.naturalWidth > 0).length, letters: document.querySelectorAll('.messages .avatar-letter').length }; })()");
+    console.log(`imported character ${index + 1} chat avatars:`, JSON.stringify(avatars));
+    if (index === 1) {
+      const shot3 = await renderer.send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync('out/e2e/imported.png', Buffer.from(shot3.result.data, 'base64'));
+    }
+  }
+}
 
 renderer.close();
 main.close();

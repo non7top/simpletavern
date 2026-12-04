@@ -7,6 +7,7 @@ OpenAI-compatible local server such as LM Studio.
 - Import a Perchance export (`.json` or `.json.gz`): characters, chats, messages with swipes.
 - Chat with streaming replies. `/ai`, `/user` and `/nar` write one message with an optional instruction.
 - Two composer buttons: Send, and Impersonate (the model writes your next message; typed text is the instruction). Right-click a button to make it the default. Enter runs the default, Ctrl+Enter the other one, Shift+Enter adds a line.
+- Shortcut badges under the chat: the first click brings the template (for example `/ai @Chloe#1 <optional instruction>`) into the box, using the same badge again sends it. F1 to F10 act as the first ten badges.
 - Swipes: retry adds a version to the newest reply; arrows switch between versions.
 - Export back to the same format. The export of an imported file is byte-identical until you change something.
 - Addons for everything beyond the core: sliding context window, summaries, lorebook. See [docs/ADDONS.md](docs/ADDONS.md).

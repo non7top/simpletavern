@@ -19,6 +19,12 @@ const TITLES: Record<ComposerAction, string> = {
   impersonate: 'Let the model write your next message; any text you typed is the instruction',
 };
 
+// F11 toggles full screen and F12 the dev console.
+const MAX_FUNCTION_KEYS = 10;
+
+// "/ai @Chloe#1 <optional instruction>" -> "/ai @Chloe#1"
+const templatePrefix = (message: string) => message.replace(/<[^>]*>/g, '').trim();
+
 function loadDefault(): ComposerAction {
   return localStorage.getItem('composerDefault') === 'impersonate' ? 'impersonate' : 'send';
 }
@@ -27,11 +33,13 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
   const [text, setText] = useState('');
   const [defaultAction, setDefaultAction] = useState<ComposerAction>(loadDefault);
   const [menu, setMenu] = useState<{ x: number; y: number; action: ComposerAction } | null>(null);
+  const [armed, setArmed] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset the draft when the thread changes
   useEffect(() => {
     setText('');
+    setArmed(null);
     input.current?.focus();
   }, [threadId]);
 
@@ -53,7 +61,31 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
     if (busy) return;
     onSend(value);
     setText('');
+    setArmed(null);
   };
+
+  // First use puts the template in the box; using the same badge again sends what is there.
+  const activate = (shortcut: Shortcut) => {
+    if (busy) return;
+    if (shortcut.autoSend) return send(shortcut.message);
+    if (armed === shortcut.name && text.startsWith(templatePrefix(shortcut.message))) return send(text);
+    setText(shortcut.message);
+    setArmed(shortcut.name);
+    input.current?.focus();
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const match = /^F(\d+)$/.exec(event.key);
+      if (!match || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
+      const shortcut = shortcuts[Number(match[1]) - 1];
+      if (Number(match[1]) > MAX_FUNCTION_KEYS || !shortcut) return;
+      event.preventDefault();
+      activate(shortcut);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   const run = (action: ComposerAction) => {
     if (action === 'send') return send(text);
@@ -86,21 +118,17 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
   return (
     <div className="composer">
       <div className="shortcuts">
-        {shortcuts.map((shortcut) => (
+        {shortcuts.map((shortcut, index) => (
           <button
             key={shortcut.name}
             type="button"
             disabled={busy}
-            title={shortcut.message}
-            onClick={() => {
-              if (shortcut.autoSend) send(shortcut.message);
-              else {
-                setText(shortcut.message);
-                input.current?.focus();
-              }
-            }}
+            className={armed === shortcut.name ? 'armed' : ''}
+            title={`${shortcut.message}${index < MAX_FUNCTION_KEYS ? ` (F${index + 1})` : ''}`}
+            onClick={() => activate(shortcut)}
           >
             {macros(shortcut.name, characterName, userName)}
+            {index < MAX_FUNCTION_KEYS && <kbd>F{index + 1}</kbd>}
           </button>
         ))}
       </div>
