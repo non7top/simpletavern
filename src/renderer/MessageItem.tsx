@@ -1,5 +1,5 @@
-import { useState } from 'react';
 import { describeGeneration, formatRate, readGeneration } from '../shared/generation';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ListedMessage, Message } from '../shared/types';
 import Avatar from './Avatar';
 import { formatText, macros } from './format';
@@ -8,6 +8,9 @@ import { imageSource, savedImages, splitImages } from './images';
 export interface Speaker {
   name: string;
   avatarUrl: string;
+  avatarScale?: number;
+  avatarShape?: string;
+  wrapperStyle?: string;
   kind: 'user' | 'ai' | 'narrator';
 }
 
@@ -53,11 +56,17 @@ export default function MessageItem(props: Props) {
   const variants = Math.max(message.variants.length, 1);
   const position = message.variants.indexOf(null) + 1 || variants;
   const generation = readGeneration(message.customData);
+  const bubble = useRef<HTMLDivElement>(null);
+  const wrapperStyle = [speaker.wrapperStyle, message.wrapperStyle].filter(Boolean).join(';');
+
+  useLayoutEffect(() => {
+    if (bubble.current) bubble.current.style.cssText = wrapperStyle;
+  }, [wrapperStyle]);
 
   return (
     <div className={`message message-${speaker.kind}`}>
-      {speaker.kind !== 'narrator' && <Avatar name={speaker.name} url={speaker.avatarUrl} />}
-      <div className="message-main">
+      {speaker.kind !== 'narrator' && <Avatar name={speaker.name} url={speaker.avatarUrl} size={64} scale={speaker.avatarScale} shape={speaker.avatarShape} zoom />}
+      <div className="message-main" ref={bubble}>
         <div className="message-meta">
           <span className="speaker">{speaker.name}</span>
           {message.instruction && <span className="hint" title={message.instruction}>instruction</span>}

@@ -21,6 +21,15 @@ describe('store', () => {
     expect(thread.shortcutButtons.length).toBeGreaterThan(0);
   });
 
+  it("starts a thread with the character's own shortcut buttons when it has any", () => {
+    const store = memoryStore();
+    const shortcut = { name: 'Go', message: '/ai', insertionType: 'replace', autoSend: false, type: 'message' };
+    const own = store.createCharacter({ name: 'Ada', shortcutButtons: [shortcut] });
+    const plain = store.createCharacter({ name: 'Bob' });
+    expect(store.createThread(own.id, 'A').shortcutButtons).toEqual([shortcut]);
+    expect(store.createThread(plain.id, 'B').shortcutButtons.map((s) => s.name)).toContain('Narrator');
+  });
+
   it('numbers messages per thread and cascades deletes', () => {
     const store = memoryStore();
     const character = store.createCharacter({ name: 'Ada' });

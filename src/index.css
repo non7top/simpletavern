@@ -101,7 +101,9 @@ textarea { resize: vertical; }
 .tabs button.active { background: linear-gradient(to bottom, #4c86f5, #2a63d1); color: #fff; font-weight: 600; }
 .jobs { border-top: 1px solid var(--border); padding: 6px 10px; }
 
-.avatar { border-radius: 50%; object-fit: cover; flex: none; }
+.avatar { object-fit: cover; flex: none; }
+.avatar-zoom { cursor: zoom-in; }
+.avatar-large { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 8px; object-fit: contain; }
 .avatar-letter { display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 600; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
 
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -157,6 +159,8 @@ textarea { resize: vertical; }
 .dialog-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); }
 .dialog-body { padding: 14px 16px; overflow-y: auto; }
 .form { display: flex; flex-direction: column; gap: 10px; }
+.form h3 { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--border); font-size: 0.95rem; }
+.avatar-field > label { flex: 1; }
 .form label { display: flex; flex-direction: column; gap: 3px; font-size: 0.85rem; color: var(--muted); }
 .form label.check { flex-direction: row; gap: 8px; align-items: flex-start; color: var(--text); font-size: 0.9rem; }
 .path { flex: 1; overflow-wrap: anywhere; }

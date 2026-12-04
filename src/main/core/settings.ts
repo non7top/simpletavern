@@ -7,7 +7,7 @@ export const DEFAULT_SETTINGS: Settings = {
   model: '',
   backgroundModel: '',
   contextTokens: 0,
-  userName: 'User',
+  userName: 'Anon',
   addonsEnabled: {},
   addonSettings: {},
 };

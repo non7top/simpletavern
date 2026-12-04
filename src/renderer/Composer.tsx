@@ -9,6 +9,7 @@ interface Props {
   shortcuts: Shortcut[];
   characterName: string;
   userName: string;
+  placeholder?: string;
   busy: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
@@ -27,7 +28,7 @@ function loadDefault(): ComposerAction {
   return localStorage.getItem('composerDefault') === 'impersonate' ? 'impersonate' : 'send';
 }
 
-export default function Composer({ threadId, shortcuts, characterName, userName, busy, onSend, onStop }: Props) {
+export default function Composer({ threadId, shortcuts, characterName, userName, placeholder, busy, onSend, onStop }: Props) {
   const [text, setText] = useState('');
   const [defaultAction, setDefaultAction] = useState<ComposerAction>(loadDefault);
   const [menu, setMenu] = useState<{ x: number; y: number; action: ComposerAction } | null>(null);
@@ -151,7 +152,7 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
           ref={input}
           value={text}
           rows={2}
-          placeholder="Write a message. Enter and Ctrl+Enter use the two buttons, Shift+Enter adds a line. /ai, /user and /nar write one message with an optional instruction."
+          placeholder={placeholder?.trim() || "Write a message. Enter and Ctrl+Enter use the two buttons, Shift+Enter adds a line. /ai, /user and /nar write one message with an optional instruction."}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             const action = actionForKey({ ...event, isComposing: event.nativeEvent.isComposing }, defaultAction);

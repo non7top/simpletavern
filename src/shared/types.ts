@@ -19,6 +19,13 @@ export interface InitialMessage {
 }
 
 // Typed views of the Dexie rows; unknown fields ride along untouched so export stays lossless.
+export interface Persona {
+  avatar?: Avatar;
+  name?: string;
+  roleInstruction?: string;
+  reminderMessage?: string;
+}
+
 export interface Character {
   id: number;
   name: string;
@@ -31,12 +38,22 @@ export interface Character {
   loreBookUrls: string[];
   avatar: Avatar;
   scene: { background?: unknown; music?: unknown };
-  userCharacter: { avatar?: Avatar; name?: string };
-  systemCharacter: { avatar?: Avatar; name?: string };
+  userCharacter: Persona;
+  systemCharacter: Persona;
   temperature: number;
   maxTokensPerMessage: number;
   modelName: string;
   fitMessagesInContextMethod: string;
+  autoGenerateMemories: string;
+  messageWrapperStyle: string;
+  messageInputPlaceholder: string;
+  imagePromptPrefix: string;
+  imagePromptSuffix: string;
+  imagePromptTriggers: string;
+  customCode: string;
+  metaTitle: string;
+  metaDescription: string;
+  metaImage: string;
   streamingResponse: boolean;
   creationTime: number;
   lastMessageTime: number;
@@ -54,9 +71,9 @@ export interface Thread {
   isFav: boolean;
   loreBookId: number;
   shortcutButtons: Shortcut[];
-  userCharacter: { avatar?: Avatar; name?: string };
-  systemCharacter: { avatar?: Avatar; name?: string };
-  character: { avatar?: Avatar; name?: string };
+  userCharacter: Persona;
+  systemCharacter: Persona;
+  character: { avatar?: Avatar; name?: string; reminderMessage?: string };
   $types?: Record<string, string>;
   [key: string]: unknown;
 }
