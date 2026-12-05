@@ -1,5 +1,7 @@
 import { COMMAND_PATTERN } from '../../shared/commands';
-import { GENERATION_KEY, type GenerationInfo, tokensPerSecond, withReasoning } from '../../shared/generation';
+import { IMAGE_STATUS, imagePromptsIn, imageTagsFrom, parseImageCommand } from '../../shared/imagePrompt';
+import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
+import { GENERATION_KEY, type GenerationInfo, tokensPerSecond, withPrompt, withReasoning } from '../../shared/generation';
 import type { Message, StreamEvent } from '../../shared/types';
 import { fixTypes } from './rows';
 import type { AddonHost } from '../addons/host';
@@ -38,6 +40,7 @@ const COMMANDS: Record<string, Command> = {
 const CUT_OFF_NOTE = '(The model used up the token limit while thinking, so the reply was written again with thinking off. This is the thinking that was cut off.)';
 const PLACEHOLDER = /<optional (?:writing )?instruction>/gi;
 const MENTION = /^@(.+?)#(\d+)(?=\s|$)\s*/;
+const IMAGE_TEMPERATURE = 0.6;
 const EMIT_INTERVAL_MS = 40;
 const LIVE_RATE_MIN_MS = 300;
 
@@ -45,6 +48,9 @@ const stripThinking = (text: string) => text.replace(/^\s*<think>[\s\S]*?<\/thin
 
 export class ChatService {
   private running = new Map<number, AbortController>();
+  private drawImage: ((messageId: number, prompt: string) => Promise<void>) | null = null;
+  private imageInstruction: (() => Promise<string>) | null = null;
+  private stopped = new Set<number>();
 
   constructor(private deps: ChatDeps) {}
 
@@ -52,7 +58,17 @@ export class ChatService {
     return this.running.has(threadId);
   }
 
+  setImageDrawer(draw: (messageId: number, prompt: string) => Promise<void>): void {
+    this.drawImage = draw;
+  }
+
+  setImageInstruction(instruction: () => Promise<string>): void {
+    this.imageInstruction = instruction;
+  }
+
+  // Stop also skips the pictures not yet drawn; the one being drawn finishes.
   stop(threadId: number): void {
+    this.stopped.add(threadId);
     this.running.get(threadId)?.abort();
   }
 
@@ -65,15 +81,24 @@ export class ChatService {
   }
 
   // Plain text is the user's message followed by a reply. /ai, /user and /nar write one message with an optional instruction.
-  async send(threadId: number, rawText: string): Promise<void> {
+  async send(threadId: number, rawText: string, fromAutoReply = false): Promise<void> {
     const { store, emit } = this.deps;
     const thread = store.getThread(threadId);
     if (!thread) throw new Error('Thread not found');
     if (this.running.has(threadId)) throw new Error('A reply is already being written in this thread');
+    this.stopped.delete(threadId);
     const stripped = rawText.replace(PLACEHOLDER, '');
     const text = stripped.trim();
     const match = COMMAND_PATTERN.exec(stripped.trimStart());
-    if (match && match[1].toLowerCase() === 'image') throw new Error('Image generation is not supported');
+    const imageCommand = match && match[1].toLowerCase() === 'image' ? parseImageCommand(match[2]) : null;
+    if (imageCommand) {
+      const target = store.insertMessage(threadId, { characterId: -2, name: 'Narrator', message: '', hiddenFrom: ['ai'], instruction: imageCommand.description || null });
+      emit('thread-changed', threadId);
+      const instructionText = this.imageInstruction ? await this.imageInstruction() : NATURAL_INSTRUCTION;
+      await this.generate(threadId, target.id, 'image', imageCommand.description, () => store.deleteMessage(target.id), undefined, { count: imageCommand.count, instruction: instructionText });
+      await this.drawPrompts(threadId, target.id);
+      return;
+    }
 
     const command = match ? COMMANDS[match[1].toLowerCase()] : undefined;
     if (match && !command) throw new Error(`Unknown command /${match[1]}`);
@@ -112,6 +137,15 @@ export class ChatService {
       },
       speakerId,
     );
+    if (!fromAutoReply && (!command || kind === 'user')) await this.autoReplies(threadId);
+  }
+
+  // Shortcuts marked Auto-reply are sent in order after a plain message and its reply, or after a /user message; Stop ends the run.
+  private async autoReplies(threadId: number): Promise<void> {
+    for (const shortcut of this.deps.store.getThread(threadId)?.shortcutButtons ?? []) {
+      if (shortcut.autoReply !== true || this.stopped.has(threadId)) continue;
+      await this.send(threadId, shortcut.message, true);
+    }
   }
 
   // Writes another version of the newest message. After a user message, 'reply' writes the character's answer and 'retry' rewrites the user message itself.
@@ -150,7 +184,24 @@ export class ChatService {
     );
   }
 
-  private async generate(threadId: number, targetId: number, kind: GenerationKind, instruction: string, undo: () => void, speakerId?: number): Promise<void> {
+  // A failed picture keeps the message, which has a Draw button for each prompt.
+  private async drawPrompts(threadId: number, messageId: number): Promise<void> {
+    const { store, emit } = this.deps;
+    if (!this.drawImage) return;
+    let failure: unknown = null;
+    for (const prompt of imagePromptsIn(store.getMessage(messageId)?.message ?? '')) {
+      if (this.stopped.has(threadId)) break;
+      try {
+        await this.drawImage(messageId, prompt);
+      } catch (error) {
+        failure ??= error;
+      }
+      emit('thread-changed', threadId);
+    }
+    if (failure) throw new Error(`The image prompts were written, but drawing failed: ${failure instanceof Error ? failure.message : String(failure)}`);
+  }
+
+  private async generate(threadId: number, targetId: number, kind: GenerationKind, instruction: string, undo: () => void, speakerId?: number, image?: { count: number; instruction: string }): Promise<void> {
     const { store, host, settings, context, emit, failures } = this.deps;
     const fail = (error: unknown, discard = true): never => {
       if (discard) undo();
@@ -185,11 +236,12 @@ export class ChatService {
       const now = Date.now();
       if (!force && now - lastEmit < EMIT_INTERVAL_MS) return;
       lastEmit = now;
-      emit('stream', { threadId, messageId: targetId, text: written, reasoning: meta.reasoning ?? '', tokensPerSecond: liveRate(now) } satisfies StreamEvent);
+      emit('stream', { threadId, messageId: targetId, text: kind === 'image' ? IMAGE_STATUS : written, reasoning: meta.reasoning ?? '', tokensPerSecond: liveRate(now) } satisfies StreamEvent);
     };
 
     let failure: unknown = null;
     let usedIds: number[] = [];
+    let usedBrief = '';
     let cutOffThought = '';
     try {
       const characters = new Map(store.allCharacters().map((candidate) => [candidate.id, candidate]));
@@ -204,14 +256,16 @@ export class ChatService {
         responseTokens,
         kind,
         instruction,
+        imageInstruction: image?.instruction,
       });
       usedIds = prompt.historyIds;
+      usedBrief = prompt.brief;
       emitText(true);
       startedAt = Date.now();
       const attempt = (reasoningEffort?: 'none') =>
         chatStream(
           context.config(),
-          { model, messages: prompt.messages, temperature: character.temperature, maxTokens: limit, reasoningEffort, onReasoning: () => emitText(false), signal: controller.signal },
+          { model, messages: prompt.messages, temperature: kind === 'image' ? IMAGE_TEMPERATURE : character.temperature, maxTokens: limit, stop: prompt.stop, reasoningEffort, onReasoning: () => emitText(false), signal: controller.signal },
           (delta) => {
             const now = Date.now();
             firstAt ??= now;
@@ -240,7 +294,7 @@ export class ChatService {
       this.running.delete(threadId);
     }
 
-    const text = stripThinking(written);
+    const text = kind === 'image' ? imageTagsFrom(stripThinking(written), image?.count ?? 1) : stripThinking(written);
     const thought =
       meta.reasoning?.trim() ||
       /^\s*<think>([\s\S]*?)<\/think>/i.exec(written)?.[1].trim() ||
@@ -273,7 +327,7 @@ export class ChatService {
     const info: GenerationInfo = {
       model,
       responseModel: meta.model ?? null,
-      temperature: character.temperature ?? null,
+      temperature: (kind === 'image' ? IMAGE_TEMPERATURE : character.temperature) ?? null,
       maxTokens: limit ?? -1,
       promptTokens: meta.promptTokens ?? null,
       completionTokens,
@@ -288,7 +342,8 @@ export class ChatService {
       const saved = store.getMessage(targetId);
       if (!saved) return false;
       const data = { ...(saved.customData && typeof saved.customData === 'object' ? (saved.customData as Record<string, unknown>) : {}), [GENERATION_KEY]: info };
-      saved.customData = withReasoning(data, saved.variants.length, activeIndex(saved), thought);
+      const withThought = withReasoning(data, saved.variants.length, activeIndex(saved), thought);
+      saved.customData = usedBrief ? withPrompt(withThought, saved.variants.length, activeIndex(saved), usedBrief) : withThought;
       saved.message = text;
       saved.messageIdsUsed = usedIds;
       fixTypes(saved);

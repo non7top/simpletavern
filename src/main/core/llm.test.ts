@@ -61,6 +61,28 @@ describe('chat client', () => {
     expect(calls[0].body).toMatchObject({ model: 'm', stream: true, temperature: 0.5, max_tokens: 50 });
   });
 
+  it('folds the system text and retries when the template error arrives inside the stream', async () => {
+    const bodies: { messages: { role: string; content: string }[] }[] = [];
+    const fake = (async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as { messages: { role: string; content: string }[] };
+      bodies.push(body);
+      if (body.messages.some((message) => message.role === 'system')) {
+        return sse(`data: ${JSON.stringify({ error: { message: 'Unable to generate parser for this template. conversation roles must alternate' } })}\n\n`);
+      }
+      return sse(delta('Arr'), 'data: [DONE]\n\n');
+    }) as unknown as typeof fetch;
+    const messages = [
+      { role: 'system' as const, content: 'Be a pirate.' },
+      { role: 'assistant' as const, content: 'Welcome aboard!' },
+      { role: 'user' as const, content: 'Hi' },
+    ];
+    expect(await chatStream(config, { model: 'strict', messages }, () => undefined, fake)).toBe('Arr');
+    expect(bodies[1].messages.map((message) => message.role)).toEqual(['user', 'assistant', 'user']);
+    expect(await chatStream(config, { model: 'strict', messages }, () => undefined, fake)).toBe('Arr');
+    expect(bodies).toHaveLength(3);
+    expect(bodies[2].messages[0].role).toBe('user');
+  });
+
   it('collects streamed reasoning text apart from the reply and sends reasoning_effort when asked', async () => {
     const bodies: Record<string, unknown>[] = [];
     const fake = (async (_url: string, init: RequestInit) => {

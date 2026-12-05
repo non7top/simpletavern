@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { describeGeneration, readGeneration } from '../shared/generation';
+import { describeGeneration, readGeneration, readPrompt } from '../shared/generation';
 import type { Message } from '../shared/types';
 import Dialog from './Dialog';
 import { api } from './util';
@@ -35,6 +35,7 @@ export default function ContextDialog({ message, messages, nameOf, onClose }: Pr
     return text ? [{ key: `${use.messageId}-${use.level}`, level: use.level, text }] : [];
   });
   const generation = readGeneration(message.customData);
+  const prompt = readPrompt(message.customData, Math.max(message.variants.length, 1), message.variants.indexOf(null) === -1 ? message.variants.length : message.variants.indexOf(null));
   const used = (message.messageIdsUsed ?? []).filter((id) => id !== -1).map((id) => byId.get(id));
 
   return (
@@ -53,6 +54,16 @@ export default function ContextDialog({ message, messages, nameOf, onClose }: Pr
 
         <h3>Instruction used</h3>
         {message.instruction ? <p className="pre">{message.instruction}</p> : <p className="hint">None.</p>}
+
+        {prompt && (
+          <>
+            <h3>Prompt used</h3>
+            <details>
+              <summary>Show the system message and the task (the chat is under Messages used)</summary>
+              <p className="pre">{prompt}</p>
+            </details>
+          </>
+        )}
 
         <h3>Memories used</h3>
         <p className="hint">No memories were used. Memories are not part of this app yet.</p>
