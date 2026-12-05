@@ -37,7 +37,7 @@ jobs:
       - name: Package Windows installer
         run: make win
 
-      - uses: sigstore/cosign-installer@v4.1.2
+      - uses: sigstore/cosign-installer@v4.1.4
         if: github.actor != 'dependabot[bot]'
 
       # Proves the keyless sign and verify calls in release.yml work on a real installer.
