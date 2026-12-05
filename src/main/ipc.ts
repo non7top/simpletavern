@@ -9,8 +9,10 @@ import type {
   ImportResult,
   LibraryStatus,
   ListedMessage,
+  Message,
   NewCharacter,
   Settings,
+  Shortcut,
 } from '../shared/types';
 import type { AddonHost } from './addons/host';
 import type { ChatService } from './core/chat';
@@ -20,10 +22,14 @@ import type { WriteFailures } from './core/failures';
 import { databaseFile } from './core/openLibrary';
 import { stamp, writeFileVerified } from './core/storage';
 import { exportDumpBuffer, importDump, type ParsedDump, parseDumpBuffer, previewDump } from './core/dump';
-import { buildImageRequest } from '../shared/imagePrompt';
+import { buildImageRequest, imagePromptsIn, removeImageTag } from '../shared/imagePrompt';
 import { userNameFor } from '../shared/names';
+import { buildReplay } from '../shared/replayExport';
+import { type ReplayResult, type ReplayRun, replayReport } from '../shared/replayReport';
+import { runReplay } from './core/replay';
 import { listModels } from './core/llm';
-import { generateSwarmImage, listSwarmModels } from './core/swarm';
+import { generateSwarmImage, listSwarmModels, recommendSwarmStyle } from './core/swarm';
+import { imageInstructionFor, type ResolvedImageStyle } from '../shared/imageStyles';
 import type { SettingsService } from './core/settings';
 import type { Store } from './core/store';
 
@@ -108,10 +114,13 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
       return { ok: false, message: error instanceof Error ? error.message : String(error), contextLength: null };
     }
   });
-  handle('images:generate', async (id, prompt) => {
+  const dataOf = (message: Message): Record<string, unknown> => (message.customData && typeof message.customData === 'object' ? (message.customData as Record<string, unknown>) : {});
+  const mapOf = (data: Record<string, unknown>, key: string): Record<string, unknown> => (data[key] && typeof data[key] === 'object' ? (data[key] as Record<string, unknown>) : {});
+
+  const drawImage = async (messageId: number, tagPrompt: string): Promise<void> => {
     writable();
-    const messageId = num(id);
-    const tagPrompt = str(prompt).trim();
+    const existing = store.getMessage(messageId);
+    if (existing && mapOf(dataOf(existing), '__keptImages')[tagPrompt]) throw new Error('This image is kept. Unlock it first to draw it again.');
     const message = store.getMessage(messageId);
     if (!message) throw new Error('Message not found');
     const thread = store.getThread(message.threadId);
@@ -127,7 +136,25 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
       suffix: speaker.imagePromptSuffix ?? '',
       triggers: speaker.imagePromptTriggers ?? '',
     });
-    const image = await generateSwarmImage({ url: config.imageUrl, model: config.imageModel }, request);
+    const setDrawing = (on: boolean) => {
+      write(`message-image:${messageId}`, 'Drawing an image', () => {
+        const current = store.getMessage(messageId);
+        if (!current) return;
+        const data = dataOf(current);
+        const { [tagPrompt]: _was, ...others } = mapOf(data, '__drawingImages');
+        current.customData = { ...data, __drawingImages: on ? { ...others, [tagPrompt]: Date.now() } : others };
+        store.saveMessage(current);
+      });
+      emit('thread-changed', message.threadId);
+    };
+    setDrawing(true);
+    let image: Awaited<ReturnType<typeof generateSwarmImage>>;
+    try {
+      image = await generateSwarmImage({ url: config.imageUrl, model: config.imageModel }, request);
+    } catch (error) {
+      setDrawing(false);
+      throw error;
+    }
     const jpeg = nativeImage.createFromBuffer(image.bytes).toJPEG(90);
     const dataUrl = `data:${jpeg.length ? 'image/jpeg' : image.mime};base64,${(jpeg.length ? jpeg : image.bytes).toString('base64')}`;
     write(`message-image:${messageId}`, 'Saving a generated image', () => {
@@ -135,10 +162,81 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
       if (!current) return;
       const data = (current.customData && typeof current.customData === 'object' ? current.customData : {}) as Record<string, unknown>;
       const saved = (data.__savedImages && typeof data.__savedImages === 'object' ? data.__savedImages : {}) as Record<string, unknown>;
-      current.customData = { ...data, __savedImages: { ...saved, [tagPrompt]: { dataUrl } } };
+      const { [tagPrompt]: _was, ...drawing } = mapOf(data, '__drawingImages');
+      const sent = { prompt: request.prompt, negative: request.negative, width: request.width, height: request.height, model: image.model };
+      current.customData = { ...data, __savedImages: { ...saved, [tagPrompt]: { dataUrl } }, __imageRequests: { ...mapOf(data, '__imageRequests'), [tagPrompt]: sent }, __drawingImages: drawing };
       store.saveMessage(current);
     });
     emit('thread-changed', message.threadId);
+  };
+  chat.setImageDrawer(drawImage);
+  chat.setImageInstruction(async () => {
+    const config = settings.get();
+    let recommended: ResolvedImageStyle = 'natural';
+    if (config.imagePromptStyle === 'auto') {
+      try {
+        recommended = (await recommendSwarmStyle({ url: config.imageUrl, model: config.imageModel })).style;
+      } catch {
+        // SwarmUI not answering: drawing will report it; the prompt is still written in the default style.
+      }
+    }
+    return imageInstructionFor(config.imagePromptStyle, config.imagePromptCustom, recommended);
+  });
+  handle('images:recommend', (url, model) => recommendSwarmStyle({ url: str(url), model: str(model) }));
+  handle('images:generate', (id, prompt) => drawImage(num(id), str(prompt).trim()));
+  handle('images:keep', (id, prompt, kept) => {
+    const messageId = num(id);
+    const tagPrompt = str(prompt).trim();
+    const message = store.getMessage(messageId);
+    if (!message) throw new Error('Message not found');
+    write(`message-image:${messageId}`, 'Keeping an image', () => {
+      const current = store.getMessage(messageId);
+      if (!current) return;
+      const data = dataOf(current);
+      const { [tagPrompt]: _was, ...others } = mapOf(data, '__keptImages');
+      current.customData = { ...data, __keptImages: kept === true ? { ...others, [tagPrompt]: true } : others };
+      store.saveMessage(current);
+    });
+    emit('thread-changed', message.threadId);
+  });
+  handle('images:remove', (id, prompt) => {
+    const messageId = num(id);
+    const tagPrompt = str(prompt).trim();
+    const message = store.getMessage(messageId);
+    if (!message) throw new Error('Message not found');
+    write(`message-image:${messageId}`, 'Removing an image', () => {
+      const current = store.getMessage(messageId);
+      if (!current) return;
+      current.message = removeImageTag(current.message ?? '', tagPrompt);
+      const data = dataOf(current);
+      const usedElsewhere = current.variants.some((variant) => typeof variant === 'string' && imagePromptsIn(variant).includes(tagPrompt));
+      if (usedElsewhere) {
+        current.customData = data;
+      } else {
+        const { [tagPrompt]: _image, ...saved } = mapOf(data, '__savedImages');
+        const { [tagPrompt]: _kept, ...kept } = mapOf(data, '__keptImages');
+        const { [tagPrompt]: _sent, ...requests } = mapOf(data, '__imageRequests');
+        current.customData = { ...data, __savedImages: saved, __keptImages: kept, __imageRequests: requests };
+      }
+      store.saveMessage(current);
+    });
+    emit('thread-changed', message.threadId);
+  });
+  handle('images:save', async (id, prompt): Promise<string | null> => {
+    const tagPrompt = str(prompt).trim();
+    const message = store.getMessage(num(id));
+    if (!message) throw new Error('Message not found');
+    const dataUrl = (mapOf(dataOf(message), '__savedImages')[tagPrompt] as { dataUrl?: unknown } | undefined)?.dataUrl;
+    const match = typeof dataUrl === 'string' ? dataUrl.match(/^data:image\/([a-z0-9.+-]+);base64,(.*)$/is) : null;
+    if (!match) throw new Error('This image has not been drawn yet');
+    const extension = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
+    const name = `${tagPrompt.replace(/\s*\(img\d+:\d+\)$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'image'}.${extension}`;
+    const win = deps.window();
+    const options = { title: 'Save image', defaultPath: name, filters: [{ name: 'Image', extensions: [extension] }] };
+    const picked = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    if (picked.canceled || !picked.filePath) return null;
+    fs.writeFileSync(picked.filePath, Buffer.from(match[2], 'base64'));
+    return picked.filePath;
   });
 
   handle('library:path', () => deps.libraryPath);
@@ -225,6 +323,79 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     thread.name = str(name).trim() || thread.name;
     write(`thread:${thread.id}`, `Renaming a chat`, () => store.saveThread(thread));
     emit('library-changed', null);
+  });
+  handle('threads:export-replay', async (id): Promise<string | null> => {
+    const thread = store.getThread(num(id));
+    const character = thread ? store.getCharacter(thread.characterId) : undefined;
+    if (!thread || !character) throw new Error('Thread not found');
+    const replay = buildReplay(thread, character, store.listMessages(thread.id), settings.get().userName);
+    const win = deps.window();
+    const slug = thread.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'chat';
+    const options = { title: 'Export the chat as a replay', defaultPath: `replay-${slug}.json`, filters: [{ name: 'Chat replay', extensions: ['json'] }] };
+    const chosen = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    if (chosen.canceled || !chosen.filePath) return null;
+    writeFileVerified(chosen.filePath, Buffer.from(`${JSON.stringify(replay, null, 2)}\n`));
+    return chosen.filePath;
+  });
+  let replayRun: AbortController | null = null;
+  handle('replay:run', async (request): Promise<ReplayResult> => {
+    if (replayRun) throw new Error('A replay is already running');
+    const input = (request && typeof request === 'object' ? request : {}) as { threadId?: unknown; models?: unknown; runs?: unknown };
+    const thread = store.getThread(num(input.threadId));
+    const character = thread ? store.getCharacter(thread.characterId) : undefined;
+    if (!thread || !character) throw new Error('Thread not found');
+    const models = (Array.isArray(input.models) ? input.models : []).map(String).filter(Boolean).slice(0, 20);
+    if (models.length === 0) throw new Error('Pick at least one model');
+    const repeats = Math.min(Math.max(Math.floor(Number(input.runs) || 1), 1), 10);
+    const current = settings.get();
+    const fixture = buildReplay(thread, character, store.listMessages(thread.id), current.userName);
+    if (fixture.steps.length === 0) throw new Error('This chat has no messages to replay yet');
+    const controller = new AbortController();
+    replayRun = controller;
+    const runs: ReplayRun[] = [];
+    try {
+      for (const model of models) {
+        for (let run = 1; run <= repeats && !controller.signal.aborted; run++) {
+          const turns = await runReplay(fixture, {
+            model,
+            settings: current,
+            signal: controller.signal,
+            onTurn: (turn, index) => emit('replay-turn', { model, run, index, total: fixture.steps.length, turn }),
+          });
+          if (turns.length > 0) runs.push({ model, run, turns });
+        }
+      }
+    } finally {
+      replayRun = null;
+    }
+    return { name: fixture.name, server: current.baseUrl, steps: fixture.steps.length, runs };
+  });
+  handle('replay:stop', () => {
+    replayRun?.abort();
+  });
+  handle('replay:save-report', async (result): Promise<string | null> => {
+    const win = deps.window();
+    const options = { title: 'Save the replay report', defaultPath: `replay-${new Date().toISOString().slice(0, 10)}.md`, filters: [{ name: 'Markdown', extensions: ['md'] }] };
+    const chosen = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    if (chosen.canceled || !chosen.filePath) return null;
+    writeFileVerified(chosen.filePath, Buffer.from(replayReport(result as ReplayResult)));
+    return chosen.filePath;
+  });
+  handle('threads:set-shortcuts', (id, shortcuts) => {
+    const thread = store.getThread(num(id));
+    if (!thread) throw new Error('Thread not found');
+    if (!Array.isArray(shortcuts)) throw new Error('Expected a list of shortcuts');
+    thread.shortcutButtons = shortcuts.slice(0, 40).map((item) => {
+      const entry = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+      const name = String(entry.name ?? '').trim().slice(0, 200);
+      const message = String(entry.message ?? '').slice(0, 4000);
+      if (!name || !message.trim()) throw new Error('Every shortcut needs a name and a message');
+      const shortcut: Shortcut = { name, message, insertionType: String(entry.insertionType ?? 'replace') || 'replace', autoSend: entry.autoSend === true, clearAfterSend: entry.clearAfterSend === true, type: 'message' };
+      if (entry.autoReply === true) shortcut.autoReply = true;
+      return shortcut;
+    });
+    write(`thread:${thread.id}`, 'Saving shortcuts', () => store.saveThread(thread));
+    emit('thread-changed', thread.id);
   });
   handle('threads:delete', (id) => {
     const threadId = num(id);

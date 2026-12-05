@@ -8,28 +8,38 @@ export const REASONING_KEY = '__simpletavernReasoning';
 type Data = Record<string, unknown>;
 const asData = (customData: unknown): Data => (customData && typeof customData === 'object' ? (customData as Data) : {});
 
-export function reasoningSlots(customData: unknown, count: number, active: number): string[] {
-  const value = asData(customData)[REASONING_KEY];
+// The prompt the model got when it wrote the user's or the narrator's message, without the chat itself (the messages
+// used are listed separately). One entry per version of the reply, like the thinking.
+export const PROMPT_KEY = '__simpletavernPrompt';
+
+function slotsAt(customData: unknown, key: string, count: number, active: number): string[] {
+  const value = asData(customData)[key];
   const slots = Array.from({ length: Math.max(count, 1) }, () => '');
   if (Array.isArray(value)) value.slice(0, slots.length).forEach((entry, index) => { slots[index] = typeof entry === 'string' ? entry : ''; });
   else if (typeof value === 'string') slots[Math.min(Math.max(active, 0), slots.length - 1)] = value;
   return slots;
 }
 
-export function setReasoningSlots(customData: unknown, slots: string[]): Data {
-  const { [REASONING_KEY]: _old, ...rest } = asData(customData);
-  return slots.some(Boolean) ? { ...rest, [REASONING_KEY]: slots } : rest;
+function setSlotsAt(customData: unknown, key: string, slots: string[]): Data {
+  const { [key]: _old, ...rest } = asData(customData);
+  return slots.some(Boolean) ? { ...rest, [key]: slots } : rest;
 }
 
-export function readReasoning(customData: unknown, count: number, active: number): string {
-  return reasoningSlots(customData, count, active)[active] ?? '';
-}
-
-export function withReasoning(customData: unknown, count: number, active: number, text: string): Data {
-  const slots = reasoningSlots(customData, Math.max(count, active + 1), active);
+function withSlot(customData: unknown, key: string, count: number, active: number, text: string): Data {
+  const slots = slotsAt(customData, key, Math.max(count, active + 1), active);
   slots[active] = text;
-  return setReasoningSlots(customData, slots);
+  return setSlotsAt(customData, key, slots);
 }
+
+export const reasoningSlots = (customData: unknown, count: number, active: number): string[] => slotsAt(customData, REASONING_KEY, count, active);
+export const setReasoningSlots = (customData: unknown, slots: string[]): Data => setSlotsAt(customData, REASONING_KEY, slots);
+export const readReasoning = (customData: unknown, count: number, active: number): string => reasoningSlots(customData, count, active)[active] ?? '';
+export const withReasoning = (customData: unknown, count: number, active: number, text: string): Data => withSlot(customData, REASONING_KEY, count, active, text);
+
+export const promptSlots = (customData: unknown, count: number, active: number): string[] => slotsAt(customData, PROMPT_KEY, count, active);
+export const setPromptSlots = (customData: unknown, slots: string[]): Data => setSlotsAt(customData, PROMPT_KEY, slots);
+export const readPrompt = (customData: unknown, count: number, active: number): string => promptSlots(customData, count, active)[active] ?? '';
+export const withPrompt = (customData: unknown, count: number, active: number, text: string): Data => withSlot(customData, PROMPT_KEY, count, active, text);
 
 export interface GenerationInfo {
   model: string;

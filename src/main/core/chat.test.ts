@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AddonHost } from '../addons/host';
 import { makeDumpJson, memoryStore } from '../../test/fixture';
-import { readGeneration, readReasoning } from '../../shared/generation';
+import { readGeneration, readPrompt, readReasoning } from '../../shared/generation';
 import type { Message } from '../../shared/types';
 import { activeIndex } from './swipes';
 import { ChatService } from './chat';
@@ -134,7 +134,15 @@ describe('chat service', () => {
     expect(last?.name).toBe('Narrator');
     expect(last?.instruction).toBe('a storm rolls in');
     expect(last?.message).toBe('Rain falls.');
-    expect(requests[0].messages.at(-1)?.content).toContain('a storm rolls in');
+    expect(requests[0].messages.at(-2)?.content).toContain('a storm rolls in');
+    expect(requests[0].messages.at(-1)).toEqual({ role: 'assistant', content: '[[Narrator]]:' });
+    expect((requests[0] as unknown as { stop: string[] }).stop).toEqual(['\n\n[[', '\n[[']);
+  });
+
+  it('sends no stop sequences with a character reply', async () => {
+    const { chat, requests } = setup(() => sseBody('Hi.'));
+    await chat.send(1, 'Hello');
+    expect('stop' in requests[0]).toBe(false);
   });
 
   it('treats a bare /nar as a plain message and /nar with a trailing space as a command', async () => {
@@ -356,10 +364,118 @@ describe('chat service', () => {
     expect(store.listMessages(1).length).toBe(written ? store.listMessages(1).length : 0);
   });
 
-  it('rejects unknown commands and /image', async () => {
+  it('stores the prompt of a /user message per version, and none for the character own reply', async () => {
+    let n = 0;
+    const { store, chat } = setup(() => sseBody(`Take ${++n}`));
+    await chat.send(1, '/user waves hello');
+    const written = store.listMessages(1).at(-1) as Message;
+    const promptOf = (message: Message | undefined) => (message ? readPrompt(message.customData, Math.max(message.variants.length, 1), activeIndex(message)) : '');
+    expect(promptOf(written)).toContain('You are writing messages for Sam');
+    expect(promptOf(written)).toContain('waves hello');
+    expect(promptOf(written)).not.toContain('Chat so far:');
+    await chat.regenerate(1, 'retry');
+    const again = store.getMessage(written.id);
+    expect(promptOf(again)).toContain('waves hello');
+    expect(again?.variants).toHaveLength(2);
+    chat.swipe(written.id, -1);
+    expect(promptOf(store.getMessage(written.id))).toContain('waves hello');
+    chat.swipe(written.id, 1);
+    await chat.regenerate(1, 'reply');
+    expect(promptOf(store.listMessages(1).at(-1))).toBe('');
+  });
+
+  it('sends the Auto-reply shortcuts after a plain message and its reply, but not after a command', async () => {
+    let n = 0;
+    const { store, chat } = setup(() => sseBody(`Take ${++n}`));
+    const thread = store.getThread(1);
+    if (!thread) throw new Error('missing thread');
+    thread.shortcutButtons = [
+      { name: 'Narrator', message: '/nar <optional writing instruction>', insertionType: 'replace', autoSend: false, type: 'message', autoReply: true },
+      { name: 'User', message: '/user <optional writing instruction>', insertionType: 'replace', autoSend: false, type: 'message' },
+    ];
+    store.saveThread(thread);
+    const before = store.listMessages(1).length;
+    await chat.send(1, 'Hello there');
+    const added = store.listMessages(1).slice(before);
+    expect(added.map((message) => message.characterId)).toEqual([-1, thread.characterId, -2]);
+    await chat.send(1, '/ai hi');
+    expect(store.listMessages(1).length).toBe(before + 4);
+  });
+
+  it('sends the Auto-reply shortcuts after a /user message, once, and not after /ai or /nar', async () => {
+    let n = 0;
+    const { store, chat } = setup(() => sseBody(`Take ${++n}`));
+    const thread = store.getThread(1);
+    if (!thread) throw new Error('missing thread');
+    thread.shortcutButtons = [
+      { name: 'Char', message: '/ai <optional writing instruction>', insertionType: 'replace', autoSend: false, type: 'message', autoReply: true },
+      { name: 'User', message: '/user <optional writing instruction>', insertionType: 'replace', autoSend: false, type: 'message', autoReply: true },
+    ];
+    store.saveThread(thread);
+    const before = store.listMessages(1).length;
+    await chat.send(1, '/user hello');
+    expect(
+      store
+        .listMessages(1)
+        .slice(before)
+        .map((message) => message.characterId),
+    ).toEqual([-1, thread.characterId, -1]);
+    await chat.send(1, '/nar dusk');
+    await chat.send(1, '/ai hi');
+    expect(store.listMessages(1).length).toBe(before + 5);
+  });
+
+  it('does not loop when an Auto-reply shortcut is plain text', async () => {
+    const { store, chat } = setup(() => sseBody('ok'));
+    const thread = store.getThread(1);
+    if (!thread) throw new Error('missing thread');
+    thread.shortcutButtons = [{ name: 'Plain', message: 'go on', insertionType: 'replace', autoSend: false, type: 'message', autoReply: true }];
+    store.saveThread(thread);
+    const before = store.listMessages(1).length;
+    await chat.send(1, 'Hello');
+    expect(store.listMessages(1).length).toBe(before + 4);
+  });
+
+  it('rejects unknown commands', async () => {
     const { chat } = setup(() => sseBody('x'));
     await expect(chat.send(1, '/bogus hi')).rejects.toThrow(/Unknown command/);
-    await expect(chat.send(1, '/image a cat')).rejects.toThrow(/not supported/);
+  });
+
+  it('/image has the narrator describe the scene once and draws every picture from that prompt', async () => {
+    const { store, chat, requests } = setup(() => sseBody('A girl in a red coat stands on a rainy street, ', 'lit by neon signs.\n\nA second paragraph that is dropped.'));
+    const drawn: string[] = [];
+    chat.setImageDrawer(async (_id, prompt) => {
+      drawn.push(prompt);
+    });
+    await chat.send(1, '/image --num=2 on the street');
+    const message = store.listMessages(1).at(-1);
+    const body = 'A girl in a red coat stands on a rainy street, lit by neon signs.';
+    expect(message?.message).toBe(`<image>${body} (img0:0)</image>\n\n<image>${body} (img1:0)</image>`);
+    expect(message?.hiddenFrom).toEqual(['ai']);
+    expect(message?.characterId).toBe(-2);
+    expect(message?.instruction).toBe('on the street');
+    expect(drawn).toEqual([`${body} (img0:0)`, `${body} (img1:0)`]);
+    const task = requests[0].messages.at(-1)?.content ?? '';
+    expect(task).toContain('In one paragraph, describe all visual details');
+    expect(task).toContain('on the street');
+  });
+
+  it('/image asks the narrator with the instruction the settings choose', async () => {
+    const { chat, requests } = setup(() => sseBody('1girl, red coat, rainy street'));
+    chat.setImageInstruction(async () => 'List the visual details as comma-separated tags.');
+    await chat.send(1, '/image --num=1');
+    const task = requests[0].messages.at(-1)?.content ?? '';
+    expect(task).toContain('List the visual details as comma-separated tags.');
+    expect(task).not.toContain('In one paragraph');
+  });
+
+  it('/image keeps the message and reports the error when drawing fails', async () => {
+    const { store, chat } = setup(() => sseBody('a cat on a roof'));
+    chat.setImageDrawer(async () => {
+      throw new Error('SwarmUI is down');
+    });
+    await expect(chat.send(1, '/image --num=1')).rejects.toThrow(/drawing failed: SwarmUI is down/);
+    expect(store.listMessages(1).at(-1)?.message).toBe('<image>a cat on a roof (img0:0)</image>');
   });
 
   it('asks for a model when none is chosen and nothing is loaded', async () => {

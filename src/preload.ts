@@ -21,7 +21,8 @@ const api: SimpletavernApi = {
   },
   library: { path: call('library:path'), status: call('library:status'), choose: call('library:choose') },
   dump: { pick: call('dump:pick'), apply: call('dump:apply'), export: call('dump:export') },
-  images: { generate: call('images:generate'), models: call('images:models'), test: call('images:test') },
+  images: { generate: call('images:generate'), recommend: call('images:recommend'), keep: call('images:keep'), remove: call('images:remove'), save: call('images:save'), models: call('images:models'), test: call('images:test') },
+  replay: { run: call('replay:run'), stop: call('replay:stop'), saveReport: call('replay:save-report') },
   characters: {
     list: call('characters:list'),
     get: call('characters:get'),
@@ -35,6 +36,8 @@ const api: SimpletavernApi = {
     get: call('threads:get'),
     create: call('threads:create'),
     rename: call('threads:rename'),
+    setShortcuts: call('threads:set-shortcuts'),
+    exportReplay: call('threads:export-replay'),
     delete: call('threads:delete'),
   },
   messages: {
@@ -61,6 +64,7 @@ const api: SimpletavernApi = {
     stream: (callback) => subscribe('stream', callback),
     threadChanged: (callback) => subscribe('thread-changed', callback),
     libraryChanged: (callback) => subscribe('library-changed', callback),
+    replayTurn: (callback) => subscribe('replay-turn', callback),
     menu: (callback) => subscribe('menu', callback),
     jobs: (callback) => subscribe('jobs', callback),
     failures: (callback) => subscribe('failures', callback),

@@ -37,6 +37,37 @@ body {
   outline-offset: 1px;
 }
 
+.capture {
+  flex: none;
+  height: 28px;
+  margin-left: 8px;
+  padding: 0 0.7rem;
+  font: inherit;
+  font-size: 0.85rem;
+  color: #222;
+  background: #fff;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.capture.recording {
+  color: #fff;
+  background: #c62828;
+  border-color: #8e1c1c;
+}
+
+.capture-file {
+  flex: none;
+  max-width: 14rem;
+  margin-left: 8px;
+  overflow: hidden;
+  font-size: 0.75rem;
+  color: #555;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .loading-bar {
   position: absolute;
   left: 0;

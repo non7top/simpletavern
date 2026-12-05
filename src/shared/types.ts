@@ -1,3 +1,5 @@
+import type { ImagePromptStyle } from './imageStyles';
+import type { ReplayProgress, ReplayResult } from './replayReport';
 export interface Avatar {
   url?: string;
   size?: number;
@@ -10,6 +12,8 @@ export interface Shortcut {
   insertionType: string;
   autoSend: boolean;
   type: string;
+  // After a plain message and the character's reply, this shortcut is sent too.
+  autoReply?: boolean;
   [key: string]: unknown;
 }
 
@@ -135,6 +139,9 @@ export interface Settings {
   // SwarmUI address and checkpoint file for <image> prompts; an empty model uses the one SwarmUI has loaded, else the first it lists.
   imageUrl: string;
   imageModel: string;
+  // How the narrator is asked to write the prompt of /image: 'auto' follows the image model's type, 'custom' uses imagePromptCustom.
+  imagePromptStyle: ImagePromptStyle;
+  imagePromptCustom: string;
   addonsEnabled: Record<string, boolean>;
   addonSettings: Record<string, Record<string, unknown>>;
 }
@@ -250,8 +257,17 @@ export interface SimpletavernApi {
   };
   images: {
     generate: (messageId: number, prompt: string) => Promise<void>;
+    recommend: (url: string, model: string) => Promise<{ model: string; architecture: string; style: 'natural' | 'tags' }>;
+    keep: (messageId: number, prompt: string, kept: boolean) => Promise<void>;
+    remove: (messageId: number, prompt: string) => Promise<void>;
+    save: (messageId: number, prompt: string) => Promise<string | null>;
     models: () => Promise<string[]>;
     test: () => Promise<ConnectionTest>;
+  };
+  replay: {
+    run: (request: { threadId: number; models: string[]; runs: number }) => Promise<ReplayResult>;
+    stop: () => Promise<void>;
+    saveReport: (result: ReplayResult) => Promise<string | null>;
   };
   characters: {
     list: () => Promise<CharacterSummary[]>;
@@ -266,6 +282,8 @@ export interface SimpletavernApi {
     get: (id: number) => Promise<Thread | null>;
     create: (characterId: number, name?: string) => Promise<Thread>;
     rename: (id: number, name: string) => Promise<void>;
+    setShortcuts: (id: number, shortcuts: Shortcut[]) => Promise<void>;
+    exportReplay: (id: number) => Promise<string | null>;
     delete: (id: number) => Promise<void>;
   };
   messages: {
@@ -298,7 +316,8 @@ export interface SimpletavernApi {
     stream: (callback: (event: StreamEvent) => void) => () => void;
     threadChanged: (callback: (threadId: number) => void) => () => void;
     libraryChanged: (callback: () => void) => () => void;
-    menu: (callback: (command: 'import' | 'export' | 'lore-lookup') => void) => () => void;
+    replayTurn: (callback: (event: ReplayProgress) => void) => () => void;
+    menu: (callback: (command: 'import' | 'export' | 'settings' | 'lore-lookup') => void) => () => void;
     jobs: (callback: (jobs: JobInfo[]) => void) => () => void;
     failures: (callback: (list: WriteFailure[]) => void) => () => void;
   };

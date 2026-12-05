@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Shortcut } from '../shared/types';
+import Icon from './Icon';
+import ShortcutDialog from './ShortcutDialog';
 import { macros } from './format';
 import { isCommand } from '../shared/commands';
 import { type ComposerAction, actionForKey } from './keys';
@@ -15,6 +17,7 @@ interface Props {
   // Resolves to false when nothing could be written.
   onSend: (text: string) => Promise<boolean> | void;
   onStop: () => void;
+  onSaveShortcuts: (shortcuts: Shortcut[]) => Promise<void>;
 }
 
 const LABELS: Record<ComposerAction, string> = { send: 'Send', impersonate: 'Impersonate' };
@@ -30,10 +33,11 @@ function loadDefault(): ComposerAction {
   return localStorage.getItem('composerDefault') === 'impersonate' ? 'impersonate' : 'send';
 }
 
-export default function Composer({ threadId, shortcuts, characterName, userName, placeholder, busy, onSend, onStop }: Props) {
+export default function Composer({ threadId, shortcuts, characterName, userName, placeholder, busy, onSend, onStop, onSaveShortcuts }: Props) {
+  const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const [defaultAction, setDefaultAction] = useState<ComposerAction>(loadDefault);
-  const [menu, setMenu] = useState<{ x: number; y: number; action: ComposerAction } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; action?: ComposerAction; shortcut?: number } | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const menuBox = useRef<HTMLDivElement>(null);
   const selectAfterFill = useRef<{ start: number; end: number } | null>(null);
@@ -111,6 +115,11 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
     send(isCommand(text) ? text : `/user ${text}`);
   };
 
+  const toggleAutoReply = (index: number) => {
+    setMenu(null);
+    void onSaveShortcuts(shortcuts.map((shortcut, at) => (at === index ? { ...shortcut, autoReply: shortcut.autoReply === true ? undefined : true } : shortcut)));
+  };
+
   const makeDefault = (action: ComposerAction) => {
     setDefaultAction(action);
     localStorage.setItem('composerDefault', action);
@@ -137,6 +146,9 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
   return (
     <div className="composer">
       <div className="shortcuts">
+        <button type="button" className="icon-btn" title="Edit shortcuts" onClick={() => setEditing(true)}>
+          <Icon name="pencil" />
+        </button>
         {shortcuts.map((shortcut, index) => (
           <button
             key={shortcut.name}
@@ -145,8 +157,17 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
             className={holdsTemplate(shortcut) ? 'armed' : ''}
             title={`${shortcut.message}\nClick to fill the box, click again to send${index < MAX_FUNCTION_KEYS ? ` (F${index + 1})` : ''}.`}
             onClick={() => activate(shortcut)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              setMenu({ x: event.clientX, y: event.clientY, shortcut: index });
+            }}
           >
             {macros(shortcut.name, characterName, userName)}
+            {shortcut.autoReply === true && (
+              <span className="auto-mark" title="Auto-reply: sent after every plain message and its reply, and after every /user message">
+                (A)
+              </span>
+            )}
             {index < MAX_FUNCTION_KEYS && <kbd>F{index + 1}</kbd>}
           </button>
         ))}
@@ -175,11 +196,19 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
           )}
         </div>
       </div>
+      {editing && <ShortcutDialog shortcuts={shortcuts} onSave={onSaveShortcuts} onClose={() => setEditing(false)} />}
       {menu && (
         <div className="context-menu" ref={menuBox} style={{ left: menu.x, top: menu.y }}>
-          <button type="button" className="btn-plain" disabled={menu.action === defaultAction} onClick={() => makeDefault(menu.action)}>
-            {menu.action === defaultAction ? 'Default' : 'Make default'}
-          </button>
+          {menu.action !== undefined && (
+            <button type="button" className="btn-plain" disabled={menu.action === defaultAction} onClick={() => makeDefault(menu.action as ComposerAction)}>
+              {menu.action === defaultAction ? 'Default' : 'Make default'}
+            </button>
+          )}
+          {menu.shortcut !== undefined && (
+            <button type="button" className="btn-plain" onClick={() => toggleAutoReply(menu.shortcut as number)}>
+              {shortcuts[menu.shortcut]?.autoReply === true ? 'Auto-reply (on, click to turn off)' : 'Auto-reply'}
+            </button>
+          )}
         </div>
       )}
     </div>

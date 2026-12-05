@@ -16,6 +16,7 @@ export interface ChatRequest {
   messages: ChatMsg[];
   temperature?: number;
   maxTokens?: number;
+  stop?: string[];
   // 'none' asks a reasoning model to skip its thinking so the reply fits the token budget.
   reasoningEffort?: 'none';
   onReasoning?: (text: string) => void;
@@ -128,6 +129,7 @@ function chatBody(request: ChatRequest, messages: ChatMsg[], stream: boolean) {
     ...(stream ? { stream_options: { include_usage: true } } : {}),
     ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
     ...(request.maxTokens ? { max_tokens: request.maxTokens } : {}),
+    ...(request.stop?.length ? { stop: request.stop } : {}),
     ...(request.reasoningEffort ? { reasoning_effort: request.reasoningEffort } : {}),
   };
 }
@@ -149,7 +151,7 @@ async function open(config: LlmConfig, request: ChatRequest, stream: boolean, fe
   return response;
 }
 
-export async function chatStream(
+async function streamOnce(
   config: LlmConfig,
   request: ChatRequest,
   onDelta: (text: string) => void,
@@ -193,6 +195,22 @@ export async function chatStream(
   }
   parser.end();
   return text;
+}
+
+// A server can open the stream normally and then report a template problem inside it, so the fold retry has to cover that too.
+export async function chatStream(config: LlmConfig, request: ChatRequest, onDelta: (text: string) => void, fetchImpl: Fetch = fetch, meta: ChatMeta = {}): Promise<string> {
+  let started = false;
+  try {
+    return await streamOnce(config, request, (text) => {
+      started = true;
+      onDelta(text);
+    }, fetchImpl, meta);
+  } catch (error) {
+    const retry = error instanceof LlmError && error.status === undefined && !started && !needsFold.has(request.model) && request.messages.some((message) => message.role === 'system') && looksLikeRoleError(400, error.message);
+    if (!retry) throw error;
+    needsFold.add(request.model);
+    return streamOnce(config, request, onDelta, fetchImpl, meta);
+  }
 }
 
 export async function chatOnce(config: LlmConfig, request: ChatRequest, fetchImpl: Fetch = fetch): Promise<string> {
