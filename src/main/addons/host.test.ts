@@ -19,6 +19,30 @@ const mod = (id: string, extra: Partial<AddonModule['manifest']> = {}, register:
   register,
 });
 
+describe('addon llm calls', () => {
+  it('ask for no thinking when Settings say so', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetchImpl = (async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const store = memoryStore();
+    const settings = new SettingsService(store);
+    settings.save({ model: 'm' });
+    let call: () => Promise<string> = async () => '';
+    const module = mod('llm-user', {}, (context) => {
+      call = () => context.llm.chat('background', [{ role: 'user', content: 'x' }]);
+      return undefined;
+    });
+    new AddonHost({ store, settings, context: new ContextInfo(settings, fetchImpl), emit: () => undefined, fetchImpl, log: () => undefined }, [module]).start();
+    await call();
+    settings.save({ thinking: 'off' });
+    await call();
+    expect('reasoning_effort' in bodies[0]).toBe(false);
+    expect(bodies[1].reasoning_effort).toBe('none');
+  });
+});
+
 describe('addon host', () => {
   it('registers addons after the ones they require', () => {
     const order: string[] = [];

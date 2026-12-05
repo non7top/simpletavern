@@ -1,4 +1,4 @@
-import { type BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
+import { type BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, nativeImage } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -20,7 +20,10 @@ import type { WriteFailures } from './core/failures';
 import { databaseFile } from './core/openLibrary';
 import { stamp, writeFileVerified } from './core/storage';
 import { exportDumpBuffer, importDump, type ParsedDump, parseDumpBuffer, previewDump } from './core/dump';
+import { buildImageRequest } from '../shared/imagePrompt';
+import { userNameFor } from '../shared/names';
 import { listModels } from './core/llm';
+import { generateSwarmImage, listSwarmModels } from './core/swarm';
 import type { SettingsService } from './core/settings';
 import type { Store } from './core/store';
 
@@ -94,6 +97,48 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : String(error), contextLength: null };
     }
+  });
+
+  handle('images:models', () => listSwarmModels(settings.get().imageUrl));
+  handle('images:test', async (): Promise<ConnectionTest> => {
+    try {
+      const names = await listSwarmModels(settings.get().imageUrl);
+      return { ok: true, message: `Connected: ${names.length} image models`, contextLength: null };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error), contextLength: null };
+    }
+  });
+  handle('images:generate', async (id, prompt) => {
+    writable();
+    const messageId = num(id);
+    const tagPrompt = str(prompt).trim();
+    const message = store.getMessage(messageId);
+    if (!message) throw new Error('Message not found');
+    const thread = store.getThread(message.threadId);
+    const chatCharacter = thread ? store.getCharacter(thread.characterId) : undefined;
+    // As on Perchance, user and narrator messages use the chat's character for the image style.
+    const speaker = message.characterId >= 0 ? (store.getCharacter(message.characterId) ?? chatCharacter) : chatCharacter;
+    if (!thread || !chatCharacter || !speaker) throw new Error('The chat or character is missing');
+    const config = settings.get();
+    const request = buildImageRequest(tagPrompt, {
+      characterName: chatCharacter.name,
+      userName: userNameFor(thread, chatCharacter, config.userName),
+      prefix: speaker.imagePromptPrefix ?? '',
+      suffix: speaker.imagePromptSuffix ?? '',
+      triggers: speaker.imagePromptTriggers ?? '',
+    });
+    const image = await generateSwarmImage({ url: config.imageUrl, model: config.imageModel }, request);
+    const jpeg = nativeImage.createFromBuffer(image.bytes).toJPEG(90);
+    const dataUrl = `data:${jpeg.length ? 'image/jpeg' : image.mime};base64,${(jpeg.length ? jpeg : image.bytes).toString('base64')}`;
+    write(`message-image:${messageId}`, 'Saving a generated image', () => {
+      const current = store.getMessage(messageId);
+      if (!current) return;
+      const data = (current.customData && typeof current.customData === 'object' ? current.customData : {}) as Record<string, unknown>;
+      const saved = (data.__savedImages && typeof data.__savedImages === 'object' ? data.__savedImages : {}) as Record<string, unknown>;
+      current.customData = { ...data, __savedImages: { ...saved, [tagPrompt]: { dataUrl } } };
+      store.saveMessage(current);
+    });
+    emit('thread-changed', message.threadId);
   });
 
   handle('library:path', () => deps.libraryPath);
@@ -228,9 +273,9 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     writable();
     return chat.send(num(threadId), str(text));
   });
-  handle('chat:regenerate', (threadId) => {
+  handle('chat:regenerate', (threadId, mode) => {
     writable();
-    return chat.regenerate(num(threadId));
+    return chat.regenerate(num(threadId), mode === 'retry' ? 'retry' : 'reply');
   });
   handle('chat:stop', (threadId) => chat.stop(num(threadId)));
   handle('chat:is-generating', (threadId) => chat.isGenerating(num(threadId)));

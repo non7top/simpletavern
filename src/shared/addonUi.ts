@@ -5,6 +5,8 @@ export interface SlotProps {
   'settings.section': Record<string, never>;
   // A panel beside the chat for the open thread.
   'thread.panel': { threadId: number; refreshKey: number };
+  // A dialog opened from the Tools menu; threadId is null when no chat is open.
+  'tools.dialog': { threadId: number | null; onClose: () => void };
 }
 
 export type SlotName = keyof SlotProps;

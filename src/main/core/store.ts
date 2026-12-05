@@ -154,6 +154,7 @@ export class Store {
           name: name || `Chat ${new Date(now).toISOString().slice(0, 16).replace('T', ' ')}`,
           loreBookId: this.nextId('threads'),
           modelName: character.modelName,
+          ...(character.shortcutButtons?.length ? { shortcutButtons: character.shortcutButtons.map((shortcut) => ({ ...shortcut })) } : {}),
         },
         this.nextId('threads'),
         now,

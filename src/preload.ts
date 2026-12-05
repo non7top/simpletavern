@@ -21,6 +21,7 @@ const api: SimpletavernApi = {
   },
   library: { path: call('library:path'), status: call('library:status'), choose: call('library:choose') },
   dump: { pick: call('dump:pick'), apply: call('dump:apply'), export: call('dump:export') },
+  images: { generate: call('images:generate'), models: call('images:models'), test: call('images:test') },
   characters: {
     list: call('characters:list'),
     get: call('characters:get'),

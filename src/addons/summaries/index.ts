@@ -1,3 +1,4 @@
+import { userNameFor } from '../../shared/names';
 import type { Message } from '../../shared/types';
 import type { AddonContext, AddonModule, HistoryMessage } from '../../main/addons/api';
 import type { ChatMsg } from '../../main/core/llm';
@@ -34,7 +35,7 @@ function threadHistory(context: AddonContext, threadId: number) {
   if (!thread || !character) return null;
   const characters = new Map(store.allCharacters().map((candidate) => [candidate.id, candidate]));
   const messages = store.listMessages(threadId);
-  const userName = context.settings.all().userName || 'User';
+  const userName = userNameFor(thread, character, context.settings.all().userName);
   return { thread, character, messages, history: toHistory({ messages, characters, thread }, userName) };
 }
 
@@ -93,6 +94,9 @@ async function runJob(context: AddonContext, threadId: number, force: boolean): 
   }
 }
 
+// Perchance's "summarize oldest messages" setting; "ignore oldest messages" turns summaries off for that character.
+const wantsSummaries = (character: { fitMessagesInContextMethod?: string }) => character.fitMessagesInContextMethod !== 'dropOld';
+
 export const summaries: AddonModule = {
   manifest: {
     id: 'summaries',
@@ -126,6 +130,7 @@ export const summaries: AddonModule = {
 
     return {
       promptSections: (prompt) => {
+        if (!wantsSummaries(prompt.character)) return [];
         const effective = forThread(prompt.messages);
         if (!effective.length) return [];
         return [
@@ -138,6 +143,7 @@ export const summaries: AddonModule = {
         ];
       },
       transformHistory: (prompt, history) => {
+        if (!wantsSummaries(prompt.character)) return history;
         const covered = coveredUpTo(forThread(prompt.messages));
         return covered < 0 ? history : history.filter((message) => message.order > covered);
       },
@@ -151,7 +157,7 @@ export const summaries: AddonModule = {
         }
         if (!settings.auto) return;
         const data = threadHistory(context, event.threadId);
-        if (!data) return;
+        if (!data || !wantsSummaries(data.character)) return;
         const covered = coveredUpTo(effectiveSummaries(collectSummaries(data.messages)));
         const backlog = data.history.filter((candidate) => candidate.order > covered).reduce((sum, candidate) => sum + candidate.tokens, 0);
         const budget = Math.max(event.contextTokens - 1500, 1000);

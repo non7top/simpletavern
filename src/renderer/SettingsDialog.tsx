@@ -17,6 +17,8 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
   const [draft, setDraft] = useState(settings);
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [test, setTest] = useState<ConnectionTest | null>(null);
+  const [imageModels, setImageModels] = useState<string[]>([]);
+  const [imageTest, setImageTest] = useState<ConnectionTest | null>(null);
   const [library, setLibrary] = useState('');
   const [addonErrors, setAddonErrors] = useState<AddonError[]>([]);
   const [error, setError] = useState('');
@@ -41,6 +43,9 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
         backgroundModel: draft.backgroundModel,
         contextTokens: draft.contextTokens,
         userName: draft.userName,
+        thinking: draft.thinking,
+        imageUrl: draft.imageUrl,
+        imageModel: draft.imageModel,
       });
       onSaved(saved);
       return true;
@@ -82,6 +87,14 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
           <input type="number" min="0" step="1024" value={draft.contextTokens} onChange={(event) => set('contextTokens', Number(event.target.value))} />
         </label>
         <label>
+          Model thinking
+          <select value={draft.thinking} onChange={(event) => set('thinking', event.target.value as Settings['thinking'])}>
+            <option value="default">Model default (reasoning models may think first)</option>
+            <option value="off">Off (asks the server for no thinking, also for summaries)</option>
+          </select>
+          <span className="hint">Off sends reasoning_effort none. A server that ignores it keeps the model thinking.</span>
+        </label>
+        <label>
           Your name
           <input value={draft.userName} onChange={(event) => set('userName', event.target.value)} />
         </label>
@@ -98,6 +111,34 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
             Save and test connection
           </button>
           {test && <span className={test.ok ? 'ok' : 'error'}>{test.message}</span>}
+        </div>
+
+        <h3>Images (SwarmUI)</h3>
+        <label>
+          SwarmUI address
+          <input value={draft.imageUrl} onChange={(event) => set('imageUrl', event.target.value)} placeholder="http://localhost:7801" />
+        </label>
+        <datalist id="image-model-list">
+          {imageModels.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+        <label>
+          Image model (empty uses the one SwarmUI has loaded)
+          <input list="image-model-list" value={draft.imageModel} onChange={(event) => set('imageModel', event.target.value)} />
+        </label>
+        <div className="row">
+          <button
+            type="button"
+            onClick={async () => {
+              if (!(await persist())) return;
+              setImageTest(await api.images.test());
+              void api.images.models().then(setImageModels).catch(() => setImageModels([]));
+            }}
+          >
+            Save and test SwarmUI
+          </button>
+          {imageTest && <span className={imageTest.ok ? 'ok' : 'error'}>{imageTest.message}</span>}
         </div>
 
         <h3>Library</h3>

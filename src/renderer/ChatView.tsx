@@ -4,6 +4,8 @@ import Composer from './Composer';
 import ContextDialog from './ContextDialog';
 import MessageItem, { type Speaker } from './MessageItem';
 import { Slot } from './slots';
+import { userNameFor } from '../shared/names';
+import { backgroundImageStyle } from './scene';
 import { api, errorText } from './util';
 
 interface Props {
@@ -53,26 +55,40 @@ export default function ChatView({ thread, character, characters, settings, refr
     if (element && stickToBottom.current) element.scrollTop = element.scrollHeight;
   }, [messages.length, stream?.text]);
 
-  const run = async (action: () => Promise<void>) => {
+  const run = async (action: () => Promise<void>): Promise<boolean> => {
     setBusy(true);
+    let ok = true;
     try {
       await action();
     } catch (error) {
+      ok = false;
       onNotice(errorText(error));
     } finally {
       setBusy(false);
       setStream(null);
       void reload();
     }
+    return ok;
   };
 
-  const userName = settings.userName || 'User';
+  const userName = userNameFor(thread, character, settings.userName);
   const characterName = character?.name ?? 'Character';
+  const systemName = thread.systemCharacter?.name?.trim() || character?.systemCharacter?.name?.trim() || 'Narrator';
   const speakerFor = (message: Message): Speaker => {
-    if (message.characterId === -1) return { name: userName, avatarUrl: thread.userCharacter?.avatar?.url ?? character?.userCharacter?.avatar?.url ?? '', kind: 'user' };
-    if (message.characterId === -2) return { name: message.name || 'Narrator', avatarUrl: '', kind: 'narrator' };
+    if (message.characterId === -1) {
+      const avatar = thread.userCharacter?.avatar?.url ? thread.userCharacter.avatar : (character?.userCharacter?.avatar ?? {});
+      return { name: userName, avatarUrl: avatar.url ?? '', avatarScale: avatar.size, avatarShape: avatar.shape, kind: 'user' };
+    }
+    if (message.characterId === -2) return { name: message.name || systemName, avatarUrl: '', kind: 'narrator' };
     const speaker = characters.get(message.characterId) ?? character;
-    return { name: message.name || speaker?.name || 'Character', avatarUrl: speaker?.avatar?.url ?? '', kind: 'ai' };
+    return {
+      name: message.name || speaker?.name || 'Character',
+      avatarUrl: speaker?.avatar?.url ?? '',
+      avatarScale: speaker?.avatar?.size,
+      avatarShape: speaker?.avatar?.shape,
+      wrapperStyle: speaker?.messageWrapperStyle,
+      kind: 'ai',
+    };
   };
 
   const shortcuts = useMemo(() => thread.shortcutButtons ?? [], [thread.shortcutButtons]);
@@ -96,6 +112,7 @@ export default function ChatView({ thread, character, characters, settings, refr
         <div className="chat-main">
           <div
             className="messages"
+            style={backgroundImageStyle(character?.scene?.background)}
             ref={scroller}
             onScroll={(event) => {
               const element = event.currentTarget;
@@ -108,6 +125,7 @@ export default function ChatView({ thread, character, characters, settings, refr
                 key={message.id}
                 message={message}
                 text={stream?.messageId === message.id ? stream.text : message.message}
+                liveReasoning={stream?.messageId === message.id ? stream.reasoning : ''}
                 speaker={speakerFor(message)}
                 characterName={characterName}
                 userName={userName}
@@ -117,9 +135,10 @@ export default function ChatView({ thread, character, characters, settings, refr
                 liveRate={stream?.messageId === message.id ? stream.tokensPerSecond : null}
                 onEdit={(id, text) => void api.messages.edit(id, text).catch((error) => onNotice(errorText(error)))}
                 onDelete={(id) => void api.messages.delete(id).catch((error) => onNotice(errorText(error)))}
-                onRetry={() => void run(() => api.chat.regenerate(thread.id))}
+                onRetry={(mode) => void run(() => api.chat.regenerate(thread.id, mode))}
                 onSwipe={(id, direction) => void api.messages.swipe(id, direction)}
                 onShowContext={setContextFor}
+                onGenerateImage={(id, prompt) => api.images.generate(id, prompt).catch((error) => onNotice(errorText(error)))}
               />
             ))}
           </div>
@@ -128,8 +147,9 @@ export default function ChatView({ thread, character, characters, settings, refr
             shortcuts={shortcuts}
             characterName={characterName}
             userName={userName}
+            placeholder={character?.messageInputPlaceholder}
             busy={busy}
-            onSend={(text) => void run(() => api.chat.send(thread.id, text))}
+            onSend={(text) => run(() => api.chat.send(thread.id, text))}
             onStop={() => void api.chat.stop(thread.id)}
           />
         </div>

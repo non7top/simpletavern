@@ -19,6 +19,13 @@ export interface InitialMessage {
 }
 
 // Typed views of the Dexie rows; unknown fields ride along untouched so export stays lossless.
+export interface Persona {
+  avatar?: Avatar;
+  name?: string;
+  roleInstruction?: string;
+  reminderMessage?: string;
+}
+
 export interface Character {
   id: number;
   name: string;
@@ -31,12 +38,22 @@ export interface Character {
   loreBookUrls: string[];
   avatar: Avatar;
   scene: { background?: unknown; music?: unknown };
-  userCharacter: { avatar?: Avatar; name?: string };
-  systemCharacter: { avatar?: Avatar; name?: string };
+  userCharacter: Persona;
+  systemCharacter: Persona;
   temperature: number;
   maxTokensPerMessage: number;
   modelName: string;
   fitMessagesInContextMethod: string;
+  autoGenerateMemories: string;
+  messageWrapperStyle: string;
+  messageInputPlaceholder: string;
+  imagePromptPrefix: string;
+  imagePromptSuffix: string;
+  imagePromptTriggers: string;
+  customCode: string;
+  metaTitle: string;
+  metaDescription: string;
+  metaImage: string;
   streamingResponse: boolean;
   creationTime: number;
   lastMessageTime: number;
@@ -54,9 +71,9 @@ export interface Thread {
   isFav: boolean;
   loreBookId: number;
   shortcutButtons: Shortcut[];
-  userCharacter: { avatar?: Avatar; name?: string };
-  systemCharacter: { avatar?: Avatar; name?: string };
-  character: { avatar?: Avatar; name?: string };
+  userCharacter: Persona;
+  systemCharacter: Persona;
+  character: { avatar?: Avatar; name?: string; reminderMessage?: string };
   $types?: Record<string, string>;
   [key: string]: unknown;
 }
@@ -113,6 +130,11 @@ export interface Settings {
   // 0 means ask the server.
   contextTokens: number;
   userName: string;
+  // 'off' asks reasoning models not to think (reasoning_effort none); 'default' leaves it to the model.
+  thinking: 'default' | 'off';
+  // SwarmUI address and checkpoint file for <image> prompts; an empty model uses the one SwarmUI has loaded, else the first it lists.
+  imageUrl: string;
+  imageModel: string;
   addonsEnabled: Record<string, boolean>;
   addonSettings: Record<string, Record<string, unknown>>;
 }
@@ -201,6 +223,8 @@ export interface StreamEvent {
   threadId: number;
   messageId: number;
   text: string;
+  // The thinking text so far, when the model sends it apart from the reply.
+  reasoning: string;
   // Tokens per second so far; null until enough has arrived to measure.
   tokensPerSecond: number | null;
 }
@@ -223,6 +247,11 @@ export interface SimpletavernApi {
     pick: () => Promise<DumpPreview | null>;
     apply: (mode: ImportMode) => Promise<ImportResult>;
     export: () => Promise<string | null>;
+  };
+  images: {
+    generate: (messageId: number, prompt: string) => Promise<void>;
+    models: () => Promise<string[]>;
+    test: () => Promise<ConnectionTest>;
   };
   characters: {
     list: () => Promise<CharacterSummary[]>;
@@ -247,7 +276,7 @@ export interface SimpletavernApi {
   };
   chat: {
     send: (threadId: number, text: string) => Promise<void>;
-    regenerate: (threadId: number) => Promise<void>;
+    regenerate: (threadId: number, mode?: 'retry' | 'reply') => Promise<void>;
     stop: (threadId: number) => Promise<void>;
     isGenerating: (threadId: number) => Promise<boolean>;
   };
@@ -269,7 +298,7 @@ export interface SimpletavernApi {
     stream: (callback: (event: StreamEvent) => void) => () => void;
     threadChanged: (callback: (threadId: number) => void) => () => void;
     libraryChanged: (callback: () => void) => () => void;
-    menu: (callback: (command: 'import' | 'export') => void) => () => void;
+    menu: (callback: (command: 'import' | 'export' | 'lore-lookup') => void) => () => void;
     jobs: (callback: (jobs: JobInfo[]) => void) => () => void;
     failures: (callback: (list: WriteFailure[]) => void) => () => void;
   };

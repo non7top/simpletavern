@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Shortcut } from '../shared/types';
 import { macros } from './format';
+import { isCommand } from '../shared/commands';
 import { type ComposerAction, actionForKey } from './keys';
 import { clampToViewport, placeholderRange } from './template';
 
@@ -9,8 +10,10 @@ interface Props {
   shortcuts: Shortcut[];
   characterName: string;
   userName: string;
+  placeholder?: string;
   busy: boolean;
-  onSend: (text: string) => void;
+  // Resolves to false when nothing could be written.
+  onSend: (text: string) => Promise<boolean> | void;
   onStop: () => void;
 }
 
@@ -27,7 +30,7 @@ function loadDefault(): ComposerAction {
   return localStorage.getItem('composerDefault') === 'impersonate' ? 'impersonate' : 'send';
 }
 
-export default function Composer({ threadId, shortcuts, characterName, userName, busy, onSend, onStop }: Props) {
+export default function Composer({ threadId, shortcuts, characterName, userName, placeholder, busy, onSend, onStop }: Props) {
   const [text, setText] = useState('');
   const [defaultAction, setDefaultAction] = useState<ComposerAction>(loadDefault);
   const [menu, setMenu] = useState<{ x: number; y: number; action: ComposerAction } | null>(null);
@@ -73,8 +76,10 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
 
   const send = (value: string) => {
     if (busy) return;
-    onSend(value);
+    const result = onSend(value);
     setText('');
+    // A failed command leaves nothing in the chat (a plain message stays there), so its text goes back into the box.
+    if (result && isCommand(value)) void result.then((ok) => ok || setText((current) => current || value));
   };
 
   const holdsTemplate = (shortcut: Shortcut) => text.trim() === shortcut.message.trim();
@@ -103,7 +108,7 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
 
   const run = (action: ComposerAction) => {
     if (action === 'send') return send(text);
-    send(`/user ${text}`);
+    send(isCommand(text) ? text : `/user ${text}`);
   };
 
   const makeDefault = (action: ComposerAction) => {
@@ -151,7 +156,7 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
           ref={input}
           value={text}
           rows={2}
-          placeholder="Write a message. Enter and Ctrl+Enter use the two buttons, Shift+Enter adds a line. /ai, /user and /nar write one message with an optional instruction."
+          placeholder={placeholder?.trim() || "Write a message. Enter and Ctrl+Enter use the two buttons, Shift+Enter adds a line. /ai, /user and /nar write one message with an optional instruction."}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             const action = actionForKey({ ...event, isComposing: event.nativeEvent.isComposing }, defaultAction);

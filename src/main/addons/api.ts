@@ -76,6 +76,7 @@ export interface AddonContext {
   id: string;
   store: Store;
   log: (message: string) => void;
+  fetch: typeof fetch;
   settings: {
     all: () => Settings;
     get: <T extends Record<string, unknown>>(defaults: T) => T;

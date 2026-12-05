@@ -92,6 +92,7 @@ export class AddonHost {
       id,
       store,
       log: (message) => (this.deps.log ?? console.log)(`[${id}] ${message}`),
+      fetch: fetchImpl,
       settings: {
         all: () => settings.get(),
         get: <T extends Record<string, unknown>>(defaults: T): T => ({ ...defaults, ...(settings.get().addonSettings[id] ?? {}) }) as T,
@@ -105,7 +106,7 @@ export class AddonHost {
         chat: async (role, messages: ChatMsg[], options = {}) => {
           const model = modelFor(role) || (await context.loadedModel());
           if (!model) throw new Error('No model selected');
-          return chatOnce(context.config(), { model, messages, temperature: options.temperature, maxTokens: options.maxTokens }, fetchImpl);
+          return chatOnce(context.config(), { model, messages, temperature: options.temperature, maxTokens: options.maxTokens, reasoningEffort: settings.get().thinking === 'off' ? 'none' : undefined }, fetchImpl);
         },
         embed: (model, input) => embed(context.config(), model, input, fetchImpl),
         contextTokens: async () => context.tokens(modelFor('main') || (await context.loadedModel()) || ''),

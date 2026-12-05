@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Character } from '../shared/types';
+import Avatar from './Avatar';
+import { type CharacterForm, WRITING_PRESETS, applyForm, toForm } from './characterForm';
 import Dialog from './Dialog';
 import { api, errorText } from './util';
 
@@ -10,16 +12,12 @@ interface Props {
   onDeleted: () => void;
 }
 
+const NOT_USED = <span className="hint"> (saved with the character, not used by this app yet)</span>;
+const PARAGRAPHS = ['', '1', '2', '3', '4', '5'];
+
 export default function CharacterDialog({ characterId, onClose, onSaved, onDeleted }: Props) {
   const [character, setCharacter] = useState<Character | null>(null);
-  const [name, setName] = useState('');
-  const [role, setRole] = useState('');
-  const [reminder, setReminder] = useState('');
-  const [writing, setWriting] = useState('');
-  const [avatar, setAvatar] = useState('');
-  const [firstMessage, setFirstMessage] = useState('');
-  const [temperature, setTemperature] = useState(0.8);
-  const [maxTokens, setMaxTokens] = useState(500);
+  const [form, setForm] = useState<CharacterForm>(() => toForm(null));
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -27,47 +25,25 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
     void api.characters.get(characterId).then((loaded) => {
       if (!loaded) return;
       setCharacter(loaded);
-      setName(loaded.name);
-      setRole(loaded.roleInstruction);
-      setReminder(loaded.reminderMessage);
-      setWriting(loaded.generalWritingInstructions);
-      setAvatar(loaded.avatar?.url ?? '');
-      setFirstMessage(loaded.initialMessages.find((message) => message.author === 'ai')?.content ?? '');
-      setTemperature(loaded.temperature);
-      setMaxTokens(loaded.maxTokensPerMessage);
+      setForm(toForm(loaded));
     });
   }, [characterId]);
 
+  const set = <K extends keyof CharacterForm>(key: K, value: CharacterForm[K]) => setForm((old) => ({ ...old, [key]: value }));
+  const bind = (key: keyof CharacterForm) => ({
+    value: form[key],
+    onChange: (event: { target: { value: string } }) => set(key, event.target.value),
+  });
+  const preset = WRITING_PRESETS.includes(form.writing) ? form.writing : '@custom';
+
   const save = async () => {
-    if (!name.trim()) return setError('Give the character a name.');
     try {
+      const fields = applyForm(character ?? {}, form);
       if (character) {
-        const rest = character.initialMessages.filter((message) => message.author !== 'ai');
-        const initialMessages = firstMessage.trim() ? [{ author: 'ai', content: firstMessage }, ...rest] : rest;
-        await api.characters.save({
-          ...character,
-          name: name.trim(),
-          roleInstruction: role,
-          reminderMessage: reminder,
-          generalWritingInstructions: writing,
-          avatar: { ...character.avatar, url: avatar },
-          initialMessages,
-          temperature,
-          maxTokensPerMessage: maxTokens,
-        });
+        await api.characters.save({ ...character, ...fields } as Character);
         onSaved(character.id);
       } else {
-        const created = await api.characters.create({
-          name: name.trim(),
-          roleInstruction: role,
-          reminderMessage: reminder,
-          generalWritingInstructions: writing,
-          avatar: { url: avatar },
-          initialMessages: firstMessage.trim() ? [{ author: 'ai', content: firstMessage }] : [],
-          temperature,
-          maxTokensPerMessage: maxTokens,
-        });
-        onSaved(created.id);
+        onSaved((await api.characters.create(fields)).id);
       }
     } catch (failure) {
       setError(errorText(failure));
@@ -79,38 +55,204 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
       <div className="form">
         <label>
           Name
-          <input value={name} onChange={(event) => setName(event.target.value)} />
-        </label>
-        <label>
-          Avatar URL
-          <input value={avatar} onChange={(event) => setAvatar(event.target.value)} placeholder="https://..." />
+          <input {...bind('name')} />
         </label>
         <label>
           Role instruction
-          <textarea rows={6} value={role} onChange={(event) => setRole(event.target.value)} placeholder="Who the character is and how the story should go. {{char}} and {{user}} work here." />
+          <textarea
+            rows={6}
+            {...bind('role')}
+            placeholder="Who the character is and how the story should go. {{char}} and {{user}} work here."
+          />
+        </label>
+
+        <div className="row avatar-field">
+          <Avatar name={form.name || '?'} url={form.avatarUrl} size={96} scale={Number(form.avatarSize)} shape={form.avatarShape} zoom />
+          <label>
+            Avatar URL
+            <input {...bind('avatarUrl')} placeholder="https://..." />
+          </label>
+        </div>
+        <div className="row">
+          <label>
+            Avatar size (1 is the default, 2 is twice as big)
+            <input type="number" step="0.25" min="0.25" max="8" {...bind('avatarSize')} />
+          </label>
+          <label>
+            Avatar shape
+            <select {...bind('avatarShape')}>
+              <option value="square">square</option>
+              <option value="circle">circle</option>
+              <option value="portrait">portrait</option>
+            </select>
+          </label>
+        </div>
+
+        <label>
+          Reply length limit
+          <select {...bind('maxParagraphs')}>
+            {PARAGRAPHS.map((value) => (
+              <option key={value} value={value}>
+                {value === '' ? 'No reply length limit' : `${value} paragraph${value === '1' ? '' : 's'}, max`}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <h3>The user in this chat</h3>
+        <label>
+          User name (overrides the name in Settings)
+          <input {...bind('userName')} />
         </label>
         <label>
+          User description or role
+          <textarea rows={3} {...bind('userRole')} placeholder="What role the user plays when talking to this character." />
+        </label>
+        <label>
+          User reminder note (used when the AI writes the user's message)
+          <textarea rows={2} {...bind('userReminder')} />
+        </label>
+        <div className="row avatar-field">
+          <Avatar name={form.userName || 'U'} url={form.userAvatarUrl} size={64} scale={Number(form.userAvatarSize) || 1} shape={form.userAvatarShape} zoom />
+          <label>
+            User avatar URL
+            <input {...bind('userAvatarUrl')} placeholder="https://..." />
+          </label>
+        </div>
+        <div className="row">
+          <label>
+            User avatar size
+            <input type="number" step="0.25" min="0.25" max="8" {...bind('userAvatarSize')} />
+          </label>
+          <label>
+            User avatar shape
+            <select {...bind('userAvatarShape')}>
+              <option value="default">default</option>
+              <option value="square">square</option>
+              <option value="circle">circle</option>
+              <option value="portrait">portrait</option>
+            </select>
+          </label>
+        </div>
+
+        <h3>Writing</h3>
+        <label>
           Reminder message
-          <textarea rows={2} value={reminder} onChange={(event) => setReminder(event.target.value)} placeholder="A short note repeated close to the end of every prompt." />
+          <textarea rows={2} {...bind('reminder')} placeholder="A short note repeated close to the end of every prompt." />
         </label>
         <label>
           Writing instructions
-          <textarea rows={3} value={writing} onChange={(event) => setWriting(event.target.value)} />
+          <select
+            value={preset}
+            onChange={(event) => set('writing', event.target.value === '@custom' ? (form.writing.startsWith('@') ? '' : form.writing) : event.target.value)}
+          >
+            <option value="@roleplay1">Roleplay Style 1</option>
+            <option value="@roleplay2">Roleplay Style 2</option>
+            <option value="@custom">Custom</option>
+          </select>
+          {preset !== '@custom' && <span className="hint">The built-in style text from the Perchance page is sent to the model. An empty custom box also uses Style 1.</span>}
         </label>
+        {preset === '@custom' && (
+          <label>
+            Custom writing instructions
+            <textarea rows={3} {...bind('writing')} />
+          </label>
+        )}
         <label>
-          First message
-          <textarea rows={4} value={firstMessage} onChange={(event) => setFirstMessage(event.target.value)} />
+          Initial chat messages (format: [AI]: ... [USER]: ... [SYSTEM]: ...)
+          <textarea rows={6} {...bind('initial')} />
         </label>
         <div className="row">
           <label>
             Temperature
-            <input type="number" step="0.05" min="0" max="2" value={temperature} onChange={(event) => setTemperature(Number(event.target.value))} />
+            <input type="number" step="0.05" min="0" max="2" {...bind('temperature')} />
           </label>
           <label>
-            Max tokens per message
-            <input type="number" step="50" min="16" value={maxTokens} onChange={(event) => setMaxTokens(Number(event.target.value))} />
+            Max tokens per message (-1 for no limit)
+            <input type="number" step="50" {...bind('maxTokens')} />
           </label>
         </div>
+
+        <h3>Chat window</h3>
+        <label>
+          Message style (CSS declarations for the character's message bubbles, for example background:#223;color:#eee)
+          <input {...bind('messageStyle')} />
+        </label>
+        <label>
+          Chat background image URL (images only; a video URL is saved but not shown)
+          <input {...bind('background')} placeholder="https://..." />
+        </label>
+        <label>
+          Chat background music URL{NOT_USED}
+          <input {...bind('music')} placeholder="https://..." />
+        </label>
+        <label>
+          Message input placeholder
+          <input {...bind('placeholder')} />
+        </label>
+        <label>
+          Shortcut buttons (JSON list; empty uses the defaults; applies to new chats)
+          <textarea rows={4} {...bind('shortcuts')} placeholder='[{"name":"Narrator","message":"/nar <optional writing instruction>","insertionType":"replace","autoSend":false,"type":"message"}]' />
+        </label>
+        <label>
+          System name (the narrator's name)
+          <input {...bind('systemName')} />
+        </label>
+        <label>
+          System avatar URL{NOT_USED}
+          <input {...bind('systemAvatarUrl')} placeholder="https://..." />
+        </label>
+
+        <h3>Lorebook and memory</h3>
+        <label>
+          Lorebook URLs, one per line
+          <textarea rows={3} {...bind('lore')} />
+        </label>
+        <label>
+          When the chat is longer than the model's context (summarize turns the Summaries addon on for this character)
+          <select {...bind('fit')}>
+            <option value="dropOld">ignore oldest messages (not recommended)</option>
+            <option value="summarizeOld">summarize oldest messages</option>
+          </select>
+        </label>
+        <label>
+          Extended character memory{NOT_USED}
+          <select {...bind('memory')}>
+            <option value="none">Long-term memory disabled</option>
+            <option value="v1">Long-term memory enabled</option>
+          </select>
+        </label>
+
+        <h3>Images, code and sharing</h3>
+        <label>
+          Image generation prompt starter{NOT_USED}
+          <textarea rows={2} {...bind('imagePrefix')} />
+        </label>
+        <label>
+          Image generation prompt ending{NOT_USED}
+          <textarea rows={2} {...bind('imageSuffix')} />
+        </label>
+        <label>
+          Image prompt keyword triggers{NOT_USED}
+          <textarea rows={3} {...bind('imageTriggers')} />
+        </label>
+        <label>
+          Custom JavaScript code (never run by this app)
+          <textarea rows={4} {...bind('customCode')} />
+        </label>
+        <label>
+          Social media share link preview title{NOT_USED}
+          <input {...bind('metaTitle')} />
+        </label>
+        <label>
+          Social media share link preview description{NOT_USED}
+          <input {...bind('metaDescription')} />
+        </label>
+        <label>
+          Social media share link preview image URL{NOT_USED}
+          <input {...bind('metaImage')} />
+        </label>
+
         {error && <div className="error">{error}</div>}
         <div className="row">
           <button type="button" className="btn-primary" onClick={() => void save()}>
