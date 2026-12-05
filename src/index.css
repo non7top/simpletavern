@@ -79,7 +79,6 @@ textarea { resize: vertical; }
 
 .sidebar { width: var(--sidebar-width); flex: none; display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--border); }
 .sidebar-top { padding: 10px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--border); }
-.brand { font-weight: 700; font-size: 1.1rem; background: linear-gradient(90deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .sidebar-list { flex: 1; overflow-y: auto; padding-bottom: 16px; }
 .wide { width: 100%; }
 .card { display: flex; gap: 6px; margin: 6px 8px 0; padding: 8px; border: 1px solid var(--border); border-radius: 4px; background: #f6f8fd; }
@@ -103,6 +102,7 @@ textarea { resize: vertical; }
 
 .avatar { object-fit: cover; flex: none; }
 .avatar-zoom { cursor: zoom-in; }
+.avatar-fill { width: 260px; min-height: 180px; align-self: stretch; object-fit: cover; object-position: top center; border-radius: 8px; }
 .avatar-large { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 8px; object-fit: contain; }
 .avatar-letter { display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 600; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
 
@@ -112,6 +112,13 @@ textarea { resize: vertical; }
 
 .chat { display: flex; flex-direction: column; height: 100%; }
 .chat-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.chat-head-buttons { display: flex; gap: 8px; }
+.replay-models { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; max-height: 220px; overflow-y: auto; }
+.replay-controls { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+.replay-controls input[type='number'] { width: 4rem; }
+.replay-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.replay-table th, .replay-table td { text-align: left; padding: 3px 8px; border-bottom: 1px solid var(--border); }
+.replay-run { margin-top: 16px; }
 .chat-title { font-weight: 600; }
 .chat-body { flex: 1; display: flex; min-height: 0; }
 .chat-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -119,7 +126,7 @@ textarea { resize: vertical; }
 .messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .empty { margin: auto; }
 
-.message { display: flex; gap: 10px; max-width: 900px; width: 100%; margin: 0 auto; }
+.message { display: flex; gap: 10px; max-width: 1100px; width: 100%; margin: 0 auto; }
 .message-main { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--ai); }
 .message-user .message-main { background: var(--user); }
 .message-narrator .message-main { background: var(--narrator); border-style: dashed; text-align: center; }
@@ -137,6 +144,16 @@ textarea { resize: vertical; }
 .thinking-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; border-left: 2px solid var(--border); padding: 4px 0 4px 8px; margin-top: 4px; }
 .message-image { margin: 6px 0; }
 .message-image img { display: block; max-width: 100%; max-height: 520px; border-radius: 6px; object-fit: contain; }
+.auto-mark { margin-left: 4px; font-size: 0.75rem; font-weight: 700; color: var(--accent); }
+.shortcut-text { font-family: monospace; font-size: 0.85rem; width: 100%; }
+.lore-entry { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
+.lore-cover { max-width: 120px; max-height: 120px; border-radius: 6px; object-fit: cover; }
+.status-line { display: flex; align-items: center; gap: 8px; padding: 6px 16px; background: var(--panel); border-top: 1px solid var(--border); color: var(--muted); font-size: 0.9rem; }
+.spinner { width: 12px; height: 12px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.image-prompt { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+.image-prompt .pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 4px 0 4px 8px; border-left: 2px solid var(--border); }
+.image-actions { display: flex; gap: 2px; align-items: center; margin-top: 2px; }
 .image-missing { border: 1px dashed var(--border); border-radius: 6px; padding: 6px 8px; margin: 6px 0; text-align: left; }
 .message-actions { display: flex; gap: 2px; align-items: center; margin-top: 4px; opacity: 0.55; }
 .message:hover .message-actions { opacity: 1; }

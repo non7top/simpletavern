@@ -1,6 +1,8 @@
-import { BrowserWindow, ipcMain, session, WebContentsView } from 'electron';
+import { app, BrowserWindow, ipcMain, session, WebContentsView } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
-import type { NavState } from '../shared/urlbar';
+import type { CaptureState, NavState } from '../shared/urlbar';
+import { CaptureRecorder } from './perchanceCapture';
 import { normalizeUrl } from './url';
 
 const START_URL = 'https://perchance.org/ai-character-chat';
@@ -58,6 +60,52 @@ export function openPerchanceWindow(): void {
   page.on('did-stop-loading', sendNavState);
   page.on('did-navigate', sendNavState);
   page.on('did-navigate-in-page', sendNavState);
+
+  let capture: { recorder: CaptureRecorder; stream: fs.WriteStream } | null = null;
+  let captureState: CaptureState = { active: false, count: 0, file: '', error: '' };
+  const setCaptureState = (state: Partial<CaptureState>) => {
+    captureState = { ...captureState, ...state };
+    if (!win.isDestroyed()) win.webContents.send('urlbar:capture-state', captureState);
+  };
+  const stopCapture = () => {
+    if (!capture) return;
+    capture.stream.end();
+    capture = null;
+    if (page.debugger.isAttached()) page.debugger.detach();
+    setCaptureState({ active: false });
+  };
+  const startCapture = async () => {
+    const directory = path.join(app.getPath('userData'), 'capture');
+    fs.mkdirSync(directory, { recursive: true });
+    const file = path.join(directory, `perchance-${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`);
+    const stream = fs.createWriteStream(file);
+    const recorder = new CaptureRecorder({ send: (method, params, sessionId) => page.debugger.sendCommand(method, params, sessionId), write: (entry) => stream.write(`${JSON.stringify(entry)}\n`) }, (count) => setCaptureState({ count }));
+    try {
+      page.debugger.attach('1.3');
+      page.debugger.on('message', (_event, method, params, sessionId) => {
+        if (capture?.recorder === recorder) void recorder.handle(method, params, sessionId).catch(() => undefined);
+      });
+      capture = { recorder, stream };
+      setCaptureState({ active: true, count: 0, file, error: '' });
+      await recorder.start();
+    } catch (error) {
+      stream.end();
+      capture = null;
+      if (page.debugger.isAttached()) page.debugger.detach();
+      setCaptureState({ active: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  };
+  win.on('closed', stopCapture);
+
+  ipcMain.removeHandler('urlbar:capture');
+  ipcMain.removeHandler('urlbar:capture-state');
+  ipcMain.handle('urlbar:capture', async (event) => {
+    if (event.sender !== win.webContents) return null;
+    if (capture) stopCapture();
+    else await startCapture();
+    return captureState;
+  });
+  ipcMain.handle('urlbar:capture-state', (event) => (event.sender === win.webContents ? captureState : null));
 
   ipcMain.removeHandler('urlbar:go');
   ipcMain.removeHandler('urlbar:state');
