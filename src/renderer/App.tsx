@@ -83,6 +83,7 @@ export default function App() {
     const offMenu = api.on.menu((command) => {
       if (command === 'import') void startImport();
       else if (command === 'export') void startExport();
+      else if (command === 'settings') setDialog('settings');
       else setLoreLookup(true);
     });
     return () => {
@@ -105,7 +106,14 @@ export default function App() {
     void api.threads.get(threadId).then(setThread);
   }, [threadId, refreshKey]);
 
-  useEffect(() => api.on.threadChanged(() => void loadThreads()), [loadThreads]);
+  useEffect(
+    () =>
+      api.on.threadChanged((id) => {
+        void loadThreads();
+        if (id === threadId) void api.threads.get(id).then(setThread);
+      }),
+    [loadThreads, threadId],
+  );
 
   const startImport = async () => {
     try {
@@ -192,9 +200,6 @@ export default function App() {
               await loadCharacters();
             })
           }
-          onImport={() => void startImport()}
-          onExport={() => void startExport()}
-          onSettings={() => setDialog('settings')}
         />
         <main className="main">
           <Banners status={library} failures={failures} onNotice={say} />

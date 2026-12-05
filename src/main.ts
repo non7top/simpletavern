@@ -113,6 +113,7 @@ async function boot(): Promise<void> {
           { label: 'Import Perchance export...', accelerator: 'CmdOrCtrl+O', click: () => emit('menu', 'import') },
           { label: 'Export Perchance export...', accelerator: 'CmdOrCtrl+E', click: () => emit('menu', 'export') },
           { type: 'separator' },
+          { label: 'Settings...', accelerator: 'CmdOrCtrl+,', click: () => emit('menu', 'settings') },
           { label: 'Choose library folder...', click: () => void chooseLibrary() },
           { type: 'separator' },
           { role: 'quit' },

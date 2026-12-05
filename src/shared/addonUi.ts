@@ -7,6 +7,8 @@ export interface SlotProps {
   'thread.panel': { threadId: number; refreshKey: number };
   // A dialog opened from the Tools menu; threadId is null when no chat is open.
   'tools.dialog': { threadId: number | null; onClose: () => void };
+  // The list under the Lore tab of the sidebar; filter is the text of the search box.
+  'sidebar.lore': { filter: string; threadId: number | null };
 }
 
 export type SlotName = keyof SlotProps;

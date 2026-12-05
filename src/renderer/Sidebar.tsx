@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import type { CharacterSummary, JobInfo, ThreadSummary } from '../shared/types';
 import Avatar from './Avatar';
 import Icon from './Icon';
+import { AddonsContext, Slot } from './slots';
 import { timeAgo } from './util';
 
 interface Props {
@@ -17,15 +18,15 @@ interface Props {
   onNewThread: (characterId: number) => void;
   onRenameThread: (id: number, name: string) => void;
   onDeleteThread: (id: number) => void;
-  onImport: () => void;
-  onExport: () => void;
-  onSettings: () => void;
 }
 
-type Tab = 'characters' | 'chats';
+type Tab = 'characters' | 'chats' | 'lore';
 
 export default function Sidebar(props: Props) {
-  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem('sidebarTab') === 'chats' ? 'chats' : 'characters'));
+  const [tab, setTab] = useState<Tab>(() => {
+    const saved = localStorage.getItem('sidebarTab');
+    return saved === 'chats' || saved === 'lore' ? saved : 'characters';
+  });
   const [filter, setFilter] = useState('');
   const needle = filter.trim().toLowerCase();
   const shown = useMemo(() => props.characters.filter((character) => character.name.toLowerCase().includes(needle)), [props.characters, needle]);
@@ -35,6 +36,7 @@ export default function Sidebar(props: Props) {
     [props.threads, characterById, needle],
   );
   const current = props.characters.find((character) => character.id === props.characterId);
+  const loreOn = useContext(AddonsContext).some((addon) => addon.id === 'lorebook' && addon.enabled && addon.available);
 
   const openTab = (next: Tab) => {
     setTab(next);
@@ -49,18 +51,6 @@ export default function Sidebar(props: Props) {
   return (
     <aside className="sidebar">
       <div className="sidebar-top">
-        <div className="brand">simpletavern</div>
-        <div className="row">
-          <button type="button" onClick={props.onImport}>
-            Import
-          </button>
-          <button type="button" onClick={props.onExport}>
-            Export
-          </button>
-          <button type="button" onClick={props.onSettings}>
-            Settings
-          </button>
-        </div>
         <nav className="tabs">
           <button type="button" className={tab === 'characters' ? 'active' : ''} onClick={() => openTab('characters')}>
             Characters
@@ -68,10 +58,13 @@ export default function Sidebar(props: Props) {
           <button type="button" className={tab === 'chats' ? 'active' : ''} onClick={() => openTab('chats')}>
             Chats
           </button>
+          <button type="button" className={tab === 'lore' ? 'active' : ''} onClick={() => openTab('lore')}>
+            Lore
+          </button>
         </nav>
         <input
           type="search"
-          placeholder={tab === 'characters' ? 'Search characters' : 'Search chats'}
+          placeholder={tab === 'characters' ? 'Search characters' : tab === 'chats' ? 'Search chats' : 'Search lore books'}
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />
@@ -173,6 +166,7 @@ export default function Sidebar(props: Props) {
             {shownThreads.length === 0 && <div className="hint pad">{props.threads.length ? 'No match.' : 'No chats yet.'}</div>}
           </>
         )}
+        {tab === 'lore' && (loreOn ? <Slot name="sidebar.lore" addonId="lorebook" props={{ filter, threadId: props.threadId }} /> : <div className="hint pad">The Lorebook addon is off. Turn it on in Settings.</div>)}
       </div>
       {props.jobs.length > 0 && (
         <div className="jobs hint">
