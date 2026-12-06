@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { DEFAULT_DESCRIPTION_INSTRUCTION } from '../shared/characterDescriptionPrompt';
 import type { Character } from '../shared/types';
 import Avatar from './Avatar';
 import { type CharacterForm, WRITING_PRESETS, applyForm, toForm } from './characterForm';
@@ -16,9 +17,11 @@ const NOT_USED = <span className="hint"> (saved with the character, not used by 
 const PARAGRAPHS = ['', '1', '2', '3', '4', '5'];
 
 export default function CharacterDialog({ characterId, onClose, onSaved, onDeleted }: Props) {
+  const promptFieldId = useId();
   const [character, setCharacter] = useState<Character | null>(null);
   const [form, setForm] = useState<CharacterForm>(() => toForm(null));
   const [descriptionPrompt, setDescriptionPrompt] = useState('');
+  const [descriptionInstruction, setDescriptionInstruction] = useState(DEFAULT_DESCRIPTION_INSTRUCTION);
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState('');
   const [error, setError] = useState('');
@@ -39,6 +42,8 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
   });
   const preset = WRITING_PRESETS.includes(form.writing) ? form.writing : '@custom';
 
+  const customInstruction = descriptionInstruction.trim() !== '' && descriptionInstruction.trim() !== DEFAULT_DESCRIPTION_INSTRUCTION;
+
   const generateDescription = async () => {
     if (generating) return;
     setGenerating(true);
@@ -46,6 +51,7 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
     try {
       const generated = await api.characters.generateDescription({
         prompt: descriptionPrompt,
+        instruction: descriptionInstruction,
         name: form.name,
         currentRole: form.role,
       });
@@ -80,7 +86,7 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
         </label>
         <div className="row row-end">
           <label>
-            Generate description with AI
+            Generate description with AI (optional idea or edits)
             <input
               value={descriptionPrompt}
               onChange={(event) => setDescriptionPrompt(event.target.value)}
@@ -96,11 +102,31 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
           </label>
           <button
             type="button"
-            disabled={generating || (!descriptionPrompt.trim() && !form.name.trim() && !form.role.trim())}
+            disabled={generating || (!descriptionPrompt.trim() && !form.name.trim() && !form.role.trim() && !customInstruction)}
             onClick={() => void generateDescription()}
           >
             {generating ? 'Generating...' : 'Generate'}
           </button>
+        </div>
+        <div className="field">
+          <div className="row">
+            <label htmlFor={promptFieldId}>Generation prompt (prefilled; edit to customize instructions or template)</label>
+            <button
+              type="button"
+              className="btn-plain push-right"
+              disabled={generating || descriptionInstruction === DEFAULT_DESCRIPTION_INSTRUCTION}
+              onClick={() => setDescriptionInstruction(DEFAULT_DESCRIPTION_INSTRUCTION)}
+            >
+              Reset prompt
+            </button>
+          </div>
+          <textarea
+            id={promptFieldId}
+            rows={5}
+            value={descriptionInstruction}
+            onChange={(event) => setDescriptionInstruction(event.target.value)}
+            disabled={generating}
+          />
         </div>
         {genError && <div className="error">{genError}</div>}
         <label>

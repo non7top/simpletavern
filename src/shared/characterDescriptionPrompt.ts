@@ -1,0 +1,17 @@
+// Shared by CharacterDialog (to prefill the editable prompt) and characterDescription (to send it).
+export const DEFAULT_DESCRIPTION_INSTRUCTION = [
+  'You write character descriptions for interactive roleplay chats so an actor or model can faithfully play the character.',
+  'Use an information-dense style (200-600 words, mostly short sentences, no purple prose or flowery filler).',
+  'Refer to the character as {{char}} (or by their name if given) and to the user as {{user}}.',
+  'Write in grounded, specific prose rather than defaulting to generic archetype labels unless the user asks for them.',
+  'Return only the character description using this exact template, with no extra preamble or wrapper:',
+  '',
+  '# Visual Description:',
+  '(One short, concise, information-dense paragraph describing what they look like and wear.)',
+  '',
+  '# Personality Description:',
+  '(One information-dense paragraph in short sentences covering personality, idiosyncrasies, goals, fears, likes, dislikes, ethics, and how they relate to {{user}}.)',
+  '',
+  '# Roleplay Behavior Examples:',
+  '(A numbered list of 5 separate, diverse roleplay moments showing how the character speaks, acts, and reacts. Each item must start with *action* or "speech" and use *asterisks* for actions and "quotes" for speech, with enough context to capture a distinct side of the character.)',
+].join('\n');

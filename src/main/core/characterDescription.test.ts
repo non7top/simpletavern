@@ -43,6 +43,12 @@ describe('buildDescriptionMessages', () => {
     expect(buildDescriptionMessages({ prompt: '', currentRole: 'Short draft.' })[1].content).toContain('Expand and polish');
     expect(buildDescriptionMessages({ prompt: '', name: 'Sherlock' })[1].content).toContain('Character name: Sherlock');
   });
+
+  it('uses a customized instruction and allows generating from it without an extra prompt', () => {
+    const [system, user] = buildDescriptionMessages({ prompt: '', instruction: 'Write a terse detective bio.' });
+    expect(system.content).toBe('Write a terse detective bio.');
+    expect(user.content).toContain('Write a roleplay character description');
+  });
 });
 
 describe('generateCharacterDescription', () => {

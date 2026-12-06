@@ -240,6 +240,7 @@ export type NewCharacter = Partial<Omit<Character, 'id'>> & { name: string };
 
 export interface GenerateDescriptionInput {
   prompt: string;
+  instruction?: string;
   name?: string;
   currentRole?: string;
 }
