@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, session, WebContentsView } from 'electron';
+import { app, BrowserWindow, ipcMain, session, shell, WebContentsView } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CaptureState, NavState } from '../shared/urlbar';
@@ -99,6 +99,7 @@ export function openPerchanceWindow(): void {
 
   ipcMain.removeHandler('urlbar:capture');
   ipcMain.removeHandler('urlbar:capture-state');
+  ipcMain.removeHandler('urlbar:open-capture');
   ipcMain.handle('urlbar:capture', async (event) => {
     if (event.sender !== win.webContents) return null;
     if (capture) stopCapture();
@@ -106,6 +107,10 @@ export function openPerchanceWindow(): void {
     return captureState;
   });
   ipcMain.handle('urlbar:capture-state', (event) => (event.sender === win.webContents ? captureState : null));
+  ipcMain.handle('urlbar:open-capture', (event) => {
+    if (event.sender !== win.webContents || !captureState.file) return;
+    shell.showItemInFolder(captureState.file);
+  });
 
   ipcMain.removeHandler('urlbar:go');
   ipcMain.removeHandler('urlbar:state');

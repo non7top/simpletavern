@@ -63,9 +63,14 @@ export default function UrlBarView() {
         {capture.active ? `Stop capture (${capture.count})` : capture.error ? 'Capture failed' : 'Capture'}
       </button>
       {!capture.active && capture.file && !capture.error && (
-        <span className="capture-file" title={capture.file}>
-          {capture.file.split(/[\\/]/).pop()}
-        </span>
+        <>
+          <span className="capture-file" title={capture.file}>
+            {capture.file.split(/[\\/]/).pop()}
+          </span>
+          <button type="button" className="capture-open" title={`Show ${capture.file} in folder`} onClick={() => void window.urlBar.openCapture()}>
+            Show in folder
+          </button>
+        </>
       )}
       <div className={nav.loading ? 'loading-bar active' : 'loading-bar'} />
     </div>

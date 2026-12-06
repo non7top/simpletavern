@@ -16,6 +16,7 @@ const api: UrlBarApi = {
   },
   toggleCapture: () => ipcRenderer.invoke('urlbar:capture'),
   getCaptureState: () => ipcRenderer.invoke('urlbar:capture-state'),
+  openCapture: () => ipcRenderer.invoke('urlbar:open-capture'),
   onCaptureState: (callback) => {
     const handler = (_event: IpcRendererEvent, state: CaptureState) => callback(state);
     ipcRenderer.on('urlbar:capture-state', handler);
