@@ -24,7 +24,11 @@ describe('buildDescriptionMessages', () => {
   });
 
   it('includes name and idea when creating a new description', () => {
-    const [, user] = buildDescriptionMessages({ prompt: 'grumpy clockmaker', name: 'Mara' });
+    const [system, user] = buildDescriptionMessages({ prompt: 'grumpy clockmaker', name: 'Mara' });
+    expect(system.content).toContain('# Visual Description:');
+    expect(system.content).toContain('# Personality Description:');
+    expect(system.content).toContain('# Roleplay Behavior Examples:');
+    expect(system.content).toContain('5 separate, diverse roleplay moments');
     expect(user.content).toContain('Character name: Mara');
     expect(user.content).toContain('Character idea:\ngrumpy clockmaker');
   });
