@@ -71,6 +71,7 @@ textarea { resize: vertical; }
 .ok { color: var(--ok); }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .row > label { flex: 1; min-width: 140px; }
+.row.row-end { align-items: flex-end; }
 .pad { padding: 10px; }
 .push-right { margin-left: auto; }
 

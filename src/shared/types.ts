@@ -238,6 +238,12 @@ export interface StreamEvent {
 
 export type NewCharacter = Partial<Omit<Character, 'id'>> & { name: string };
 
+export interface GenerateDescriptionInput {
+  prompt: string;
+  name?: string;
+  currentRole?: string;
+}
+
 export interface SimpletavernApi {
   settings: {
     get: () => Promise<Settings>;
@@ -275,6 +281,7 @@ export interface SimpletavernApi {
     create: (input: NewCharacter) => Promise<Character>;
     save: (character: Character) => Promise<void>;
     delete: (id: number) => Promise<void>;
+    generateDescription: (input: GenerateDescriptionInput) => Promise<string>;
   };
   threads: {
     list: (characterId: number) => Promise<ThreadSummary[]>;

@@ -16,6 +16,7 @@ import type {
 } from '../shared/types';
 import type { AddonHost } from './addons/host';
 import type { ChatService } from './core/chat';
+import { generateCharacterDescription } from './core/characterDescription';
 import type { ContextInfo } from './core/context';
 import { backupDb, backupDirFor, pruneBackups } from './core/db';
 import type { WriteFailures } from './core/failures';
@@ -307,6 +308,17 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     const characterId = num(id);
     write(`character:${characterId}`, 'Deleting a character', () => store.deleteCharacter(characterId));
     emit('library-changed', null);
+  });
+  handle('characters:generate-description', (raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    return generateCharacterDescription(
+      { settings, context },
+      {
+        prompt: typeof input.prompt === 'string' ? input.prompt : '',
+        name: typeof input.name === 'string' ? input.name : '',
+        currentRole: typeof input.currentRole === 'string' ? input.currentRole : '',
+      },
+    );
   });
 
   handle('threads:list', (characterId) => store.listThreads(num(characterId)));

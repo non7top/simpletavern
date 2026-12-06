@@ -7,7 +7,7 @@ import { fixTypes } from './rows';
 import type { AddonHost } from '../addons/host';
 import type { ContextInfo } from './context';
 import type { WriteFailures } from './failures';
-import { type ChatMeta, chatStream } from './llm';
+import { type ChatMeta, chatStream, stripThinking } from './llm';
 import { assemblePrompt, type GenerationKind } from './prompt';
 import type { SettingsService } from './settings';
 import type { Store } from './store';
@@ -43,8 +43,6 @@ const MENTION = /^@(.+?)#(\d+)(?=\s|$)\s*/;
 const IMAGE_TEMPERATURE = 0.6;
 const EMIT_INTERVAL_MS = 40;
 const LIVE_RATE_MIN_MS = 300;
-
-const stripThinking = (text: string) => text.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '').trim();
 
 export class ChatService {
   private running = new Map<number, AbortController>();

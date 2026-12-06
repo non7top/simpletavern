@@ -29,6 +29,7 @@ const api: SimpletavernApi = {
     create: call('characters:create'),
     save: call('characters:save'),
     delete: call('characters:delete'),
+    generateDescription: call('characters:generate-description'),
   },
   threads: {
     list: call('threads:list'),

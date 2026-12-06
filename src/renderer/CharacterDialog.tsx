@@ -18,6 +18,9 @@ const PARAGRAPHS = ['', '1', '2', '3', '4', '5'];
 export default function CharacterDialog({ characterId, onClose, onSaved, onDeleted }: Props) {
   const [character, setCharacter] = useState<Character | null>(null);
   const [form, setForm] = useState<CharacterForm>(() => toForm(null));
+  const [descriptionPrompt, setDescriptionPrompt] = useState('');
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -35,6 +38,24 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
     onChange: (event: { target: { value: string } }) => set(key, event.target.value),
   });
   const preset = WRITING_PRESETS.includes(form.writing) ? form.writing : '@custom';
+
+  const generateDescription = async () => {
+    if (generating) return;
+    setGenerating(true);
+    setGenError('');
+    try {
+      const generated = await api.characters.generateDescription({
+        prompt: descriptionPrompt,
+        name: form.name,
+        currentRole: form.role,
+      });
+      set('role', generated);
+    } catch (failure) {
+      setGenError(errorText(failure));
+    } finally {
+      setGenerating(false);
+    }
+  };
 
   const save = async () => {
     try {
@@ -57,11 +78,37 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
           Name
           <input {...bind('name')} />
         </label>
+        <div className="row row-end">
+          <label>
+            Generate description with AI
+            <input
+              value={descriptionPrompt}
+              onChange={(event) => setDescriptionPrompt(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  void generateDescription();
+                }
+              }}
+              disabled={generating}
+              placeholder="Concept, traits, or changes to apply to the description below..."
+            />
+          </label>
+          <button
+            type="button"
+            disabled={generating || (!descriptionPrompt.trim() && !form.name.trim() && !form.role.trim())}
+            onClick={() => void generateDescription()}
+          >
+            {generating ? 'Generating...' : 'Generate'}
+          </button>
+        </div>
+        {genError && <div className="error">{genError}</div>}
         <label>
           Role instruction
           <textarea
             rows={6}
             {...bind('role')}
+            disabled={generating}
             placeholder="Who the character is and how the story should go. {{char}} and {{user}} work here."
           />
         </label>
