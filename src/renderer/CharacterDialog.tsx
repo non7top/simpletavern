@@ -104,7 +104,7 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
         </div>
         {genError && <div className="error">{genError}</div>}
         <label>
-          Role instruction
+          Character description
           <textarea
             rows={6}
             {...bind('role')}

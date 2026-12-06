@@ -7,10 +7,10 @@ const DESCRIPTION_TEMPERATURE = 0.7;
 const DESCRIPTION_MAX_TOKENS = 1200;
 
 const SYSTEM_PROMPT = [
-  'You write character role instructions for an interactive roleplay chat.',
+  'You write character descriptions for an interactive roleplay chat.',
   'Write a clear, vivid description covering personality, demeanor, appearance, background, and how the character interacts or starts a scene with {{user}}.',
   'Refer to the character as {{char}} (or by their name if given) and to the user as {{user}}.',
-  'Return only the role instruction text itself, with no title, quotes, or commentary.',
+  'Return only the character description text itself, with no title, quotes, or commentary.',
 ].join(' ');
 
 const cleanReply = (text: string): string => {
@@ -44,7 +44,7 @@ export function buildDescriptionMessages(input: GenerateDescriptionInput): ChatM
   ];
 }
 
-// Generates a character's role instruction with the active chat model (falling back to the loaded server model).
+// Generates a character description with the active chat model (falling back to the loaded server model).
 export async function generateCharacterDescription(
   deps: { settings: Pick<SettingsService, 'get'>; context: Pick<ContextInfo, 'config' | 'loadedModel'>; fetchImpl?: typeof fetch },
   input: GenerateDescriptionInput,
