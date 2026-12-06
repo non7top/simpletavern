@@ -15,3 +15,10 @@ export const DEFAULT_DESCRIPTION_INSTRUCTION = [
   '# Roleplay Behavior Examples:',
   '(A numbered list of 5 separate, diverse roleplay moments showing how the character speaks, acts, and reacts. Each item must start with *action* or "speech" and use *asterisks* for actions and "quotes" for speech, with enough context to capture a distinct side of the character.)',
 ].join('\n');
+
+export const DEFAULT_AVATAR_INSTRUCTION = [
+  'Write one concise visual prompt for an AI image generator to create a character portrait avatar.',
+  'Include framing, appearance, hair, eyes, expression, clothing, pose, lighting, and background based on the character details.',
+  'Keep it focused on a single character portrait so it reads cleanly as an avatar.',
+  'Return only the image prompt text itself, with no title, labels, quotes, or commentary.',
+].join('\n');

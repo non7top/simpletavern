@@ -41,6 +41,22 @@ export function buildDescriptionMessages(input: GenerateDescriptionInput): ChatM
   ];
 }
 
+// Runs a single-turn chat completion, stripping <think> blocks and retrying once without thinking if empty.
+export async function runCleanPrompt(
+  deps: { settings: Pick<SettingsService, 'get'>; context: Pick<ContextInfo, 'config'>; fetchImpl?: typeof fetch },
+  options: { model: string; messages: ChatMsg[]; temperature: number; maxTokens: number; emptyError: string },
+): Promise<string> {
+  const current = deps.settings.get();
+  const config = deps.context.config();
+  const ask = (reasoningEffort?: 'none') =>
+    chatOnce(config, { model: options.model, messages: options.messages, temperature: options.temperature, maxTokens: options.maxTokens, reasoningEffort }, deps.fetchImpl);
+
+  let reply = cleanReply(await ask(current.thinking === 'off' ? 'none' : undefined));
+  if (!reply && current.thinking !== 'off') reply = cleanReply(await ask('none'));
+  if (!reply) throw new Error(options.emptyError);
+  return reply;
+}
+
 // Generates a character description with the active chat model (falling back to the loaded server model).
 export async function generateCharacterDescription(
   deps: { settings: Pick<SettingsService, 'get'>; context: Pick<ContextInfo, 'config' | 'loadedModel'>; fetchImpl?: typeof fetch },
@@ -50,12 +66,11 @@ export async function generateCharacterDescription(
   const current = deps.settings.get();
   const model = current.model || (await deps.context.loadedModel());
   if (!model) throw new Error('No model selected. Open Settings and choose one, or load a model in the server.');
-  const config = deps.context.config();
-  const ask = (reasoningEffort?: 'none') =>
-    chatOnce(config, { model, messages, temperature: DESCRIPTION_TEMPERATURE, maxTokens: DESCRIPTION_MAX_TOKENS, reasoningEffort }, deps.fetchImpl);
-
-  let reply = cleanReply(await ask(current.thinking === 'off' ? 'none' : undefined));
-  if (!reply && current.thinking !== 'off') reply = cleanReply(await ask('none'));
-  if (!reply) throw new Error('The model returned an empty description.');
-  return reply;
+  return runCleanPrompt(deps, {
+    model,
+    messages,
+    temperature: DESCRIPTION_TEMPERATURE,
+    maxTokens: DESCRIPTION_MAX_TOKENS,
+    emptyError: 'The model returned an empty description.',
+  });
 }

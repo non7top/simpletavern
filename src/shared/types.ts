@@ -245,6 +245,23 @@ export interface GenerateDescriptionInput {
   currentRole?: string;
 }
 
+export interface GenerateCharacterImageInput {
+  prompt: string;
+  instruction?: string;
+  name?: string;
+  currentRole?: string;
+  shape?: string;
+  prefix?: string;
+  suffix?: string;
+  triggers?: string;
+}
+
+export interface GeneratedCharacterImage {
+  dataUrl: string;
+  prompt: string;
+  model: string;
+}
+
 export interface SimpletavernApi {
   settings: {
     get: () => Promise<Settings>;
@@ -283,6 +300,7 @@ export interface SimpletavernApi {
     save: (character: Character) => Promise<void>;
     delete: (id: number) => Promise<void>;
     generateDescription: (input: GenerateDescriptionInput) => Promise<string>;
+    generateImage: (input: GenerateCharacterImageInput) => Promise<GeneratedCharacterImage>;
   };
   threads: {
     list: (characterId: number) => Promise<ThreadSummary[]>;
