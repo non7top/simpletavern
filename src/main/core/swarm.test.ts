@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateSwarmImage, listSwarmModels } from './swarm';
+import { generateSwarmImage, listSwarmModels, recommendSwarmStyle } from './swarm';
 
 const request = { prompt: 'a cat', negative: 'blurry', width: 1024, height: 1024 };
 
@@ -11,7 +11,7 @@ function fakeSwarm(overrides: Record<string, unknown> = {}) {
     const respond = (data: unknown) => new Response(JSON.stringify(data), { status: 200 });
     if (url.endsWith('/API/GetNewSession')) return respond({ session_id: 's1' });
     if (url.endsWith('/API/ListLoadedModels')) return respond({ models: overrides.loaded ?? [] });
-    if (url.endsWith('/API/ListModels')) return respond({ files: [{ name: 'a.safetensors' }, { name: 'b.safetensors' }] });
+    if (url.endsWith('/API/ListModels')) return respond({ files: [{ name: 'a.safetensors', architecture: 'stable-diffusion-xl-v1-base' }, { name: 'b.safetensors', architecture: 'Flux.1-dev' }] });
     if (url.endsWith('/API/GenerateText2Image')) return respond(overrides.generate ?? { images: ['View/local/raw/x.png'] });
     if (url.endsWith('/View/local/raw/x.png')) return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/png' } });
     return new Response('nope', { status: 404 });
@@ -51,5 +51,13 @@ describe('SwarmUI client', () => {
       throw new Error('ECONNREFUSED');
     }) as unknown as typeof fetch;
     await expect(generateSwarmImage({ url: 'http://h', model: 'm' }, request, down)).rejects.toThrow('Could not reach SwarmUI');
+  });
+
+  it('recommends tags for an SDXL model and sentences for Flux', async () => {
+    const swarm = fakeSwarm();
+    expect(await recommendSwarmStyle({ url: 'http://h:7801', model: 'b.safetensors' }, swarm.fetchImpl)).toEqual({ model: 'b.safetensors', architecture: 'Flux.1-dev', style: 'natural' });
+    expect(await recommendSwarmStyle({ url: 'http://h:7801', model: '' }, swarm.fetchImpl)).toMatchObject({ model: 'a.safetensors', style: 'tags' });
+    const loaded = fakeSwarm({ loaded: [{ name: 'b.safetensors' }] });
+    expect(await recommendSwarmStyle({ url: 'http://h:7801', model: '' }, loaded.fetchImpl)).toMatchObject({ model: 'b.safetensors', style: 'natural' });
   });
 });

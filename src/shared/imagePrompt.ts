@@ -82,10 +82,48 @@ function sizeFor(prompt: string, requested: string | null): { width: number; hei
 }
 
 // Follows the Perchance character chat: prefix + prompt + suffix, then keyword triggers, then the embedded negativePrompt and resolution options.
+const KEY_SUFFIX = /\s*\(img\d+:\d+\)\s*$/;
+const IMAGE_TAG = /<image>([\s\S]*?)<\/image>/g;
+const MAX_IMAGES = 6;
+
+// What the message shows while the model writes the prompts.
+export const IMAGE_STATUS = 'Writing image prompts...';
+
+// "(img0:0)" only keeps two identical prompts apart in a message, so it is not sent to the image server.
+export const stripImageKey = (prompt: string): string => prompt.replace(KEY_SUFFIX, '').trim();
+
+// "/image --num=3 a rainy street": the number of pictures (default 1) and an optional description of what to draw.
+export function parseImageCommand(args: string): { count: number; description: string } {
+  const flag = /(?:^|\s)--num=(\d+)(?=\s|$)/.exec(args);
+  const count = flag ? Math.min(Math.max(Number(flag[1]), 1), MAX_IMAGES) : 1;
+  return { count, description: args.replace(/(?:^|\s)--num=\d+(?=\s|$)/, ' ').trim() };
+}
+
+// The narrator's paragraph becomes the prompt of every picture; each tag gets its own key, so the pictures are kept apart.
+export function imageTagsFrom(reply: string, count: number): string {
+  const paragraph = reply
+    .replace(/<\/?image>/gi, '\n')
+    .split(/\n\s*\n/)
+    .map((part) => part.replace(/\s+/g, ' ').replace(/\*\*/g, '').replace(/^["'`]+|["'`]+$/g, '').trim())
+    .find(Boolean);
+  if (!paragraph) return '';
+  return Array.from({ length: count }, (_, index) => `<image>${paragraph} (img${index}:0)</image>`).join('\n\n');
+}
+
+// Drops the tags of one prompt from a message and tidies the blank lines they leave.
+export function removeImageTag(text: string, prompt: string): string {
+  return text
+    .replace(IMAGE_TAG, (tag, inner: string) => (inner.trim() === prompt ? '' : tag))
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export const imagePromptsIn = (text: string): string[] => [...text.matchAll(IMAGE_TAG)].map((match) => match[1].trim()).filter(Boolean);
+
 export function buildImageRequest(tagPrompt: string, style: ImageStyle, random: () => number = Math.random): ImageRequest {
   const prefix = pickChoices(fillMacros(style.prefix, style), random);
   const suffix = pickChoices(fillMacros(style.suffix, style), random);
-  let prompt = `${prefix} ${tagPrompt} ${suffix}`;
+  let prompt = `${prefix} ${stripImageKey(tagPrompt)} ${suffix}`;
   for (const trigger of parseTriggers(style.triggers)) {
     if (!trigger.regex.test(prompt)) continue;
     const prepend = trigger.text.trim().startsWith('@prepend');

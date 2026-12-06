@@ -3,7 +3,8 @@ import { describeGeneration, formatRate, readGeneration, readReasoning } from '.
 import type { ListedMessage, Message } from '../shared/types';
 import Avatar from './Avatar';
 import { formatText, macros } from './format';
-import { imageSource, savedImages, splitImages } from './images';
+import { IMAGE_STATUS } from '../shared/imagePrompt';
+import { drawingImages, imageRequests, imageSource, keptImages, savedImages, splitImages } from './images';
 
 export interface Speaker {
   name: string;
@@ -31,27 +32,72 @@ interface Props {
   onSwipe: (id: number, direction: -1 | 1) => void;
   onShowContext: (message: Message) => void;
   onGenerateImage: (messageId: number, prompt: string) => Promise<void>;
+  onKeepImage: (messageId: number, prompt: string, kept: boolean) => void;
+  onRemoveImage: (messageId: number, prompt: string) => void;
+  onSaveImage: (messageId: number, prompt: string) => void;
 }
 
-function richText(text: string, customData: unknown, draw: (prompt: string) => void, drawing: Set<string>) {
+interface ImageActions {
+  draw: (prompt: string) => void;
+  keep: (prompt: string, kept: boolean) => void;
+  remove: (prompt: string) => void;
+  save: (prompt: string) => void;
+  drawing: Set<string>;
+}
+
+// A picture avatar of the default size and shape grows into a column beside the message; a chosen size or a circle keeps its fixed look.
+const fillsColumn = (speaker: Speaker): boolean => Boolean(speaker.avatarUrl) && (speaker.avatarScale === undefined || speaker.avatarScale === 1) && speaker.avatarShape !== 'circle';
+
+const removeButton = (actions: ImageActions, prompt: string) => (
+  <button type="button" className="btn-plain" onClick={() => window.confirm('Remove this image from the message?') && actions.remove(prompt)}>
+    Remove
+  </button>
+);
+
+function richText(text: string, customData: unknown, actions: ImageActions) {
   const images = savedImages(customData);
+  const kept = keptImages(customData);
+  const sent = imageRequests(customData);
   return splitImages(text).map((piece, index) => {
     const key = index;
     if (piece.kind === 'text') return <div key={key}>{formatText(piece.text)}</div>;
     const source = imageSource(images, piece.prompt);
+    const busy = actions.drawing.has(piece.prompt);
+    const request = sent[piece.prompt];
+    const locked = kept[piece.prompt] === true;
     return source ? (
       <figure key={key} className="message-image">
         <img src={source} alt={piece.prompt} title={piece.prompt} />
-        <button type="button" className="btn-plain" disabled={drawing.has(piece.prompt)} onClick={() => draw(piece.prompt)}>
-          {drawing.has(piece.prompt) ? 'Drawing...' : 'Draw again'}
-        </button>
+        <div className="image-actions">
+          <button type="button" className="btn-plain" disabled={busy || locked} title={locked ? 'Kept images are not drawn again. Unlock it first.' : undefined} onClick={() => actions.draw(piece.prompt)}>
+            {busy ? 'Drawing...' : 'Draw again'}
+          </button>
+          <button type="button" className="btn-plain" title={locked ? 'Click to unlock, so it can be drawn again' : 'Lock this image so it is not drawn again'} onClick={() => actions.keep(piece.prompt, !locked)}>
+            {locked ? 'Kept' : 'Keep'}
+          </button>
+          <button type="button" className="btn-plain" onClick={() => actions.save(piece.prompt)}>
+            Save
+          </button>
+          {removeButton(actions, piece.prompt)}
+        </div>
+        {request && (
+          <details className="image-prompt">
+            <summary>Prompt sent to the image model</summary>
+            <div className="pre">
+              {request.prompt}
+              {'\n\n'}Negative: {request.negative}
+              {'\n'}{request.width}x{request.height}, {request.model}
+            </div>
+          </details>
+        )}
       </figure>
     ) : (
       <div key={key} className="image-missing hint" title={piece.prompt}>
-        Image not generated: {piece.prompt.replace(/\s*\(img\d+:\d+\)$/, '').slice(0, 140)}{' '}
-        <button type="button" className="btn-plain" disabled={drawing.has(piece.prompt)} onClick={() => draw(piece.prompt)}>
-          {drawing.has(piece.prompt) ? 'Drawing...' : 'Draw'}
+        {busy ? 'Drawing this image...' : 'Image not generated:'} {piece.prompt.replace(/\s*\(img\d+:\d+\)$/, '').slice(0, 140)}{' '}
+        <button type="button" className="btn-plain" disabled={busy} onClick={() => actions.draw(piece.prompt)}>
+          {busy ? 'Drawing...' : 'Draw'}
         </button>
+        {removeButton(actions, piece.prompt)}
       </div>
     );
   });
@@ -85,7 +131,7 @@ export default function MessageItem(props: Props) {
 
   return (
     <div className={`message message-${speaker.kind}`}>
-      {speaker.kind !== 'narrator' && <Avatar name={speaker.name} url={speaker.avatarUrl} size={64} scale={speaker.avatarScale} shape={speaker.avatarShape} zoom />}
+      {speaker.kind !== 'narrator' && <Avatar name={speaker.name} url={speaker.avatarUrl} size={64} scale={speaker.avatarScale} shape={speaker.avatarShape} zoom fill={fillsColumn(speaker)} />}
       <div className="message-main" ref={bubble}>
         <div className="message-meta">
           <span className="speaker">{speaker.name}</span>
@@ -103,14 +149,14 @@ export default function MessageItem(props: Props) {
           )}
         </div>
         {editing === null && thought && (
-          <details className="thinking" open={streaming && !shown}>
-            <summary>{streaming && !shown ? 'Thinking...' : `Thinking (${thought.length} characters)`}</summary>
+          <details className="thinking" open={streaming && (!shown || shown === IMAGE_STATUS)}>
+            <summary>{streaming && (!shown || shown === IMAGE_STATUS) ? 'Thinking...' : `Thinking (${thought.length} characters)`}</summary>
             <div className="thinking-text">{thought}</div>
           </details>
         )}
         {editing === null ? (
           <div className="message-text">
-            {shown ? richText(shown, message.customData, draw, drawing) : thought ? null : <span className="hint">{streaming ? 'Thinking...' : '(empty)'}</span>}
+            {shown ? richText(shown, message.customData, { draw, drawing: new Set([...drawing, ...drawingImages(message.customData)]), keep: (prompt, kept) => props.onKeepImage(message.id, prompt, kept), remove: (prompt) => props.onRemoveImage(message.id, prompt), save: (prompt) => props.onSaveImage(message.id, prompt) }) : thought ? null : <span className="hint">{streaming ? 'Thinking...' : '(empty)'}</span>}
           </div>
         ) : (
           <div className="message-edit">

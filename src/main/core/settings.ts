@@ -11,6 +11,8 @@ export const DEFAULT_SETTINGS: Settings = {
   thinking: 'default',
   imageUrl: 'http://localhost:7801',
   imageModel: '',
+  imagePromptStyle: 'auto',
+  imagePromptCustom: '',
   addonsEnabled: {},
   addonSettings: {},
 };

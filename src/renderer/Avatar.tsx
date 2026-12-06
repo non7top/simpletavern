@@ -9,9 +9,11 @@ interface Props {
   scale?: number;
   shape?: string;
   zoom?: boolean;
+  // Takes the width of a column and the height of the row it sits in, instead of a fixed size.
+  fill?: boolean;
 }
 
-export default function Avatar({ name, url, size = 36, scale, shape, zoom = false }: Props) {
+export default function Avatar({ name, url, size = 36, scale, shape, zoom = false, fill = false }: Props) {
   const [failedUrl, setFailedUrl] = useState('');
   const [open, setOpen] = useState(false);
   const look = avatarLook(size, scale, shape);
@@ -21,8 +23,8 @@ export default function Avatar({ name, url, size = 36, scale, shape, zoom = fals
     return (
       <>
         <img
-          className={zoom ? 'avatar avatar-zoom' : 'avatar'}
-          style={style}
+          className={`avatar${zoom ? ' avatar-zoom' : ''}${fill ? ' avatar-fill' : ''}`}
+          style={fill ? undefined : style}
           src={url}
           alt=""
           onError={() => setFailedUrl(url)}

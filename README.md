@@ -45,6 +45,7 @@ Everything runs in containers; the only host requirements are Docker and make.
     make check      # biome lint, tsc and vitest
     make start      # run the app; needs an X server (WSLg works)
     make e2e        # drive the built app against a model server on the host's localhost:1234
+    make replay     # replay replay/chats/*.json against local models (REPLAY_MODELS=a,b|all, REPLAY_RUNS=n) into out/replay/; the chat header's Export replay button writes such a file
     make smoke      # exercise the Perchance reference window and F12
     make storage    # start the built app on read-only, damaged and missing library folders
     make win        # Windows installer into dist/ (Wine)

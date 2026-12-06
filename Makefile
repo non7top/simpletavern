@@ -11,7 +11,7 @@ RUN := $(COMPOSE) run --rm $(RUN_FLAGS)
 # CI sets SERVICE=win so one image does install, checks, bundle and packaging.
 SERVICE ?= dev
 
-.PHONY: help volumes image-dev image-win install lock npm lint typecheck test check build win publish-win start smoke storage e2e stop destroy
+.PHONY: help volumes image-dev image-win install lock npm lint typecheck test check build win publish-win start smoke storage e2e replay stop destroy
 
 help: ## Show this help
 	@grep -hE '^[a-z][a-z-]*:.*?## ' $(MAKEFILE_LIST) \
@@ -72,6 +72,11 @@ storage: build ## Start the built app on unusable libraries (read-only, damaged,
 E2E_COMPOSE := $(COMPOSE) -f docker-compose.yml -f docker-compose.e2e.yml
 e2e: build ## Drive the built app against a local model server
 	$(E2E_COMPOSE) run --rm $(RUN_FLAGS) $(if $(DUMP_FILE),-v $(abspath $(DUMP_FILE)):/dump-input:ro -e DUMP_FILE=/dump-input) $(if $(E2E_MODEL),-e E2E_MODEL=$(E2E_MODEL)) dev xvfb-run -a -s '-screen 0 1400x1000x24' sh scripts/e2e.sh
+
+# Replays replay/chats/*.json through the app's chat code against models of a server on the host's localhost:1234 and writes out/replay/*.md.
+# REPLAY_MODELS=<id,id|all> (default: the first model listed), REPLAY_RUNS=<n>, REPLAY_CHAT=<fixture>, REPLAY_URL=<server>.
+replay: volumes ## Replay a chat against local models and write a comparison report
+	$(E2E_COMPOSE) run --rm $(RUN_FLAGS) $(foreach var,REPLAY_MODELS REPLAY_RUNS REPLAY_CHAT REPLAY_URL,$(if $($(var)),-e $(var)=$($(var)))) dev npx vitest run --config vitest.replay.config.mts
 
 stop: ## Stop and remove the containers
 	$(COMPOSE) down

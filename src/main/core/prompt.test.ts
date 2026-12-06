@@ -86,31 +86,46 @@ describe('thread reminder override', () => {
 });
 
 describe('writing as the user or the narrator', () => {
-  it('sends one system message and one user message holding the chat so far and the task', async () => {
+  it('sends one system message, one user message holding the chat so far and the task, and the start of the reply', async () => {
     const prompt = await assemblePrompt(host(), input({ kind: 'user', instruction: 'say hi' }));
-    expect(prompt.messages.map((message) => message.role)).toEqual(['system', 'user']);
+    expect(prompt.messages.map((message) => message.role)).toEqual(['system', 'user', 'assistant']);
     const [system, turn] = prompt.messages;
     expect(system.content).toContain('You are writing messages for Sam');
     expect(system.content).toContain('the other character: You are character 1');
     expect(system.content.startsWith('You are character 1')).toBe(false);
     expect(turn.content.startsWith('Chat so far:')).toBe(true);
-    expect(turn.content).toContain('Character 1: Test line');
+    expect(turn.content).toContain('[[Character 1]]: Test line');
     expect(turn.content.trimEnd().endsWith('Reply with only the message text, with no name label.')).toBe(true);
-    expect(turn.content).toContain('Write the next message from Sam, built on this idea: "say hi".');
+    expect(turn.content).toContain('Write the next message from Sam (not Character 1). It must be a rewritten and expanded version of this idea: "say hi".');
+    expect(turn.content).toContain('Character 1 has not answered yet, so write nothing from Character 1');
     expect(prompt.messages.map((message) => message.content)).not.toContain('Stay in character.');
   });
 
   it('names every speaker in the transcript, with the character as itself and the user by name', async () => {
     const data = input({ kind: 'user' });
     const lines = (await assemblePrompt(host(), data)).messages[1].content.split('\n\n');
-    expect(lines.some((line) => line.startsWith('Character 1: '))).toBe(true);
-    expect(lines.some((line) => line.startsWith('Sam: '))).toBe(true);
+    expect(lines.some((line) => line.startsWith('[[Character 1]]: '))).toBe(true);
+    expect(lines.some((line) => line.startsWith('[[Sam]]: '))).toBe(true);
+  });
+
+  it('starts the reply after the speaker label and stops at the next speaker, for the user and the narrator only', async () => {
+    const user = await assemblePrompt(host(), input({ kind: 'user' }));
+    expect(user.messages.at(-1)).toEqual({ role: 'assistant', content: '[[Sam]]:' });
+    expect(user.stop).toEqual(['\n\n[[', '\n[[']);
+    expect(user.brief).toContain('The reply starts after: [[Sam]]:');
+    const narrator = await assemblePrompt(host(), input({ kind: 'narrator' }));
+    expect(narrator.messages.at(-1)).toEqual({ role: 'assistant', content: '[[Narrator]]:' });
+    for (const kind of ['ai', 'image'] as const) {
+      const other = await assemblePrompt(host(), input({ kind }));
+      expect(other.messages.at(-1)?.role).not.toBe('assistant');
+      expect(other.stop).toEqual([]);
+    }
   });
 
   it('casts the narrator as neither the user nor the character', async () => {
     const prompt = await assemblePrompt(host(), input({ kind: 'narrator', instruction: 'a storm rolls in' }));
     expect(prompt.messages[0].content).toContain('You are the narrator of a roleplay between Sam and Character 1');
-    expect(prompt.messages.map((message) => message.role)).toEqual(['system', 'user']);
+    expect(prompt.messages.map((message) => message.role)).toEqual(['system', 'user', 'assistant']);
     expect(prompt.messages[1].content).toContain('following this instruction: a storm rolls in');
     expect(prompt.messages.map((message) => message.content)).not.toContain('Stay in character.');
   });

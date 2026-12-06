@@ -3,8 +3,10 @@ import type { Character, ListedMessage, Message, Settings, StreamEvent, Thread }
 import Composer from './Composer';
 import ContextDialog from './ContextDialog';
 import MessageItem, { type Speaker } from './MessageItem';
+import ReplayDialog from './ReplayDialog';
 import { Slot } from './slots';
 import { userNameFor } from '../shared/names';
+import { imageStatus } from './images';
 import { backgroundImageStyle } from './scene';
 import { api, errorText } from './util';
 
@@ -23,6 +25,7 @@ export default function ChatView({ thread, character, characters, settings, refr
   const [stream, setStream] = useState<StreamEvent | null>(null);
   const [panel, setPanel] = useState(false);
   const [contextFor, setContextFor] = useState<Message | null>(null);
+  const [replaying, setReplaying] = useState(false);
   const [version, setVersion] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -93,6 +96,7 @@ export default function ChatView({ thread, character, characters, settings, refr
 
   const shortcuts = useMemo(() => thread.shortcutButtons ?? [], [thread.shortcutButtons]);
   const lastId = messages.at(-1)?.id;
+  const status = imageStatus(messages, busy && stream ? { messageId: stream.messageId, text: stream.text } : null);
 
   return (
     <div className="chat">
@@ -104,9 +108,26 @@ export default function ChatView({ thread, character, characters, settings, refr
             {settings.model ? ` - ${settings.model}` : ' - no model selected'}
           </div>
         </div>
-        <button type="button" onClick={() => setPanel((open) => !open)}>
-          {panel ? 'Hide panel' : 'Panel'}
-        </button>
+        <div className="chat-head-buttons">
+          <button
+            type="button"
+            title="Save this chat as a JSON file that make replay can run against other models"
+            onClick={() =>
+              void api.threads
+                .exportReplay(thread.id)
+                .then((file) => file && onNotice(`Replay saved to ${file}`))
+                .catch((error) => onNotice(errorText(error)))
+            }
+          >
+            Export replay
+          </button>
+          <button type="button" title="Write this chat again with other models and compare them" onClick={() => setReplaying(true)}>
+            Replay
+          </button>
+          <button type="button" onClick={() => setPanel((open) => !open)}>
+            {panel ? 'Hide panel' : 'Panel'}
+          </button>
+        </div>
       </div>
       <div className="chat-body">
         <div className="chat-main">
@@ -139,9 +160,18 @@ export default function ChatView({ thread, character, characters, settings, refr
                 onSwipe={(id, direction) => void api.messages.swipe(id, direction)}
                 onShowContext={setContextFor}
                 onGenerateImage={(id, prompt) => api.images.generate(id, prompt).catch((error) => onNotice(errorText(error)))}
+                onKeepImage={(id, prompt, kept) => void api.images.keep(id, prompt, kept).catch((error) => onNotice(errorText(error)))}
+                onRemoveImage={(id, prompt) => void api.images.remove(id, prompt).catch((error) => onNotice(errorText(error)))}
+                onSaveImage={(id, prompt) => void api.images.save(id, prompt).catch((error) => onNotice(errorText(error)))}
               />
             ))}
           </div>
+          {status && (
+            <div className="status-line" role="status">
+              <span className="spinner" />
+              {status}
+            </div>
+          )}
           <Composer
             threadId={thread.id}
             shortcuts={shortcuts}
@@ -151,8 +181,10 @@ export default function ChatView({ thread, character, characters, settings, refr
             busy={busy}
             onSend={(text) => run(() => api.chat.send(thread.id, text))}
             onStop={() => void api.chat.stop(thread.id)}
+            onSaveShortcuts={(list) => api.threads.setShortcuts(thread.id, list)}
           />
         </div>
+        {replaying && <ReplayDialog thread={thread} settings={settings} onClose={() => setReplaying(false)} onNotice={onNotice} />}
         {contextFor && <ContextDialog message={contextFor} messages={messages} nameOf={(message) => speakerFor(message).name} onClose={() => setContextFor(null)} />}
         {panel && (
           <aside className="chat-panel">
