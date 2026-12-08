@@ -226,6 +226,8 @@ export async function embed(config: LlmConfig, model: string, input: string[], f
   return json.data.map((item) => item.embedding);
 }
 
+export const stripThinking = (text: string): string => text.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '').trim();
+
 export function resetFoldCache(): void {
   needsFold.clear();
 }

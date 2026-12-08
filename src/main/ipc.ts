@@ -16,6 +16,8 @@ import type {
 } from '../shared/types';
 import type { AddonHost } from './addons/host';
 import type { ChatService } from './core/chat';
+import { generateCharacterDescription } from './core/characterDescription';
+import { generateCharacterImage } from './core/characterImage';
 import type { ContextInfo } from './core/context';
 import { backupDb, backupDirFor, pruneBackups } from './core/db';
 import type { WriteFailures } from './core/failures';
@@ -117,6 +119,11 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
   const dataOf = (message: Message): Record<string, unknown> => (message.customData && typeof message.customData === 'object' ? (message.customData as Record<string, unknown>) : {});
   const mapOf = (data: Record<string, unknown>, key: string): Record<string, unknown> => (data[key] && typeof data[key] === 'object' ? (data[key] as Record<string, unknown>) : {});
 
+  const toDataUrl = (image: { bytes: Buffer; mime: string }): string => {
+    const jpeg = nativeImage.createFromBuffer(image.bytes).toJPEG(90);
+    return `data:${jpeg.length ? 'image/jpeg' : image.mime};base64,${(jpeg.length ? jpeg : image.bytes).toString('base64')}`;
+  };
+
   const drawImage = async (messageId: number, tagPrompt: string): Promise<void> => {
     writable();
     const existing = store.getMessage(messageId);
@@ -155,8 +162,7 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
       setDrawing(false);
       throw error;
     }
-    const jpeg = nativeImage.createFromBuffer(image.bytes).toJPEG(90);
-    const dataUrl = `data:${jpeg.length ? 'image/jpeg' : image.mime};base64,${(jpeg.length ? jpeg : image.bytes).toString('base64')}`;
+    const dataUrl = toDataUrl(image);
     write(`message-image:${messageId}`, 'Saving a generated image', () => {
       const current = store.getMessage(messageId);
       if (!current) return;
@@ -307,6 +313,35 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     const characterId = num(id);
     write(`character:${characterId}`, 'Deleting a character', () => store.deleteCharacter(characterId));
     emit('library-changed', null);
+  });
+  handle('characters:generate-description', (raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    return generateCharacterDescription(
+      { settings, context },
+      {
+        prompt: typeof input.prompt === 'string' ? input.prompt : '',
+        instruction: typeof input.instruction === 'string' ? input.instruction : '',
+        name: typeof input.name === 'string' ? input.name : '',
+        currentRole: typeof input.currentRole === 'string' ? input.currentRole : '',
+      },
+    );
+  });
+  handle('characters:generate-image', async (raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const image = await generateCharacterImage(
+      { settings, context },
+      {
+        prompt: typeof input.prompt === 'string' ? input.prompt : '',
+        instruction: typeof input.instruction === 'string' ? input.instruction : '',
+        name: typeof input.name === 'string' ? input.name : '',
+        currentRole: typeof input.currentRole === 'string' ? input.currentRole : '',
+        shape: typeof input.shape === 'string' ? input.shape : '',
+        prefix: typeof input.prefix === 'string' ? input.prefix : '',
+        suffix: typeof input.suffix === 'string' ? input.suffix : '',
+        triggers: typeof input.triggers === 'string' ? input.triggers : '',
+      },
+    );
+    return { dataUrl: toDataUrl(image), prompt: image.prompt, model: image.model };
   });
 
   handle('threads:list', (characterId) => store.listThreads(num(characterId)));

@@ -18,5 +18,6 @@ export interface UrlBarApi {
   onFocusUrl: (callback: () => void) => () => void;
   toggleCapture: () => Promise<CaptureState>;
   getCaptureState: () => Promise<CaptureState>;
+  openCapture: () => Promise<void>;
   onCaptureState: (callback: (state: CaptureState) => void) => () => void;
 }

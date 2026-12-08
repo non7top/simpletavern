@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { DEFAULT_AVATAR_INSTRUCTION, DEFAULT_DESCRIPTION_INSTRUCTION } from '../shared/characterDescriptionPrompt';
 import type { Character } from '../shared/types';
 import Avatar from './Avatar';
 import { type CharacterForm, WRITING_PRESETS, applyForm, toForm } from './characterForm';
@@ -15,9 +16,79 @@ interface Props {
 const NOT_USED = <span className="hint"> (saved with the character, not used by this app yet)</span>;
 const PARAGRAPHS = ['', '1', '2', '3', '4', '5'];
 
+interface AiPromptFieldProps {
+  label: string;
+  placeholder: string;
+  prompt: string;
+  onPromptChange: (value: string) => void;
+  instructionLabel: string;
+  instruction: string;
+  defaultInstruction: string;
+  onInstructionChange: (value: string) => void;
+  rows: number;
+  busy: boolean;
+  canGenerate: boolean;
+  onGenerate: () => void;
+  error: string;
+  note?: string;
+}
+
+function AiPromptField(props: AiPromptFieldProps) {
+  const instructionId = useId();
+  return (
+    <>
+      <div className="row row-end">
+        <label>
+          {props.label}
+          <input
+            value={props.prompt}
+            onChange={(event) => props.onPromptChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                props.onGenerate();
+              }
+            }}
+            disabled={props.busy}
+            placeholder={props.placeholder}
+          />
+        </label>
+        <button type="button" disabled={props.busy || !props.canGenerate} onClick={props.onGenerate}>
+          {props.busy ? 'Generating...' : 'Generate'}
+        </button>
+      </div>
+      <div className="field">
+        <div className="row">
+          <label htmlFor={instructionId}>{props.instructionLabel}</label>
+          <button
+            type="button"
+            className="btn-plain push-right"
+            disabled={props.busy || props.instruction === props.defaultInstruction}
+            onClick={() => props.onInstructionChange(props.defaultInstruction)}
+          >
+            Reset prompt
+          </button>
+        </div>
+        <textarea id={instructionId} rows={props.rows} value={props.instruction} onChange={(event) => props.onInstructionChange(event.target.value)} disabled={props.busy} />
+      </div>
+      {props.note && <span className="hint">{props.note}</span>}
+      {props.error && <div className="error">{props.error}</div>}
+    </>
+  );
+}
+
 export default function CharacterDialog({ characterId, onClose, onSaved, onDeleted }: Props) {
   const [character, setCharacter] = useState<Character | null>(null);
   const [form, setForm] = useState<CharacterForm>(() => toForm(null));
+  const [descriptionPrompt, setDescriptionPrompt] = useState('');
+  const [descriptionInstruction, setDescriptionInstruction] = useState(DEFAULT_DESCRIPTION_INSTRUCTION);
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState('');
+  const [avatarPrompt, setAvatarPrompt] = useState('');
+  const [avatarInstruction, setAvatarInstruction] = useState(DEFAULT_AVATAR_INSTRUCTION);
+  const [generatingImage, setGeneratingImage] = useState(false);
+  const [imageError, setImageError] = useState('');
+  const [imageNote, setImageNote] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -35,6 +106,52 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
     onChange: (event: { target: { value: string } }) => set(key, event.target.value),
   });
   const preset = WRITING_PRESETS.includes(form.writing) ? form.writing : '@custom';
+
+  const customInstruction = descriptionInstruction.trim() !== '' && descriptionInstruction.trim() !== DEFAULT_DESCRIPTION_INSTRUCTION;
+  const customAvatarInstruction = avatarInstruction.trim() !== '' && avatarInstruction.trim() !== DEFAULT_AVATAR_INSTRUCTION;
+
+  const generateDescription = async () => {
+    if (generating) return;
+    setGenerating(true);
+    setGenError('');
+    try {
+      const generated = await api.characters.generateDescription({
+        prompt: descriptionPrompt,
+        instruction: descriptionInstruction,
+        name: form.name,
+        currentRole: form.role,
+      });
+      set('role', generated);
+    } catch (failure) {
+      setGenError(errorText(failure));
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const generateAvatar = async () => {
+    if (generatingImage) return;
+    setGeneratingImage(true);
+    setImageError('');
+    try {
+      const generated = await api.characters.generateImage({
+        prompt: avatarPrompt,
+        instruction: avatarInstruction,
+        name: form.name,
+        currentRole: form.role,
+        shape: form.avatarShape,
+        prefix: form.imagePrefix,
+        suffix: form.imageSuffix,
+        triggers: form.imageTriggers,
+      });
+      set('avatarUrl', generated.dataUrl);
+      setImageNote(`Prompt used: ${generated.prompt}`);
+    } catch (failure) {
+      setImageError(errorText(failure));
+    } finally {
+      setGeneratingImage(false);
+    }
+  };
 
   const save = async () => {
     try {
@@ -57,11 +174,27 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
           Name
           <input {...bind('name')} />
         </label>
+        <AiPromptField
+          label="Generate description with AI (optional idea or edits)"
+          placeholder="Concept, traits, or changes to apply to the description below..."
+          prompt={descriptionPrompt}
+          onPromptChange={setDescriptionPrompt}
+          instructionLabel="Generation prompt (prefilled; edit to customize instructions or template)"
+          instruction={descriptionInstruction}
+          defaultInstruction={DEFAULT_DESCRIPTION_INSTRUCTION}
+          onInstructionChange={setDescriptionInstruction}
+          rows={5}
+          busy={generating}
+          canGenerate={Boolean(descriptionPrompt.trim() || form.name.trim() || form.role.trim() || customInstruction)}
+          onGenerate={() => void generateDescription()}
+          error={genError}
+        />
         <label>
-          Role instruction
+          Character description
           <textarea
             rows={6}
             {...bind('role')}
+            disabled={generating}
             placeholder="Who the character is and how the story should go. {{char}} and {{user}} work here."
           />
         </label>
@@ -70,9 +203,25 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
           <Avatar name={form.name || '?'} url={form.avatarUrl} size={96} scale={Number(form.avatarSize)} shape={form.avatarShape} zoom />
           <label>
             Avatar URL
-            <input {...bind('avatarUrl')} placeholder="https://..." />
+            <input {...bind('avatarUrl')} disabled={generatingImage} placeholder="https://..." />
           </label>
         </div>
+        <AiPromptField
+          label="Generate avatar with AI (optional visual details or direct image prompt)"
+          placeholder="Pose, outfit, lighting, or a direct SwarmUI prompt..."
+          prompt={avatarPrompt}
+          onPromptChange={setAvatarPrompt}
+          instructionLabel="Avatar prompt instruction (prefilled; edit to customize how the image prompt is written)"
+          instruction={avatarInstruction}
+          defaultInstruction={DEFAULT_AVATAR_INSTRUCTION}
+          onInstructionChange={setAvatarInstruction}
+          rows={3}
+          busy={generatingImage}
+          canGenerate={Boolean(avatarPrompt.trim() || form.name.trim() || form.role.trim() || customAvatarInstruction)}
+          onGenerate={() => void generateAvatar()}
+          error={imageError}
+          note={imageNote}
+        />
         <div className="row">
           <label>
             Avatar size (1 is the default, 2 is twice as big)
