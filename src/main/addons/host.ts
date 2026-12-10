@@ -106,7 +106,20 @@ export class AddonHost {
         chat: async (role, messages: ChatMsg[], options = {}) => {
           const model = modelFor(role) || (await context.loadedModel());
           if (!model) throw new Error('No model selected');
-          return chatOnce(context.config(), { model, messages, temperature: options.temperature, maxTokens: options.maxTokens, reasoningEffort: settings.get().thinking === 'off' ? 'none' : undefined }, fetchImpl);
+          const live = { reasoning: '', text: '' };
+          const report = options.onProgress;
+          return chatOnce(
+            context.config(),
+            {
+              model,
+              messages,
+              temperature: options.temperature,
+              maxTokens: options.maxTokens,
+              reasoningEffort: settings.get().thinking === 'off' ? 'none' : undefined,
+              ...(report ? { onReasoning: (piece: string) => { live.reasoning += piece; report(live); }, onText: (piece: string) => { live.text += piece; report(live); } } : {}),
+            },
+            fetchImpl,
+          );
         },
         embed: (model, input) => embed(context.config(), model, input, fetchImpl),
         contextTokens: async () => context.tokens(modelFor('main') || (await context.loadedModel()) || ''),
@@ -119,7 +132,10 @@ export class AddonHost {
       },
       jobs: { enqueue: (job) => this.jobs.enqueue({ ...job, key: `${id}:${job.key}` }) },
       ipc: { handle: (verb, handler) => void handlers.set(verb, handler) },
-      notify: { threadChanged: (threadId) => this.deps.emit('thread-changed', threadId) },
+      notify: {
+        threadChanged: (threadId) => this.deps.emit('thread-changed', threadId),
+        progress: (key, progress) => this.deps.emit('addon-progress', { addonId: id, key, ...progress }),
+      },
       migrate: (statements) => {
         const row = store.db.prepare('SELECT schema_version FROM addon_state WHERE id = ?').get(id) as { schema_version: number } | undefined;
         for (let version = row?.schema_version ?? 0; version < statements.length; version++) {

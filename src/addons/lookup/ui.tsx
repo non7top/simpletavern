@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SlotProps, UiRegistry } from '../../shared/addonUi';
 import Dialog from '../../renderer/Dialog';
 import { api, errorText } from '../../renderer/util';
+import type { AddonProgress } from '../../shared/types';
 import { estimateTokens } from '../../shared/tokens';
 import { DEFAULT_INSTRUCTION } from './defaults';
 
@@ -49,6 +50,16 @@ function LookupDialog({ threadId, onClose }: SlotProps['tools.dialog']) {
   const [source, setSource] = useState('');
   const [budget, setBudget] = useState<Budget | null>(null);
   const [fullChars, setFullChars] = useState(0);
+  const [live, setLive] = useState<{ reasoning: string; text: string } | null>(null);
+  const progressKey = useRef('');
+
+  useEffect(
+    () =>
+      api.on.addonProgress((event: AddonProgress) => {
+        if (event.addonId === 'lookup' && event.key === progressKey.current) setLive({ reasoning: event.reasoning, text: event.text });
+      }),
+    [],
+  );
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [cover, setCover] = useState('');
   const [useCover, setUseCover] = useState(true);
@@ -74,13 +85,16 @@ function LookupDialog({ threadId, onClose }: SlotProps['tools.dialog']) {
 
   const distill = async (candidate: Candidate, sourceText: string) => {
     setWriting(true);
+    setLive(null);
+    progressKey.current = `distill-${Date.now()}`;
     try {
-      const result = (await api.addons.call('lookup', 'distill', { title: candidate.title, text: sourceText, instruction })) as Distilled;
+      const result = (await api.addons.call('lookup', 'distill', { title: candidate.title, text: sourceText, instruction, progressKey: progressKey.current })) as Distilled;
       setDrafts(result.entries.map((entry) => ({ include: true, name: entry.name, alwaysActive: entry.alwaysActive, keywords: entry.keywords.join(', '), content: entry.content })));
       setBudget({ contextTokens: result.contextTokens, outputTokens: result.outputTokens, readChars: result.readChars });
       setNote('');
     } finally {
       setWriting(false);
+      progressKey.current = '';
     }
   };
 
@@ -183,7 +197,21 @@ function LookupDialog({ threadId, onClose }: SlotProps['tools.dialog']) {
             <div>
               <div>Lorebook entries: edit, untick what you do not want</div>
               <div className="lookup-entries">
-                {writing && <p className="hint">Writing...</p>}
+                {writing && (
+                  <div>
+                    <p className="hint">
+                      {live === null
+                        ? 'Waiting for the model...'
+                        : `Thinking about ${estimateTokens(live.reasoning)} tokens, written ${estimateTokens(live.text)} of at most ${budget?.outputTokens ?? '?'} (thinking counts too).`}
+                    </p>
+                    {live?.reasoning && (
+                      <details open>
+                        <summary>Thinking</summary>
+                        <pre className="lookup-thinking">{live.reasoning.slice(-2000)}</pre>
+                      </details>
+                    )}
+                  </div>
+                )}
                 {!writing && drafts.length === 0 && <p className="hint">Nothing written yet. Check the source text and the instruction below, then press "Write entries from the source".</p>}
                 {drafts.map((draft, index) => (
                   <div key={index} className="summary">

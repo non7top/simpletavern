@@ -139,6 +139,14 @@ export interface CharacterSummary {
 }
 
 // What the next reply in a chat would send, counted with the app's estimate of 4 characters per token.
+// Live text of a long model call made by an addon, for the addon's own window.
+export interface AddonProgress {
+  addonId: string;
+  key: string;
+  reasoning: string;
+  text: string;
+}
+
 export interface ContextUsage {
   // The model the next reply uses: the one chosen in Settings, else the one the server has loaded. Empty when there is none.
   model: string;
@@ -389,6 +397,7 @@ export interface SimpletavernApi {
   };
   on: {
     stream: (callback: (event: StreamEvent) => void) => () => void;
+    addonProgress: (callback: (event: AddonProgress) => void) => () => void;
     threadChanged: (callback: (threadId: number) => void) => () => void;
     libraryChanged: (callback: () => void) => () => void;
     replayTurn: (callback: (event: ReplayProgress) => void) => () => void;

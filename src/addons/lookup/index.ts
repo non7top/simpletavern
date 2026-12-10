@@ -14,6 +14,7 @@ const MAX_COVER_CHARS = 900_000;
 const COVER_DATA_URL = /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 const MIN_SOURCE_CHARS = 2000;
 const DEFAULT_CONTEXT = 4096;
+const PROGRESS_INTERVAL_MS = 400;
 
 export const DEFAULTS = LOOKUP_LIMIT_DEFAULTS;
 
@@ -56,14 +57,23 @@ export const lookup: AddonModule = {
     context.ipc.handle('cover', async (args) => ({ dataUrl: await downloadCover(context.fetch, String((args as { url?: unknown }).url ?? '')) }));
 
     context.ipc.handle('distill', async (args) => {
-      const { title, text, instruction } = args as { title?: unknown; text?: unknown; instruction?: unknown };
+      const { title, text, instruction, progressKey } = args as { title?: unknown; text?: unknown; instruction?: unknown; progressKey?: unknown };
       const name = String(title ?? '').trim().slice(0, MAX_QUERY);
       const body = String(text ?? '').trim();
       if (!name) throw new Error('No title');
       if (!body) throw new Error('The source text is empty');
       const { contextTokens, outputTokens, readChars } = await budget();
       const sent = body.slice(0, readChars);
-      const reply = await context.llm.chat('background', [{ role: 'system', content: ARCHIVIST_PROMPT }, { role: 'user', content: archivistRequest(sent, String(instruction ?? '').slice(0, MAX_INSTRUCTION)) }], { temperature: 0.2, maxTokens: outputTokens });
+      let lastSent = 0;
+      const onProgress =
+        typeof progressKey === 'string' && progressKey
+          ? (progress: { reasoning: string; text: string }) => {
+              if (Date.now() - lastSent < PROGRESS_INTERVAL_MS) return;
+              lastSent = Date.now();
+              context.notify.progress(progressKey, progress);
+            }
+          : undefined;
+      const reply = await context.llm.chat('background', [{ role: 'system', content: ARCHIVIST_PROMPT }, { role: 'user', content: archivistRequest(sent, String(instruction ?? '').slice(0, MAX_INSTRUCTION)) }], { temperature: 0.2, maxTokens: outputTokens, onProgress });
       const entries = parseEntries(reply).map((entry) => (entry.alwaysActive && /^(?:series |subject )?overview$/i.test(entry.name.trim()) ? { ...entry, name: `${name} overview` } : entry));
       if (!entries.length) throw new Error('The model did not return usable entries. The reply may have been cut off: raise "Tokens for writing the entries" in Settings, Limits, or turn thinking off.');
       return { entries, sentChars: sent.length, totalChars: body.length, contextTokens, outputTokens, readChars };

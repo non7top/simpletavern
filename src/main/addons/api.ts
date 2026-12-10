@@ -70,6 +70,8 @@ export interface JobSpec {
 export interface ChatOptions {
   temperature?: number;
   maxTokens?: number;
+  // The reply and the model's thinking so far, called as they stream in.
+  onProgress?: (progress: { reasoning: string; text: string }) => void;
 }
 
 export interface AddonContext {
@@ -95,7 +97,11 @@ export interface AddonContext {
   };
   jobs: { enqueue: (job: JobSpec) => boolean };
   ipc: { handle: (verb: string, handler: (args: unknown) => unknown | Promise<unknown>) => void };
-  notify: { threadChanged: (threadId: number) => void };
+  notify: {
+    threadChanged: (threadId: number) => void;
+    // Sends live text to the addon's own windows, which listen with api.on.addonProgress and match the key.
+    progress: (key: string, progress: { reasoning: string; text: string }) => void;
+  };
   // Applies SQL once per statement list position, for tables named a_<addon id>_*.
   migrate: (statements: string[]) => void;
 }

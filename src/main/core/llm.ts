@@ -20,6 +20,8 @@ export interface ChatRequest {
   // 'none' asks a reasoning model to skip its thinking so the reply fits the token budget.
   reasoningEffort?: 'none';
   onReasoning?: (text: string) => void;
+  // Called with each piece of the reply as it arrives; chatOnce still returns the whole text.
+  onText?: (text: string) => void;
   signal?: AbortSignal;
 }
 
@@ -216,7 +218,7 @@ export async function chatStream(config: LlmConfig, request: ChatRequest, onDelt
 // Reads the reply as a stream and returns the whole text: a request that waits for one complete JSON reply is dropped by Node's fetch after 5 minutes of silence.
 export async function chatOnce(config: LlmConfig, request: ChatRequest, fetchImpl: Fetch = fetch, meta: ChatMeta = {}): Promise<string> {
   meta.finishReason = null;
-  return chatStream(config, request, () => undefined, fetchImpl, meta);
+  return chatStream(config, request, request.onText ?? (() => undefined), fetchImpl, meta);
 }
 
 export async function embed(config: LlmConfig, model: string, input: string[], fetchImpl: Fetch = fetch): Promise<number[][]> {
