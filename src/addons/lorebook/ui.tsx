@@ -121,6 +121,20 @@ function LoreTab({ filter, threadId }: SlotProps['sidebar.lore']) {
   const [open, setOpen] = useState<Book | null>(null);
   const [current, setCurrent] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const [linked, setLinked] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (threadId === null) return setLinked([]);
+    void api.addons.call('lorebook', 'linked', { threadId }).then((keys) => setLinked(keys as string[]));
+  }, [threadId]);
+
+  const toggleLink = (book: Book, on: boolean) => {
+    if (threadId === null) return;
+    api.addons
+      .call('lorebook', 'link', { threadId, bookId: book.bookId, bookUrl: book.bookUrl, linked: on })
+      .then((keys) => setLinked(keys as string[]))
+      .catch((failure) => setError(errorText(failure)));
+  };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the counts change when the dialog closes
   useEffect(() => {
@@ -151,9 +165,20 @@ function LoreTab({ filter, threadId }: SlotProps['sidebar.lore']) {
               <span className="card-sub">
                 {book.count} {book.count === 1 ? 'entry' : 'entries'}
                 {book.bookUrl === '' && book.bookId === current ? ', this chat' : ''}
+                {linked.includes(book.bookUrl ? `url:${book.bookUrl}` : `id:${book.bookId}`) ? ', linked to this chat' : ''}
               </span>
             </span>
           </button>
+          {threadId !== null && !(book.bookUrl === '' && book.bookId === current) && (
+            <button
+              type="button"
+              className="btn-plain"
+              title="Add this lorebook to the prompt of the open chat, as well as the chat's own"
+              onClick={() => toggleLink(book, !linked.includes(book.bookUrl ? `url:${book.bookUrl}` : `id:${book.bookId}`))}
+            >
+              {linked.includes(book.bookUrl ? `url:${book.bookUrl}` : `id:${book.bookId}`) ? 'Unlink' : 'Link'}
+            </button>
+          )}
         </div>
       ))}
       {books !== null && shown.length === 0 && <div className="hint pad">{books.length ? 'No match.' : 'No lore yet. Tools > Lore lookup writes entries for a chat.'}</div>}

@@ -1,7 +1,7 @@
 import { LOREBOOK_LIMIT_DEFAULTS } from '../../shared/limits';
 import type { AddonModule } from '../../main/addons/api';
 import { estimateTokens } from '../../main/core/tokens';
-import { entriesForThread, matchEntries, parseLore } from './logic';
+import { bookKey, entriesForThread, linkedBooks, matchEntries, parseLore } from './logic';
 
 export const DEFAULTS = LOREBOOK_LIMIT_DEFAULTS;
 const MAX_TEXT = 4000;
@@ -74,6 +74,23 @@ export const lorebook: AddonModule = {
       const { seq } = args as { seq?: unknown };
       if (typeof seq !== 'number') throw new Error('Expected an entry');
       context.store.deleteRawRow('lore', seq);
+    });
+    context.ipc.handle('linked', (args) => {
+      const thread = context.store.getThread(Number((args as { threadId?: unknown }).threadId));
+      return thread ? linkedBooks(thread) : [];
+    });
+    context.ipc.handle('link', (args) => {
+      const { threadId, bookId, bookUrl, linked } = args as { threadId?: unknown; bookId?: unknown; bookUrl?: unknown; linked?: unknown };
+      const thread = context.store.getThread(Number(threadId));
+      if (!thread) throw new Error('Thread not found');
+      const key = bookKey({ bookId: Number(bookId) || 0, bookUrl: typeof bookUrl === 'string' ? bookUrl : '' });
+      if (key === `id:${thread.loreBookId}`) throw new Error("This is the chat's own lorebook, it is always used");
+      const others = linkedBooks(thread).filter((existing) => existing !== key);
+      const next = linked === true ? [...others, key] : others;
+      const { linkedLoreBooks: _old, ...rest } = thread;
+      context.store.saveThread((next.length ? { ...rest, linkedLoreBooks: next } : rest) as typeof thread);
+      context.notify.threadChanged(thread.id);
+      return next;
     });
     context.ipc.handle('byIds', (args) => {
       const ids = new Set((args as { ids: number[] }).ids);
