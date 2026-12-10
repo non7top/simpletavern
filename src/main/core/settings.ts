@@ -14,7 +14,7 @@ export const DEFAULT_SETTINGS: Settings = {
   imageModel: '',
   imagePromptStyle: 'auto',
   imagePromptCustom: '',
-  ignoreCharacterLimits: false,
+  ignoreCharacterLimits: true,
   ...CORE_LIMIT_DEFAULTS,
   addonsEnabled: {},
   addonSettings: {},

@@ -55,6 +55,7 @@ const api: SimpletavernApi = {
     regenerate: call('chat:regenerate'),
     stop: call('chat:stop'),
     isGenerating: call('chat:is-generating'),
+    contextUsage: call('chat:context-usage'),
   },
   addons: {
     list: call('addons:list'),

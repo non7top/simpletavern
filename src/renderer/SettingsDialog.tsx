@@ -213,7 +213,7 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
           <input type="checkbox" checked={draft.ignoreCharacterLimits} onChange={(event) => set('ignoreCharacterLimits', event.target.checked)} />
           <span>
             Ignore each character's token and paragraph limits
-            <span className="hint block">Sends no max_tokens and no paragraph rule, so replies end when the model decides. The limits in the cards stay saved.</span>
+            <span className="hint block">On: sends no max_tokens and no paragraph rule, so replies end when the model decides. Off: each card's own limits apply. The limits in the cards stay saved either way.</span>
           </span>
         </label>
         <LimitsSection title="Replies and pictures" fields={CORE_LIMIT_FIELDS} values={coreLimits} onChange={(key, value) => setCoreLimits((current) => ({ ...current, [key]: value }))} />

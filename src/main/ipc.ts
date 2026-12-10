@@ -508,6 +508,7 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
   });
   handle('chat:stop', (threadId) => chat.stop(num(threadId)));
   handle('chat:is-generating', (threadId) => chat.isGenerating(num(threadId)));
+  handle('chat:context-usage', (threadId) => chat.contextUsage(num(threadId)));
 
   handle('addons:list', () => host.list());
   handle('addons:set-enabled', (id, enabled) => {

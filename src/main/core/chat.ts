@@ -2,8 +2,8 @@ import { COMMAND_PATTERN } from '../../shared/commands';
 import { IMAGE_STATUS, imagePromptsIn, imageTagsFrom, parseImageCommand } from '../../shared/imagePrompt';
 import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
 import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS, limitOr } from '../../shared/limits';
-import { GENERATION_KEY, type GenerationInfo, tokensPerSecond, withPrompt, withReasoning } from '../../shared/generation';
-import type { Message, StreamEvent } from '../../shared/types';
+import { GENERATION_KEY, type GenerationInfo, readGeneration, tokensPerSecond, withPrompt, withReasoning } from '../../shared/generation';
+import type { Character, ContextUsage, Message, Settings, StreamEvent } from '../../shared/types';
 import { fixTypes } from './rows';
 import type { AddonHost } from '../addons/host';
 import type { ContextInfo } from './context';
@@ -38,6 +38,14 @@ const COMMANDS: Record<string, Command> = {
   sys: { kind: 'narrator', instruction: '', speaker: () => -2 },
 };
 
+// A limit of -1 means none: nothing is sent, and a quarter of the context (at most the reserve in Settings) is kept free for the reply.
+function replyBudget(character: Character, current: Settings, contextTokens: number): { limit: number | undefined; responseTokens: number } {
+  const cardLimit = character.maxTokensPerMessage;
+  const limit = current.ignoreCharacterLimits || !(cardLimit > 0) ? undefined : cardLimit;
+  const reserve = limitOr(current.unlimitedReplyReserve, CORE_LIMIT_DEFAULTS.unlimitedReplyReserve, CORE_LIMIT_FIELDS[0]);
+  return { limit, responseTokens: limit ?? Math.min(Math.floor(contextTokens / 4), reserve) };
+}
+
 const cutOffNote = (limit: number | undefined) =>
   `(The model used up ${limit ? `all ${limit} tokens of "Max tokens per message"` : 'the token limit of the server'} while thinking, so the reply was written again with thinking off. This is the thinking that was cut off.)`;
 const PLACEHOLDER = /<optional (?:writing )?instruction>/gi;
@@ -70,6 +78,42 @@ export class ChatService {
   stop(threadId: number): void {
     this.stopped.add(threadId);
     this.running.get(threadId)?.abort();
+  }
+
+  // What the next reply in the chat would send, from the same prompt the reply itself is built from.
+  async contextUsage(threadId: number): Promise<ContextUsage> {
+    const { store, host, settings, context } = this.deps;
+    const thread = store.getThread(threadId);
+    const character = thread ? store.getCharacter(thread.characterId) : undefined;
+    if (!thread || !character) throw new Error('Thread or character not found');
+    const current = settings.get();
+    const model = current.model || (await context.loadedModel()) || '';
+    const contextTokens = await context.tokens(model);
+    const { limit, responseTokens } = replyBudget(character, current, contextTokens);
+    const messages = store.listMessages(threadId);
+    const prompt = await assemblePrompt(host, {
+      character,
+      thread,
+      characters: new Map(store.allCharacters().map((candidate) => [candidate.id, candidate])),
+      messages,
+      settings: current,
+      contextTokens,
+      responseTokens,
+      kind: 'ai',
+      instruction: '',
+    });
+    const lastPromptTokens = [...messages].reverse().map((message) => readGeneration(message.customData)?.promptTokens).find((value) => typeof value === 'number') ?? null;
+    return {
+      model,
+      contextTokens,
+      promptTokens: prompt.systemTokens + prompt.historyTokens,
+      systemTokens: prompt.systemTokens,
+      historyTokens: prompt.historyTokens,
+      replyTokens: responseTokens,
+      replyLimited: limit !== undefined,
+      droppedMessages: prompt.droppedMessages,
+      lastPromptTokens,
+    };
   }
 
   swipe(messageId: number, direction: -1 | 1): void {
@@ -218,10 +262,7 @@ export class ChatService {
     const model = current.model || (await context.loadedModel());
     if (!model) return fail(new Error('No model selected. Open Settings and choose one, or load a model in the server.'));
     const contextTokens = await context.tokens(model);
-    // -1 means no limit: nothing is sent, and a quarter of the context (at most 2048 tokens) is kept free for the reply.
-    const limit = current.ignoreCharacterLimits || character.maxTokensPerMessage === -1 ? undefined : character.maxTokensPerMessage || 500;
-    const reserve = limitOr(current.unlimitedReplyReserve, CORE_LIMIT_DEFAULTS.unlimitedReplyReserve, CORE_LIMIT_FIELDS[0]);
-    const responseTokens = limit ?? Math.min(Math.floor(contextTokens / 4), reserve);
+    const { limit, responseTokens } = replyBudget(character, current, contextTokens);
 
     const controller = new AbortController();
     this.running.set(threadId, controller);

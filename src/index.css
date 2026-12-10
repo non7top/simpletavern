@@ -103,6 +103,11 @@ textarea { resize: vertical; }
 
 .avatar { object-fit: cover; object-position: top center; flex: none; }
 .avatar-zoom { cursor: zoom-in; }
+.context-meter { display: flex; align-items: center; gap: 8px; margin-top: 2px; cursor: help; }
+.context-bar { width: 140px; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.context-fill { display: block; height: 100%; background: var(--accent); }
+.context-fill.high { background: #d99a1c; }
+.context-fill.full { background: #d64545; }
 .card-rename { width: 100%; font-size: 0.85rem; font-weight: 700; padding: 1px 4px; }
 .avatar-fill { width: 260px; min-height: 180px; align-self: stretch; object-fit: cover; object-position: top center; border-radius: 8px; }
 .avatar-large { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 8px; object-fit: contain; }

@@ -93,7 +93,7 @@ export function toForm(character: Partial<Character> | null): CharacterForm {
     metaDescription: text(c.metaDescription),
     metaImage: text(c.metaImage),
     temperature: num(c.temperature, '0.8'),
-    maxTokens: num(c.maxTokensPerMessage, '500'),
+    maxTokens: num(c.maxTokensPerMessage, '-1'),
     descriptionPrompt: text(ai.descriptionPrompt),
     descriptionInstruction: text(ai.descriptionInstruction) || DEFAULT_DESCRIPTION_INSTRUCTION,
     descriptionMaxTokens: num(ai.descriptionMaxTokens, String(DEFAULT_DESCRIPTION_MAX_TOKENS)),

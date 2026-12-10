@@ -35,7 +35,7 @@ function input(overrides: Partial<PromptInput> = {}): PromptInput {
     thread,
     characters: new Map(store.allCharacters().map((candidate) => [candidate.id, candidate])),
     messages: store.listMessages(1),
-    settings: { ...DEFAULT_SETTINGS, userName: 'Sam' },
+    settings: { ...DEFAULT_SETTINGS, userName: 'Sam', ignoreCharacterLimits: false },
     contextTokens: 4096,
     responseTokens: 200,
     kind: 'ai',

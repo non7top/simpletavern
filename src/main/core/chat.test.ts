@@ -8,7 +8,7 @@ import { ChatService } from './chat';
 import { ContextInfo } from './context';
 import { WriteFailures } from './failures';
 import { importDump, parseDumpBuffer } from './dump';
-import { SettingsService } from './settings';
+import { DEFAULT_SETTINGS, SettingsService } from './settings';
 
 const sseBody = (...parts: string[]) =>
   new Response(
@@ -25,7 +25,7 @@ function setup(respond: (body: { messages: { role: string; content: string }[] }
   const store = memoryStore();
   importDump(store, parseDumpBuffer(Buffer.from(makeDumpJson())), 'replace');
   const settings = new SettingsService(store);
-  settings.save({ model: 'test-model', contextTokens: 4096, userName: 'Sam' });
+  settings.save({ model: 'test-model', contextTokens: 4096, userName: 'Sam', ignoreCharacterLimits: false });
   const requests: { messages: { role: string; content: string }[] }[] = [];
   const fetchImpl = (async (_url: string, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body));
@@ -327,6 +327,11 @@ describe('chat service', () => {
     expect(readGeneration(store.listMessages(1).at(-1)?.customData)?.maxTokens).toBe(-1);
   });
 
+  it('ignores the character limits unless Settings turn that off', async () => {
+    expect(DEFAULT_SETTINGS.ignoreCharacterLimits).toBe(true);
+    expect(new SettingsService(memoryStore()).get().ignoreCharacterLimits).toBe(true);
+  });
+
   it('sends no max_tokens when Settings ignore the character limits, whatever the card says', async () => {
     const { store, chat, requests, settings } = setup(() => sseBody('Ok.'));
     const character = store.getCharacter(1);
@@ -337,6 +342,20 @@ describe('chat service', () => {
     settings.save({ ignoreCharacterLimits: true });
     await chat.regenerate(1);
     expect('max_tokens' in requests[1]).toBe(false);
+  });
+
+  it('reports the window and what the next reply would send, with the reserve when no limit is sent', async () => {
+    const { chat, settings } = setup(() => sseBody('Ok.'));
+    const usage = await chat.contextUsage(1);
+    expect(usage.model).toBe('test-model');
+    expect(usage.contextTokens).toBe(4096);
+    expect(usage.promptTokens).toBe(usage.systemTokens + usage.historyTokens);
+    expect(usage.promptTokens).toBeGreaterThan(0);
+    expect(usage.replyLimited).toBe(true);
+    settings.save({ ignoreCharacterLimits: true });
+    const unlimited = await chat.contextUsage(1);
+    expect(unlimited.replyLimited).toBe(false);
+    expect(unlimited.replyTokens).toBe(1024);
   });
 
   it('strips a leading think block', async () => {

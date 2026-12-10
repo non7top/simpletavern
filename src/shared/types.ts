@@ -136,6 +136,22 @@ export interface CharacterSummary {
   threadCount: number;
 }
 
+// What the next reply in a chat would send, counted with the app's estimate of 4 characters per token.
+export interface ContextUsage {
+  // The model the next reply uses: the one chosen in Settings, else the one the server has loaded. Empty when there is none.
+  model: string;
+  contextTokens: number;
+  promptTokens: number;
+  systemTokens: number;
+  historyTokens: number;
+  // Space kept free for the reply: the token limit, or the reserve when the reply has none.
+  replyTokens: number;
+  replyLimited: boolean;
+  droppedMessages: number;
+  // The prompt size the server counted for the newest reply that has one.
+  lastPromptTokens: number | null;
+}
+
 export interface ThreadSummary {
   id: number;
   characterId: number;
@@ -350,6 +366,7 @@ export interface SimpletavernApi {
     regenerate: (threadId: number, mode?: 'retry' | 'reply') => Promise<void>;
     stop: (threadId: number) => Promise<void>;
     isGenerating: (threadId: number) => Promise<boolean>;
+    contextUsage: (threadId: number) => Promise<ContextUsage>;
   };
   addons: {
     list: () => Promise<AddonInfo[]>;
