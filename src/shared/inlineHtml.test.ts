@@ -23,7 +23,10 @@ describe('parseInlineHtml', () => {
   });
 
   it('keeps unknown tags, stray closing tags and unsafe style values as text or drops them', () => {
-    expect(parseInlineHtml('<script>x</script> <img src=x onerror=y> </b>')).toEqual(['<script>x</script> <img src=x onerror=y> </b>']);
+    const text = '<script>x</script> <img src=x onerror=y> </b>';
+    const nodes = parseInlineHtml(text);
+    expect(nodes.every((node) => typeof node === 'string')).toBe(true);
+    expect(nodes.join('')).toBe(text);
     const [node] = parseInlineHtml('<span style="color:red;background:url(http://x);font-size:9000%;color:expression(1)">t</span>');
     expect(node).toEqual({ tag: 'span', style: { color: 'red' }, children: ['t'] });
   });
