@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { streamReply } from '../../test/fixture';
 import type { Settings } from '../../shared/types';
 import { addCharToHeadings, buildDescriptionMessages, generateCharacterDescription } from './characterDescription';
 import { DEFAULT_SETTINGS } from './settings';
@@ -12,11 +13,7 @@ const contextOf = (loadedModel: string | null = 'loaded-model') => ({
   loadedModel: async () => loadedModel,
 });
 
-const jsonReply = (content: string) =>
-  new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
+const jsonReply = (content: string) => streamReply(content);
 
 describe('buildDescriptionMessages', () => {
   it('rejects empty inputs', () => {
@@ -118,10 +115,7 @@ describe('generateCharacterDescription', () => {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
       bodies.push(body);
       const cut = body.reasoning_effort !== 'none';
-      return new Response(JSON.stringify({ choices: [{ message: { content: cut ? 'A half-written desc' : 'A full description.' }, finish_reason: cut ? 'length' : 'stop' }] }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      return streamReply(cut ? 'A half-written desc' : 'A full description.', cut ? 'length' : 'stop');
     }) as typeof fetch;
 
     const text = await generateCharacterDescription({ settings: settingsOf(), context: contextOf(), fetchImpl }, { prompt: 'archivist' });
@@ -145,11 +139,7 @@ describe('generateCharacterDescription', () => {
   });
 
   it('errors instead of returning a reply that is still cut off', async () => {
-    const fetchImpl = (async () =>
-      new Response(JSON.stringify({ choices: [{ message: { content: 'A half-written desc' }, finish_reason: 'length' }] }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })) as typeof fetch;
+    const fetchImpl = (async () => streamReply('A half-written desc', 'length')) as typeof fetch;
 
     await expect(
       generateCharacterDescription({ settings: settingsOf({ thinking: 'off' }), context: contextOf(), fetchImpl }, { prompt: 'archivist' }),

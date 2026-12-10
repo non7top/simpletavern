@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { streamReply } from '../../test/fixture';
 import { chatOnce, chatStream, foldSystem, listModels, resetFoldCache } from './llm';
 import { createSseParser } from './sse';
 
@@ -108,7 +109,7 @@ describe('chat client', () => {
       if (body.messages.some((m: { role: string }) => m.role === 'system')) {
         return new Response('{"error":"Conversation roles must alternate; system role not supported by template"}', { status: 400 });
       }
-      return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }));
+      return streamReply('ok');
     }) as unknown as typeof fetch;
     const request = { model: 'folds', messages: [{ role: 'system' as const, content: 'S' }, { role: 'user' as const, content: 'U' }] };
     expect(await chatOnce(config, request, fake)).toBe('ok');
@@ -116,6 +117,23 @@ describe('chat client', () => {
     expect(bodies[1].messages).toEqual([{ role: 'user', content: 'S\n\nU' }]);
     await chatOnce(config, request, fake);
     expect(bodies).toHaveLength(3);
+  });
+
+  it('reads a whole reply and its finish reason through the stream', async () => {
+    const fake = (async () => streamReply('Done.', 'length')) as unknown as typeof fetch;
+    const meta: { finishReason?: string | null } = {};
+    expect(await chatOnce(config, { model: 'x', messages: [{ role: 'user', content: 'u' }] }, fake, meta)).toBe('Done.');
+    expect(meta.finishReason).toBe('length');
+  });
+
+  it('asks the server for a stream, so bytes arrive while the model thinks', async () => {
+    const bodies: { stream?: boolean }[] = [];
+    const fake = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return streamReply('ok');
+    }) as unknown as typeof fetch;
+    await chatOnce(config, { model: 'x', messages: [{ role: 'user', content: 'u' }] }, fake);
+    expect(bodies[0].stream).toBe(true);
   });
 
   it('reports other HTTP errors without retrying', async () => {

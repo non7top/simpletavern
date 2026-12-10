@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { memoryStore } from '../../test/fixture';
+import { memoryStore, streamReply } from '../../test/fixture';
 import { ContextInfo } from '../core/context';
 import { SettingsService } from '../core/settings';
 import type { AddonModule } from './api';
@@ -24,7 +24,7 @@ describe('addon llm calls', () => {
     const bodies: Record<string, unknown>[] = [];
     const fetchImpl = (async (_url: string, init?: RequestInit) => {
       bodies.push(JSON.parse(String(init?.body)));
-      return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 });
+      return streamReply('ok');
     }) as unknown as typeof fetch;
     const store = memoryStore();
     const settings = new SettingsService(store);
