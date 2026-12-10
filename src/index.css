@@ -103,6 +103,7 @@ textarea { resize: vertical; }
 
 .avatar { object-fit: cover; object-position: top center; flex: none; }
 .avatar-zoom { cursor: zoom-in; }
+.card-rename { width: 100%; font-size: 0.85rem; font-weight: 700; padding: 1px 4px; }
 .avatar-fill { width: 260px; min-height: 180px; align-self: stretch; object-fit: cover; object-position: top center; border-radius: 8px; }
 .avatar-large { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 8px; object-fit: contain; }
 .avatar-letter { display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 600; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }

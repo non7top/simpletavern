@@ -131,6 +131,7 @@ export interface CharacterSummary {
   id: number;
   name: string;
   avatarUrl: string;
+  avatarShape: string;
   lastMessageTime: number;
   threadCount: number;
 }
