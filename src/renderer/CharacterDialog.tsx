@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ClipboardEvent, type ReactNode, useEffect, useId, useState } from 'react';
 import {
   DEFAULT_AVATAR_INSTRUCTION,
   DEFAULT_DESCRIPTION_INSTRUCTION,
@@ -7,6 +7,7 @@ import {
 } from '../shared/characterDescriptionPrompt';
 import type { Character } from '../shared/types';
 import Avatar from './Avatar';
+import { avatarDataUrl, firstImage } from './avatarPaste';
 import { type CharacterForm, WRITING_PRESETS, applyForm, toForm } from './characterForm';
 import Dialog from './Dialog';
 import { api, errorText } from './util';
@@ -20,6 +21,8 @@ interface Props {
 
 const NOT_USED = <span className="hint"> (saved with the character, not used by this app yet)</span>;
 const PARAGRAPHS = ['', '1', '2', '3', '4', '5'];
+
+type AvatarField = 'avatarUrl' | 'userAvatarUrl' | 'systemAvatarUrl';
 
 interface AiPromptFieldProps {
   label: string;
@@ -157,6 +160,20 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
     }
   };
 
+  // A pasted image goes to the avatar field it was pasted into, or the character's own avatar anywhere else in the dialog.
+  const pasteAvatar = (event: ClipboardEvent<HTMLDivElement>) => {
+    const image = firstImage(event.clipboardData.files);
+    if (!image) return;
+    event.preventDefault();
+    const field = (event.target as HTMLElement).closest<HTMLElement>('[data-avatar-field]')?.dataset.avatarField;
+    const key: AvatarField = field === 'userAvatarUrl' || field === 'systemAvatarUrl' ? field : 'avatarUrl';
+    setError('');
+    avatarDataUrl(image).then(
+      (url) => set(key, url),
+      (failure) => setError(errorText(failure)),
+    );
+  };
+
   const save = async () => {
     try {
       const fields = applyForm(character ?? {}, form);
@@ -173,7 +190,7 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
 
   return (
     <Dialog title={character ? 'Edit character' : 'New character'} onClose={onClose} wide>
-      <div className="form">
+      <div className="form" onPaste={pasteAvatar}>
         <label>
           Name
           <input {...bind('name')} />
@@ -212,8 +229,8 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
         <div className="row avatar-field">
           <Avatar name={form.name || '?'} url={form.avatarUrl} size={96} scale={Number(form.avatarSize)} shape={form.avatarShape} zoom />
           <label>
-            Avatar URL
-            <input {...bind('avatarUrl')} disabled={generatingImage} placeholder="https://..." />
+            Avatar URL (or paste an image with Ctrl+V)
+            <input {...bind('avatarUrl')} data-avatar-field="avatarUrl" disabled={generatingImage} placeholder="https://... or data:image/..." />
           </label>
         </div>
         <AiPromptField
@@ -274,8 +291,8 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
         <div className="row avatar-field">
           <Avatar name={form.userName || 'U'} url={form.userAvatarUrl} size={64} scale={Number(form.userAvatarSize) || 1} shape={form.userAvatarShape} zoom />
           <label>
-            User avatar URL
-            <input {...bind('userAvatarUrl')} placeholder="https://..." />
+            User avatar URL (or paste an image with Ctrl+V)
+            <input {...bind('userAvatarUrl')} data-avatar-field="userAvatarUrl" placeholder="https://... or data:image/..." />
           </label>
         </div>
         <div className="row">
@@ -359,7 +376,7 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
         </label>
         <label>
           System avatar URL{NOT_USED}
-          <input {...bind('systemAvatarUrl')} placeholder="https://..." />
+          <input {...bind('systemAvatarUrl')} data-avatar-field="systemAvatarUrl" placeholder="https://... or data:image/..." />
         </label>
 
         <h3>Lorebook and memory</h3>
