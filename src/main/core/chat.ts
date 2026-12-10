@@ -1,6 +1,7 @@
 import { COMMAND_PATTERN } from '../../shared/commands';
 import { IMAGE_STATUS, imagePromptsIn, imageTagsFrom, parseImageCommand } from '../../shared/imagePrompt';
 import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
+import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS, limitOr } from '../../shared/limits';
 import { GENERATION_KEY, type GenerationInfo, tokensPerSecond, withPrompt, withReasoning } from '../../shared/generation';
 import type { Message, StreamEvent } from '../../shared/types';
 import { fixTypes } from './rows';
@@ -37,7 +38,8 @@ const COMMANDS: Record<string, Command> = {
   sys: { kind: 'narrator', instruction: '', speaker: () => -2 },
 };
 
-const CUT_OFF_NOTE = '(The model used up the token limit while thinking, so the reply was written again with thinking off. This is the thinking that was cut off.)';
+const cutOffNote = (limit: number | undefined) =>
+  `(The model used up ${limit ? `all ${limit} tokens of "Max tokens per message"` : 'the token limit of the server'} while thinking, so the reply was written again with thinking off. This is the thinking that was cut off.)`;
 const PLACEHOLDER = /<optional (?:writing )?instruction>/gi;
 const MENTION = /^@(.+?)#(\d+)(?=\s|$)\s*/;
 const IMAGE_TEMPERATURE = 0.6;
@@ -217,8 +219,9 @@ export class ChatService {
     if (!model) return fail(new Error('No model selected. Open Settings and choose one, or load a model in the server.'));
     const contextTokens = await context.tokens(model);
     // -1 means no limit: nothing is sent, and a quarter of the context (at most 2048 tokens) is kept free for the reply.
-    const limit = character.maxTokensPerMessage === -1 ? undefined : character.maxTokensPerMessage || 500;
-    const responseTokens = limit ?? Math.min(Math.floor(contextTokens / 4), 2048);
+    const limit = current.ignoreCharacterLimits || character.maxTokensPerMessage === -1 ? undefined : character.maxTokensPerMessage || 500;
+    const reserve = limitOr(current.unlimitedReplyReserve, CORE_LIMIT_DEFAULTS.unlimitedReplyReserve, CORE_LIMIT_FIELDS[0]);
+    const responseTokens = limit ?? Math.min(Math.floor(contextTokens / 4), reserve);
 
     const controller = new AbortController();
     this.running.set(threadId, controller);
@@ -296,7 +299,7 @@ export class ChatService {
     const thought =
       meta.reasoning?.trim() ||
       /^\s*<think>([\s\S]*?)<\/think>/i.exec(written)?.[1].trim() ||
-      (cutOffThought.trim() ? `${CUT_OFF_NOTE}\n\n${cutOffThought.trim()}` : '');
+      (cutOffThought.trim() ? `${cutOffNote(limit)}\n\n${cutOffThought.trim()}` : '');
     if (!text) {
       const keepThought = thought !== '';
       if (keepThought) {

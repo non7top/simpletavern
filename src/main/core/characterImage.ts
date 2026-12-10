@@ -1,5 +1,6 @@
 import { DEFAULT_AVATAR_INSTRUCTION } from '../../shared/characterDescriptionPrompt';
 import { buildImageRequest } from '../../shared/imagePrompt';
+import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS, limitOr } from '../../shared/limits';
 import type { GenerateCharacterImageInput } from '../../shared/types';
 import { runCleanPrompt } from './characterDescription';
 import type { ContextInfo } from './context';
@@ -8,7 +9,6 @@ import type { SettingsService } from './settings';
 import { generateSwarmImage, recommendSwarmStyle, type SwarmImage } from './swarm';
 
 const IMAGE_PROMPT_TEMPERATURE = 0.6;
-const IMAGE_PROMPT_MAX_TOKENS = 1000;
 
 function formatStyleHint(style: 'natural' | 'tags' | 'custom', customInstruction: string): string {
   if (style === 'custom' && customInstruction.trim()) return customInstruction.trim();
@@ -73,7 +73,7 @@ export async function generateCharacterImage(
       model,
       messages: buildAvatarPromptMessages(input, styleHint),
       temperature: IMAGE_PROMPT_TEMPERATURE,
-      maxTokens: IMAGE_PROMPT_MAX_TOKENS,
+      maxTokens: limitOr(current.imagePromptTokens, CORE_LIMIT_DEFAULTS.imagePromptTokens, CORE_LIMIT_FIELDS[1]),
       emptyError: 'The model returned an empty image prompt.',
     });
   } else if (prompt) {

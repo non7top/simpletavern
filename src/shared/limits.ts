@@ -1,0 +1,53 @@
+// Every number that caps or sizes a generation, with its default. The Settings dialog edits all of them.
+export const CORE_LIMIT_DEFAULTS = {
+  // Context kept free for the reply when a character has no token limit (a quarter of the context at most).
+  unlimitedReplyReserve: 2048,
+  // Tokens the model may use to write the prompt for a character picture.
+  imagePromptTokens: 4000,
+};
+
+export const SUMMARY_LIMIT_DEFAULTS = {
+  triggerRatio: 0.6,
+  keepRecent: 6,
+  chunkTokens: 1200,
+  level2After: 6,
+  summaryTokens: 4000,
+  mergedSummaryTokens: 4000,
+};
+
+export const LOREBOOK_LIMIT_DEFAULTS = { scanMessages: 6, maxTokens: 800 };
+
+export interface LimitField {
+  key: string;
+  label: string;
+  hint: string;
+  min: number;
+  max: number;
+  step: number;
+}
+
+export const CORE_LIMIT_FIELDS: LimitField[] = [
+  { key: 'unlimitedReplyReserve', label: 'Reply space for characters with no token limit', hint: 'Context kept free for the reply, at most a quarter of the context size. Only used when "Max tokens per message" is -1.', min: 256, max: 100000, step: 256 },
+  { key: 'imagePromptTokens', label: 'Tokens for a character picture prompt', hint: 'Thinking counts too. Raise it if a reasoning model runs out before writing the prompt.', min: 128, max: 100000, step: 128 },
+];
+
+export const SUMMARY_LIMIT_FIELDS: LimitField[] = [
+  { key: 'triggerRatio', label: 'Summarize when the unsummarized chat fills this share of the context', hint: '0.6 means 60 percent.', min: 0.1, max: 1, step: 0.05 },
+  { key: 'keepRecent', label: 'Newest messages never summarized', hint: 'These stay in the prompt as they are.', min: 0, max: 200, step: 1 },
+  { key: 'chunkTokens', label: 'Tokens of chat summarized at a time', hint: 'The size of one block of old messages sent to the summarizing model.', min: 200, max: 100000, step: 100 },
+  { key: 'level2After', label: 'Summaries merged into one after', hint: 'How many short summaries pile up before they are merged.', min: 2, max: 100, step: 1 },
+  { key: 'summaryTokens', label: 'Tokens for a summary', hint: 'Thinking counts too.', min: 64, max: 100000, step: 64 },
+  { key: 'mergedSummaryTokens', label: 'Tokens for a merged summary', hint: 'Thinking counts too.', min: 64, max: 100000, step: 64 },
+];
+
+export const LOREBOOK_LIMIT_FIELDS: LimitField[] = [
+  { key: 'scanMessages', label: 'Newest messages scanned for lore triggers', hint: 'Entries whose triggers appear in these messages are added to the prompt.', min: 1, max: 200, step: 1 },
+  { key: 'maxTokens', label: 'Tokens of lore added to a prompt', hint: 'More matching entries than this are dropped.', min: 100, max: 100000, step: 100 },
+];
+
+// A saved value that is missing, not a number or out of range falls back to the default.
+export function limitOr(value: unknown, fallback: number, field?: Pick<LimitField, 'min' | 'max'>): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  if (field && (value < field.min || value > field.max)) return fallback;
+  return value;
+}

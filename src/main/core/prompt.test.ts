@@ -56,6 +56,14 @@ describe('character form values in the prompt', () => {
     expect(await system((data) => { data.character.maxParagraphCountPerMessage = 0; })).not.toContain('paragraphs per message');
   });
 
+  it('leaves out the paragraph limit when Settings ignore the character limits', async () => {
+    const text = await system((data) => {
+      data.character.maxParagraphCountPerMessage = 3;
+      data.settings = { ...data.settings, ignoreCharacterLimits: true };
+    });
+    expect(text).not.toContain('paragraphs per message');
+  });
+
   it('uses the character user name and description, and a thread override wins', async () => {
     const text = await system((data) => { data.character.userCharacter = { name: 'Rex', roleInstruction: 'A knight.', avatar: {} }; });
     expect(text).toContain('The user is called Rex. A knight.');
@@ -135,6 +143,58 @@ describe('writing as the user or the narrator', () => {
     data.messages[0].characterId = 2;
     expect(toHistory({ ...data, transcript: true }, 'Sam')[0].content.startsWith('Character 2: ')).toBe(false);
     expect(toHistory(data, 'Sam')[0].content.startsWith('Character 2: ')).toBe(true);
+  });
+});
+
+describe('a chat where several characters speak', () => {
+  const withGuest = (change: (data: PromptInput) => void = () => undefined) => {
+    const data = input();
+    data.messages[0].characterId = 2;
+    data.messages[0].message = 'Guest thinks: she is hiding the key.';
+    change(data);
+    return data;
+  };
+
+  it('sends the chat as one transcript with a label on every line and starts the reply as the speaker', async () => {
+    const prompt = await assemblePrompt(host(), withGuest());
+    expect(prompt.messages.map((message) => message.role)).toEqual(['system', 'user', 'assistant']);
+    const [system, turn, start] = prompt.messages;
+    expect(system.content).toContain('You are Character 1 in a roleplay with Sam and other characters');
+    expect(system.content).toContain('the character you play: You are character 1');
+    expect(turn.content.startsWith('Chat so far:')).toBe(true);
+    expect(turn.content).toContain('[[Character 2]]: Guest thinks: she is hiding the key.');
+    expect(turn.content).toContain('[[Character 1]]: ');
+    expect(turn.content).toContain('Write the next message from Character 1.');
+    expect(start).toEqual({ role: 'assistant', content: '[[Character 1]]:' });
+    expect(prompt.stop).toEqual(['\n\n[[', '\n[[']);
+  });
+
+  it('leaves out what another character only thought, and keeps the speaker own thoughts', async () => {
+    const data = withGuest((candidate) => {
+      candidate.messages[0].message = '[She is hiding the key,] Guest thought. *Guest smiles* "Welcome."';
+    });
+    const turn = (await assemblePrompt(host(), data)).messages[1].content;
+    expect(turn).toContain('[[Character 2]]: *Guest smiles* "Welcome."');
+    expect(turn).not.toContain('hiding the key');
+    const own = withGuest((candidate) => {
+      candidate.messages[0].characterId = 1;
+      candidate.messages[0].message = '[I will not say,] Character 1 thought. "Hmm."';
+    });
+    expect(toHistory(own, 'Sam')[0].content).toContain('I will not say');
+  });
+
+  it('keeps the instruction and the character reminder', async () => {
+    const prompt = await assemblePrompt(host(), withGuest((data) => { data.instruction = 'laughs'; }));
+    expect(prompt.messages[1].content).toContain('Write the next message from Character 1, following this instruction: laughs.');
+    expect(prompt.messages[1].content).toContain('Stay in character.');
+  });
+
+  it('does not change a chat where only one character has spoken, or ignores a hidden guest message', async () => {
+    const alone = await assemblePrompt(host(), input());
+    expect(alone.messages.at(-1)?.role).not.toBe('assistant');
+    expect(alone.stop).toEqual([]);
+    const hidden = await assemblePrompt(host(), withGuest((data) => { data.messages[0].hiddenFrom = ['ai']; }));
+    expect(hidden.stop).toEqual([]);
   });
 });
 

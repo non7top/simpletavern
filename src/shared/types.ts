@@ -161,6 +161,11 @@ export interface Settings {
   // How the narrator is asked to write the prompt of /image: 'auto' follows the image model's type, 'custom' uses imagePromptCustom.
   imagePromptStyle: ImagePromptStyle;
   imagePromptCustom: string;
+  // Send no token limit and no paragraph limit, whatever the character card says.
+  ignoreCharacterLimits: boolean;
+  // See shared/limits.ts.
+  unlimitedReplyReserve: number;
+  imagePromptTokens: number;
   addonsEnabled: Record<string, boolean>;
   addonSettings: Record<string, Record<string, unknown>>;
 }

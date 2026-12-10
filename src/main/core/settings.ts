@@ -1,3 +1,4 @@
+import { CORE_LIMIT_DEFAULTS } from '../../shared/limits';
 import type { Settings } from '../../shared/types';
 import type { Store } from './store';
 
@@ -13,6 +14,8 @@ export const DEFAULT_SETTINGS: Settings = {
   imageModel: '',
   imagePromptStyle: 'auto',
   imagePromptCustom: '',
+  ignoreCharacterLimits: false,
+  ...CORE_LIMIT_DEFAULTS,
   addonsEnabled: {},
   addonSettings: {},
 };

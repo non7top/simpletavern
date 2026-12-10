@@ -165,8 +165,9 @@ describe('chat service', () => {
     expect(last?.characterId).toBe(2);
     expect(last?.instruction).toBeNull();
     expect(last?.message).toBe('Guest line.');
-    expect(requests[0].messages.at(-1)?.content).toContain('as Character 2');
-    expect(requests[0].messages.at(-1)?.content).not.toContain('optional');
+    expect(requests[0].messages.at(-1)?.content).toBe('[[Character 2]]:');
+    expect(requests[0].messages.at(-2)?.content).toContain('Write the next message from Character 2');
+    expect(requests[0].messages.at(-2)?.content).not.toContain('optional');
   });
 
   it('keeps the instruction after the mention and rejects an unknown character', async () => {
@@ -185,7 +186,8 @@ describe('chat service', () => {
     const last = store.listMessages(1).at(-1);
     expect(last?.characterId).toBe(2);
     expect(last?.variants).toHaveLength(2);
-    expect(requests[1].messages.at(-1)?.content).toContain('as Character 2');
+    expect(requests[1].messages.at(-1)?.content).toBe('[[Character 2]]:');
+    expect(requests[1].messages.at(-2)?.content).toContain('Write the next message from Character 2');
   });
 
   it('removes the empty reply and the error is thrown when the server fails', async () => {
@@ -323,6 +325,18 @@ describe('chat service', () => {
     await chat.regenerate(1);
     expect('max_tokens' in requests[0]).toBe(false);
     expect(readGeneration(store.listMessages(1).at(-1)?.customData)?.maxTokens).toBe(-1);
+  });
+
+  it('sends no max_tokens when Settings ignore the character limits, whatever the card says', async () => {
+    const { store, chat, requests, settings } = setup(() => sseBody('Ok.'));
+    const character = store.getCharacter(1);
+    if (!character) throw new Error('fixture missing');
+    store.saveCharacter({ ...character, maxTokensPerMessage: 500 });
+    await chat.regenerate(1);
+    expect('max_tokens' in requests[0]).toBe(true);
+    settings.save({ ignoreCharacterLimits: true });
+    await chat.regenerate(1);
+    expect('max_tokens' in requests[1]).toBe(false);
   });
 
   it('strips a leading think block', async () => {

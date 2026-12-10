@@ -1,3 +1,4 @@
+import { limitOr, SUMMARY_LIMIT_DEFAULTS } from '../../shared/limits';
 import { userNameFor } from '../../shared/names';
 import type { Message } from '../../shared/types';
 import type { AddonContext, AddonModule, HistoryMessage } from '../../main/addons/api';
@@ -11,14 +12,7 @@ import {
   pickChunk,
 } from './logic';
 
-export const DEFAULTS = {
-  auto: true,
-  // Summarize once the unsummarized history uses more than this share of the context.
-  triggerRatio: 0.6,
-  keepRecent: 6,
-  chunkTokens: 1200,
-  level2After: 6,
-};
+export const DEFAULTS = { auto: true, ...SUMMARY_LIMIT_DEFAULTS };
 
 const SUMMARY_PROMPT =
   'Summarize the conversation segment below as a compact third-person account. Keep names, events, decisions, ' +
@@ -58,7 +52,7 @@ async function summarizeOnce(context: AddonContext, threadId: number, force: boo
       { role: 'system', content: SUMMARY_PROMPT },
       { role: 'user', content: `${earlier ? `Earlier story:\n${earlier.text}\n\n` : ''}Summaries to merge, oldest first:\n\n${level1Pending.map((entry) => entry.text).join('\n\n')}` },
     ];
-    const text = (await context.llm.chat('background', prompt, { temperature: 0.3, maxTokens: 500 })).trim();
+    const text = (await context.llm.chat('background', prompt, { temperature: 0.3, maxTokens: limitOr(settings.mergedSummaryTokens, SUMMARY_LIMIT_DEFAULTS.mergedSummaryTokens) })).trim();
     if (!text) return false;
     writeSummary(context, last.messageId, 2, text);
     return true;
@@ -74,7 +68,7 @@ async function summarizeOnce(context: AddonContext, threadId: number, force: boo
     { role: 'system', content: SUMMARY_PROMPT },
     { role: 'user', content: `${previous ? `Story so far:\n${previous}\n\n` : ''}Segment to summarize:\n\n${transcript(segment)}` },
   ];
-  const text = (await context.llm.chat('background', prompt, { temperature: 0.3, maxTokens: 400 })).trim();
+  const text = (await context.llm.chat('background', prompt, { temperature: 0.3, maxTokens: limitOr(settings.summaryTokens, SUMMARY_LIMIT_DEFAULTS.summaryTokens) })).trim();
   if (!text) return false;
   writeSummary(context, segment[segment.length - 1].id, 1, text);
   return true;

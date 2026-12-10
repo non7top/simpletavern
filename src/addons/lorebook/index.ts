@@ -1,8 +1,9 @@
+import { LOREBOOK_LIMIT_DEFAULTS } from '../../shared/limits';
 import type { AddonModule } from '../../main/addons/api';
 import { estimateTokens } from '../../main/core/tokens';
 import { entriesForThread, matchEntries, parseLore } from './logic';
 
-export const DEFAULTS = { scanMessages: 6, maxTokens: 800 };
+export const DEFAULTS = LOREBOOK_LIMIT_DEFAULTS;
 const MAX_TEXT = 4000;
 const MAX_TRIGGERS = 40;
 const MAX_TRIGGER = 80;
