@@ -97,7 +97,6 @@ function LookupDialog({ threadId, onClose }: SlotProps['tools.dialog']) {
         setLoadingSource(false);
       }
       setSource(fetched);
-      await distill(candidate, fetched);
     });
   };
 
@@ -170,6 +169,7 @@ function LookupDialog({ threadId, onClose }: SlotProps['tools.dialog']) {
               <div>Lorebook entries: edit, untick what you do not want</div>
               <div className="lookup-entries">
                 {writing && <p className="hint">Writing...</p>}
+                {!writing && drafts.length === 0 && <p className="hint">Nothing written yet. Check the source text and the instruction below, then press "Write entries from the source".</p>}
                 {drafts.map((draft, index) => (
                   <div key={index} className="summary">
                     <div className="row">
@@ -194,12 +194,12 @@ function LookupDialog({ threadId, onClose }: SlotProps['tools.dialog']) {
           </div>
           {note && <p className="hint">{note}</p>}
           <label>
-            Instruction for the model: say what to focus on, then write again
+            Instruction for the model: say what to focus on, then write the entries
             <textarea className="lookup-instruction" value={instruction} rows={3} onChange={(event) => setInstruction(event.target.value)} />
           </label>
           <div className="row">
             <button type="button" disabled={working || !source.trim()} onClick={() => void run(() => distill(picked, source))}>
-              {writing ? 'Writing...' : 'Write again from the source'}
+              {writing ? 'Writing...' : drafts.length ? 'Write again from the source' : 'Write entries from the source'}
             </button>
             <button
               type="button"
