@@ -119,6 +119,8 @@ export async function assemblePrompt(host: AddonHost, input: PromptInput): Promi
   // Another character's messages sent as the assistant's own turns get continued as if they were this character's, thoughts and ideas included.
   const crowded = input.kind === 'ai' && input.messages.some((message) => message.characterId > 0 && message.characterId !== character.id && !message.hiddenFrom?.includes('ai') && (message.message ?? '').trim() !== '');
   const transcript = asUser || asImage || input.kind === 'narrator' || crowded;
+  const narrated = input.messages.some((message) => message.characterId === -2 && !message.hiddenFrom?.includes('ai') && (message.message ?? '').trim() !== '');
+  const aware = input.kind === 'ai' && (crowded || narrated);
   const roleText = character.roleInstruction ?? '';
   // In a chat without a user the prompt never names one, so the model does not try to write one into the scene.
   const noUser = input.thread.withoutUser === true && !asUser;
@@ -132,6 +134,12 @@ export async function assemblePrompt(host: AddonHost, input: PromptInput): Promi
   const base: PromptSection[] = [
     transcript ? { id: 'core:impersonate', text: intro, position: 'system', priority: 0 } : { id: 'core:role', text: roleText, position: 'system', priority: 0 },
     ...(transcript ? [{ id: 'core:role', text: roleText ? `About ${character.name}${asUser ? ', the other character' : crowded ? ', the character you play' : ''}: ${roleText}` : '', position: 'system' as const, priority: 5 }] : []),
+    {
+      id: 'core:awareness',
+      text: aware ? `What the Narrator describes, and what the other characters say and do in front of ${character.name}, is happening around ${character.name}. ${character.name} notices it and reacts in character. Only the private thoughts of others are hidden.` : '',
+      position: 'system',
+      priority: 6,
+    },
     { id: 'core:writing', text: asImage ? '' : writingInstructionText(character.generalWritingInstructions, maxParagraphs), position: 'system', priority: 10 },
     {
       id: 'core:user',

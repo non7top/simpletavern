@@ -198,6 +198,33 @@ describe('a chat where several characters speak', () => {
   });
 });
 
+describe('awareness of the surroundings', () => {
+  const line = 'is happening around Character 1';
+
+  it('tells a character it notices the narrator and the other characters, but only when there are any', async () => {
+    const plain = (await assemblePrompt(host(), input())).messages[0].content;
+    expect(plain).not.toContain(line);
+    const narrated = input();
+    narrated.messages[0].characterId = -2;
+    expect((await assemblePrompt(host(), narrated)).messages[0].content).toContain(line);
+    const crowd = input();
+    crowd.messages[0].characterId = 2;
+    const text = (await assemblePrompt(host(), crowd)).messages[0].content;
+    expect(text).toContain(line);
+    expect(text).toContain('Only the private thoughts of others are hidden.');
+  });
+
+  it('is not added when the narrator writes or the narrator message is hidden', async () => {
+    const writing = input({ kind: 'narrator' });
+    writing.messages[0].characterId = -2;
+    expect((await assemblePrompt(host(), writing)).messages[0].content).not.toContain(line);
+    const hidden = input();
+    hidden.messages[0].characterId = -2;
+    hidden.messages[0].hiddenFrom = ['ai'];
+    expect((await assemblePrompt(host(), hidden)).messages[0].content).not.toContain(line);
+  });
+});
+
 describe('a chat without a user', () => {
   const alone = (change: (data: PromptInput) => void = () => undefined) => {
     const data = input();
