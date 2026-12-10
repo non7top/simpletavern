@@ -213,9 +213,10 @@ export async function chatStream(config: LlmConfig, request: ChatRequest, onDelt
   }
 }
 
-export async function chatOnce(config: LlmConfig, request: ChatRequest, fetchImpl: Fetch = fetch): Promise<string> {
+export async function chatOnce(config: LlmConfig, request: ChatRequest, fetchImpl: Fetch = fetch, meta: ChatMeta = {}): Promise<string> {
   const response = await open(config, request, false, fetchImpl);
-  const json = (await response.json()) as { choices?: { message?: { content?: string | null } }[] };
+  const json = (await response.json()) as { choices?: { message?: { content?: string | null }; finish_reason?: string | null }[] };
+  meta.finishReason = json.choices?.[0]?.finish_reason ?? null;
   return json.choices?.[0]?.message?.content ?? '';
 }
 

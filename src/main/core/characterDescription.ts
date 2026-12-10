@@ -1,11 +1,11 @@
 import { DEFAULT_DESCRIPTION_INSTRUCTION } from '../../shared/characterDescriptionPrompt';
 import type { GenerateDescriptionInput } from '../../shared/types';
 import type { ContextInfo } from './context';
-import { type ChatMsg, chatOnce, stripThinking } from './llm';
+import { type ChatMeta, type ChatMsg, chatOnce, stripThinking } from './llm';
 import type { SettingsService } from './settings';
 
 const DESCRIPTION_TEMPERATURE = 0.7;
-const DESCRIPTION_MAX_TOKENS = 1500;
+const DESCRIPTION_MAX_TOKENS = 4000;
 
 const cleanReply = (text: string): string => {
   if (/^\s*<think>/i.test(text) && !/<\/think>/i.test(text)) return '';
@@ -41,20 +41,29 @@ export function buildDescriptionMessages(input: GenerateDescriptionInput): ChatM
   ];
 }
 
-// Runs a single-turn chat completion, stripping <think> blocks and retrying once without thinking if empty.
+// Runs a single-turn chat completion, stripping <think> blocks and retrying once without thinking if empty or cut off.
 export async function runCleanPrompt(
   deps: { settings: Pick<SettingsService, 'get'>; context: Pick<ContextInfo, 'config'>; fetchImpl?: typeof fetch },
   options: { model: string; messages: ChatMsg[]; temperature: number; maxTokens: number; emptyError: string },
 ): Promise<string> {
   const current = deps.settings.get();
   const config = deps.context.config();
-  const ask = (reasoningEffort?: 'none') =>
-    chatOnce(config, { model: options.model, messages: options.messages, temperature: options.temperature, maxTokens: options.maxTokens, reasoningEffort }, deps.fetchImpl);
+  const ask = async (reasoningEffort?: 'none') => {
+    const meta: ChatMeta = {};
+    const text = await chatOnce(
+      config,
+      { model: options.model, messages: options.messages, temperature: options.temperature, maxTokens: options.maxTokens, reasoningEffort },
+      deps.fetchImpl,
+      meta,
+    );
+    return { reply: cleanReply(text), cutOff: meta.finishReason === 'length' };
+  };
 
-  let reply = cleanReply(await ask(current.thinking === 'off' ? 'none' : undefined));
-  if (!reply && current.thinking !== 'off') reply = cleanReply(await ask('none'));
-  if (!reply) throw new Error(options.emptyError);
-  return reply;
+  let result = await ask(current.thinking === 'off' ? 'none' : undefined);
+  if ((!result.reply || result.cutOff) && current.thinking !== 'off') result = await ask('none');
+  if (result.cutOff) throw new Error('The model hit its token limit before finishing the reply. Turn thinking off or use a model with a larger output limit.');
+  if (!result.reply) throw new Error(options.emptyError);
+  return result.reply;
 }
 
 // Generates a character description with the active chat model (falling back to the loaded server model).

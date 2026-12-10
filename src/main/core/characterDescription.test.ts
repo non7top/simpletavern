@@ -87,6 +87,36 @@ describe('generateCharacterDescription', () => {
     expect(bodies[1].reasoning_effort).toBe('none');
   });
 
+  it('retries without thinking when thinking used up the token budget', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetchImpl = (async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      bodies.push(body);
+      const cut = body.reasoning_effort !== 'none';
+      return new Response(JSON.stringify({ choices: [{ message: { content: cut ? 'A half-written desc' : 'A full description.' }, finish_reason: cut ? 'length' : 'stop' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const text = await generateCharacterDescription({ settings: settingsOf(), context: contextOf(), fetchImpl }, { prompt: 'archivist' });
+    expect(text).toBe('A full description.');
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0].max_tokens).toBeGreaterThanOrEqual(4000);
+  });
+
+  it('errors instead of returning a reply that is still cut off', async () => {
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify({ choices: [{ message: { content: 'A half-written desc' }, finish_reason: 'length' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+
+    await expect(
+      generateCharacterDescription({ settings: settingsOf({ thinking: 'off' }), context: contextOf(), fetchImpl }, { prompt: 'archivist' }),
+    ).rejects.toThrow(/token limit/);
+  });
+
   it('respects thinking off on the first call and errors when still empty', async () => {
     const bodies: Record<string, unknown>[] = [];
     const fetchImpl = (async (_url, init) => {
