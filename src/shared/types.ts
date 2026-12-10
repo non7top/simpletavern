@@ -368,6 +368,7 @@ export interface SimpletavernApi {
   chat: {
     send: (threadId: number, text: string) => Promise<void>;
     regenerate: (threadId: number, mode?: 'retry' | 'reply') => Promise<void>;
+    continueMessage: (threadId: number) => Promise<void>;
     stop: (threadId: number) => Promise<void>;
     isGenerating: (threadId: number) => Promise<boolean>;
     contextUsage: (threadId: number) => Promise<ContextUsage>;

@@ -358,6 +358,33 @@ describe('chat service', () => {
     expect(unlimited.replyTokens).toBe(1024);
   });
 
+  it('continues the newest message in place, with its text as the start of the model reply', async () => {
+    let calls = 0;
+    const { store, chat, requests } = setup(() => sseBody(calls++ === 0 ? 'Hello there' : ' and more.'));
+    await chat.send(1, 'Hi!');
+    const before = store.listMessages(1);
+    await chat.continueMessage(1);
+    const after = store.listMessages(1);
+    expect(after).toHaveLength(before.length);
+    expect(after.at(-1)?.message).toBe('Hello there and more.');
+    expect(requests[1].messages.at(-1)).toEqual({ role: 'assistant', content: 'Hello there' });
+  });
+
+  it('continues a narrator message after its label and keeps the old text when the model adds nothing', async () => {
+    let calls = 0;
+    const { store, chat, requests } = setup(() => sseBody(calls++ === 0 ? 'Rain falls.' : ''));
+    await chat.send(1, '/nar storm');
+    await expect(chat.continueMessage(1)).rejects.toThrow(/nothing to add/);
+    expect(requests[1].messages.at(-1)).toEqual({ role: 'assistant', content: '[[Narrator]]: Rain falls.' });
+    expect(store.listMessages(1).at(-1)?.message).toBe('Rain falls.');
+  });
+
+  it('refuses to continue while a reply is being written or when there is no message', async () => {
+    const { store, chat } = setup(() => sseBody('Ok.'));
+    for (const message of store.listMessages(1)) store.deleteMessage(message.id);
+    await expect(chat.continueMessage(1)).rejects.toThrow(/no message to continue/);
+  });
+
   it('strips a leading think block', async () => {
     const { store, chat } = setup(() => sseBody('<think>hidden', ' thoughts</think>', 'Visible.'));
     await chat.send(1, 'Hi!');

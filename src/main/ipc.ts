@@ -507,6 +507,10 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     writable();
     return chat.regenerate(num(threadId), mode === 'retry' ? 'retry' : 'reply');
   });
+  handle('chat:continue', (threadId) => {
+    writable();
+    return chat.continueMessage(num(threadId));
+  });
   handle('chat:stop', (threadId) => chat.stop(num(threadId)));
   handle('chat:is-generating', (threadId) => chat.isGenerating(num(threadId)));
   handle('chat:context-usage', (threadId) => chat.contextUsage(num(threadId)));

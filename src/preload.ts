@@ -54,6 +54,7 @@ const api: SimpletavernApi = {
     send: call('chat:send'),
     regenerate: call('chat:regenerate'),
     stop: call('chat:stop'),
+    continueMessage: call('chat:continue'),
     isGenerating: call('chat:is-generating'),
     contextUsage: call('chat:context-usage'),
   },

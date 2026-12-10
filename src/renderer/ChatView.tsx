@@ -179,6 +179,7 @@ export default function ChatView({ thread, character, characters, settings, refr
                 onEdit={(id, text) => void api.messages.edit(id, text).catch((error) => onNotice(errorText(error)))}
                 onDelete={(id) => void api.messages.delete(id).catch((error) => onNotice(errorText(error)))}
                 onRetry={(mode) => void run(() => api.chat.regenerate(thread.id, mode))}
+                onContinue={() => void run(() => api.chat.continueMessage(thread.id))}
                 onSwipe={(id, direction) => void api.messages.swipe(id, direction)}
                 onShowContext={setContextFor}
                 onGenerateImage={(id, prompt) => api.images.generate(id, prompt).catch((error) => onNotice(errorText(error)))}

@@ -22,6 +22,8 @@ export interface PromptInput {
   instruction: string;
   // What the narrator is asked to write for an 'image' generation.
   imageInstruction?: string;
+  // The text of the message being continued: the reply starts as if the model had already written it.
+  continueText?: string;
 }
 
 export interface AssembledPrompt {
@@ -100,6 +102,7 @@ export async function assemblePrompt(host: AddonHost, input: PromptInput): Promi
   const { character, settings } = input;
   const userName = userNameFor(input.thread, character, settings.userName);
   const maxParagraphs = settings.ignoreCharacterLimits ? 0 : character.maxParagraphCountPerMessage;
+  const continueText = input.continueText?.trimEnd() ?? '';
   const userDescription = userDescriptionFor(input.thread, character);
   const userReminder = userReminderFor(input.thread, character);
   const context: PromptContext = {
@@ -194,14 +197,15 @@ export async function assemblePrompt(host: AddonHost, input: PromptInput): Promi
   if (transcript) {
     const chat = history.map((message) => `[[${message.name}]]: ${message.content}`).join('\n\n');
     messages.push({ role: 'user', content: ['Chat so far:', chat || '(nothing has been said yet)', '---', ...noteTexts, task].join('\n\n') });
-    if (prefill) messages.push({ role: 'assistant', content: prefill });
+    if (prefill) messages.push({ role: 'assistant', content: continueText ? `${prefill} ${continueText}` : prefill });
   } else {
     const body: ChatMsg[] = history.map((message) => ({ role: message.role, content: message.content }));
     const notes: ChatMsg[] = noteTexts.map((text) => ({ role: 'system', content: text }));
     if (body.length) body.splice(body.length - 1, 0, ...notes);
     else body.push(...notes);
     messages.push(...body);
-    if (tail) messages.push({ role: 'system', content: tail });
+    if (continueText) messages.push({ role: 'assistant', content: continueText });
+    else if (tail) messages.push({ role: 'system', content: tail });
   }
 
   const macro = (text: string) => applyMacros(text, character.name, userName);

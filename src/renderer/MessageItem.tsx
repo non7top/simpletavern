@@ -29,6 +29,7 @@ interface Props {
   onEdit: (id: number, text: string) => void;
   onDelete: (id: number) => void;
   onRetry: (mode: 'retry' | 'reply') => void;
+  onContinue: () => void;
   onSwipe: (id: number, direction: -1 | 1) => void;
   onShowContext: (message: Message) => void;
   onGenerateImage: (messageId: number, prompt: string) => Promise<void>;
@@ -207,6 +208,11 @@ export default function MessageItem(props: Props) {
             {isLast && (speaker.kind !== 'user' || message.instruction || generation) && (
               <button type="button" className="btn-plain" disabled={busy} title={speaker.kind === 'user' ? 'Write this message again' : undefined} onClick={() => props.onRetry('retry')}>
                 Retry
+              </button>
+            )}
+            {isLast && (speaker.kind !== 'user' || message.instruction || generation) && (
+              <button type="button" className="btn-plain" disabled={busy} title="Write more of this message, from where it ends" onClick={props.onContinue}>
+                Continue
               </button>
             )}
             <button

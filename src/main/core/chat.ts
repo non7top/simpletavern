@@ -228,6 +228,34 @@ export class ChatService {
     );
   }
 
+  // Writes more of the newest message, from where it ends, in the same version of it. Stop keeps what was added so far.
+  async continueMessage(threadId: number): Promise<void> {
+    const { store } = this.deps;
+    if (this.running.has(threadId)) throw new Error('A reply is already being written in this thread');
+    if (!store.getThread(threadId)) throw new Error('Thread not found');
+    const last = store.listMessages(threadId).at(-1);
+    if (!last || !last.message.trim()) throw new Error('There is no message to continue');
+    this.stopped.delete(threadId);
+    const original = last.message;
+    const kind: GenerationKind = last.characterId === -2 ? 'narrator' : last.characterId === -1 ? 'user' : 'ai';
+    await this.generate(
+      threadId,
+      last.id,
+      kind,
+      last.instruction ?? '',
+      () => {
+        const current = store.getMessage(last.id);
+        if (current) {
+          current.message = original;
+          store.saveMessage(current);
+        }
+      },
+      last.characterId > 0 ? last.characterId : undefined,
+      undefined,
+      original,
+    );
+  }
+
   // A failed picture keeps the message, which has a Draw button for each prompt.
   private async drawPrompts(threadId: number, messageId: number): Promise<void> {
     const { store, emit } = this.deps;
@@ -245,7 +273,7 @@ export class ChatService {
     if (failure) throw new Error(`The image prompts were written, but drawing failed: ${failure instanceof Error ? failure.message : String(failure)}`);
   }
 
-  private async generate(threadId: number, targetId: number, kind: GenerationKind, instruction: string, undo: () => void, speakerId?: number, image?: { count: number; instruction: string }): Promise<void> {
+  private async generate(threadId: number, targetId: number, kind: GenerationKind, instruction: string, undo: () => void, speakerId?: number, image?: { count: number; instruction: string }, continueFrom?: string): Promise<void> {
     const { store, host, settings, context, emit, failures } = this.deps;
     const fail = (error: unknown, discard = true): never => {
       if (discard) undo();
@@ -266,7 +294,7 @@ export class ChatService {
 
     const controller = new AbortController();
     this.running.set(threadId, controller);
-    let written = '';
+    let written = continueFrom ?? '';
     let lastEmit = 0;
     let startedAt = Date.now();
     let firstAt: number | null = null;
@@ -299,6 +327,7 @@ export class ChatService {
         kind,
         instruction,
         imageInstruction: image?.instruction,
+        continueText: continueFrom,
       });
       usedIds = prompt.historyIds;
       usedBrief = prompt.brief;
@@ -322,7 +351,7 @@ export class ChatService {
       // A reasoning model can spend the whole token budget thinking and send no reply; try once more without thinking.
       if (!stripThinking(written) && meta.finishReason === 'length' && (meta.reasoning?.length ?? 0) > 0 && current.thinking !== 'off' && !controller.signal.aborted) {
         cutOffThought = meta.reasoning ?? '';
-        written = '';
+        written = continueFrom ?? '';
         chunks = 0;
         firstAt = null;
         meta.reasoning = '';
@@ -341,6 +370,12 @@ export class ChatService {
       meta.reasoning?.trim() ||
       /^\s*<think>([\s\S]*?)<\/think>/i.exec(written)?.[1].trim() ||
       (cutOffThought.trim() ? `${cutOffNote(limit)}\n\n${cutOffThought.trim()}` : '');
+    if (continueFrom !== undefined && text.trim() === continueFrom.trim()) {
+      if (failure) return fail(failure, false);
+      emit('thread-changed', threadId);
+      if (controller.signal.aborted) return;
+      throw new Error(`The model had nothing to add to this message (finish reason: ${meta.finishReason ?? 'none'}).`);
+    }
     if (!text) {
       const keepThought = thought !== '';
       if (keepThought) {
