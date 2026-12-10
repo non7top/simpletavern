@@ -1,7 +1,7 @@
 import { LOREBOOK_LIMIT_DEFAULTS } from '../../shared/limits';
 import type { AddonModule } from '../../main/addons/api';
 import { estimateTokens } from '../../main/core/tokens';
-import { bookKey, entriesForThread, linkedBooks, matchEntries, parseLore } from './logic';
+import { bookKey, entriesForThread, linkedBooks, parseLore, rankEntries } from './logic';
 
 export const DEFAULTS = LOREBOOK_LIMIT_DEFAULTS;
 const MAX_TEXT = 4000;
@@ -103,15 +103,14 @@ export const lorebook: AddonModule = {
       promptSections: (prompt) => {
         const settings = context.settings.get(DEFAULTS);
         const available = entriesForThread(entries(), prompt.thread, prompt.character);
-        const recent = prompt.messages
-          .slice(-settings.scanMessages)
-          .map((message) => message.message)
-          .join('\n');
+        const recent = prompt.messages.slice(-settings.scanMessages).map((message) => message.message);
+        const budget = Math.min(settings.maxTokens, Math.floor(prompt.contextTokens / 4));
         const chosen: typeof available = [];
         let tokens = 0;
-        for (const entry of matchEntries(available, recent)) {
-          tokens += estimateTokens(entry.text);
-          if (tokens > settings.maxTokens) break;
+        for (const entry of rankEntries(available, recent)) {
+          const cost = estimateTokens(entry.text);
+          if (tokens + cost > budget) continue;
+          tokens += cost;
           chosen.push(entry);
         }
         used.set(prompt.thread.id, chosen.map((entry) => entry.id));

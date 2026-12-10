@@ -34,8 +34,18 @@ export function entriesForThread(entries: LoreEntry[], thread: Thread, character
   return entries.filter((entry) => entry.bookId === thread.loreBookId || (entry.bookUrl !== '' && urls.has(entry.bookUrl)) || linked.has(bookKey(entry)));
 }
 
-// An entry with no triggers is always included; otherwise any trigger found in the recent text selects it.
-export function matchEntries(entries: LoreEntry[], recentText: string): LoreEntry[] {
-  const text = recentText.toLowerCase();
-  return entries.filter((entry) => entry.triggers.length === 0 || entry.triggers.some((trigger) => text.includes(trigger.toLowerCase())));
+// An entry with no triggers is always included; otherwise any trigger found in the scanned messages selects it.
+// Entries without triggers come first, then the ones whose triggers hit most often, then the ones hit in the newest message.
+// recent is the scanned messages, oldest first. The result keeps the entry order of the input for equal scores.
+export function rankEntries(entries: LoreEntry[], recent: string[]): LoreEntry[] {
+  const messages = recent.map((message) => message.toLowerCase());
+  const scored = entries.map((entry, index) => {
+    if (entry.triggers.length === 0) return { entry, index, hits: Number.MAX_SAFE_INTEGER, newest: messages.length };
+    const found = entry.triggers.map((trigger) => messages.findLastIndex((message) => message.includes(trigger.toLowerCase())));
+    return { entry, index, hits: found.filter((position) => position >= 0).length, newest: Math.max(-1, ...found) };
+  });
+  return scored
+    .filter((item) => item.hits > 0)
+    .sort((a, b) => b.hits - a.hits || b.newest - a.newest || a.index - b.index)
+    .map((item) => item.entry);
 }
