@@ -1,11 +1,20 @@
-import { DEFAULT_DESCRIPTION_INSTRUCTION } from '../../shared/characterDescriptionPrompt';
+import {
+  DEFAULT_DESCRIPTION_INSTRUCTION,
+  DEFAULT_DESCRIPTION_MAX_TOKENS,
+  MAX_DESCRIPTION_MAX_TOKENS,
+  MIN_DESCRIPTION_MAX_TOKENS,
+} from '../../shared/characterDescriptionPrompt';
 import type { GenerateDescriptionInput } from '../../shared/types';
 import type { ContextInfo } from './context';
 import { type ChatMeta, type ChatMsg, chatOnce, stripThinking } from './llm';
 import type { SettingsService } from './settings';
 
 const DESCRIPTION_TEMPERATURE = 0.7;
-const DESCRIPTION_MAX_TOKENS = 4000;
+
+function descriptionTokenLimit(requested: number | undefined): number {
+  if (requested === undefined || !Number.isFinite(requested)) return DEFAULT_DESCRIPTION_MAX_TOKENS;
+  return Math.min(MAX_DESCRIPTION_MAX_TOKENS, Math.max(MIN_DESCRIPTION_MAX_TOKENS, Math.round(requested)));
+}
 
 const cleanReply = (text: string): string => {
   if (/^\s*<think>/i.test(text) && !/<\/think>/i.test(text)) return '';
@@ -79,7 +88,7 @@ export async function generateCharacterDescription(
     model,
     messages,
     temperature: DESCRIPTION_TEMPERATURE,
-    maxTokens: DESCRIPTION_MAX_TOKENS,
+    maxTokens: descriptionTokenLimit(input.maxTokens),
     emptyError: 'The model returned an empty description.',
   });
 }

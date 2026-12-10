@@ -80,6 +80,27 @@ describe('character form', () => {
     expect(() => applyForm(base, { ...toForm(base), maxTokens: '5' })).toThrow('Max tokens');
   });
 
+  it('saves the AI generation ideas, token limit and customized instructions in the card', () => {
+    const form = { ...toForm(base), descriptionPrompt: 'grumpy clockmaker', descriptionInstruction: 'Write a terse bio.', descriptionMaxTokens: '6000', avatarPrompt: 'red scarf' };
+    const out = applyForm(base, form);
+    expect(out.aiGeneration).toEqual({ descriptionPrompt: 'grumpy clockmaker', descriptionInstruction: 'Write a terse bio.', descriptionMaxTokens: 6000, avatarPrompt: 'red scarf' });
+
+    const reopened = toForm(out);
+    expect(reopened).toMatchObject({ descriptionPrompt: 'grumpy clockmaker', descriptionInstruction: 'Write a terse bio.', descriptionMaxTokens: '6000', avatarPrompt: 'red scarf' });
+  });
+
+  it('does not store the default instructions and restores them when opened', () => {
+    const out = applyForm(base, toForm(base));
+    expect(out.aiGeneration).toEqual({ descriptionPrompt: '', descriptionMaxTokens: 4000, avatarPrompt: '' });
+    expect(toForm(out).descriptionInstruction).toBe(toForm(null).descriptionInstruction);
+    expect(toForm(null).descriptionInstruction).toContain('# Visual Description:');
+  });
+
+  it('rejects an out-of-range description token limit', () => {
+    expect(() => applyForm(base, { ...toForm(base), descriptionMaxTokens: '10' })).toThrow('Description max tokens');
+    expect(() => applyForm(base, { ...toForm(base), descriptionMaxTokens: '' })).toThrow('Description max tokens');
+  });
+
   it('rejects a missing name and out-of-range numbers', () => {
     expect(() => applyForm(base, { ...toForm(base), name: ' ' })).toThrow('name');
     expect(() => applyForm(base, { ...toForm(base), temperature: '9' })).toThrow('Temperature');

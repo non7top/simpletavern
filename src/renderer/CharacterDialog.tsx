@@ -1,5 +1,10 @@
-import { useEffect, useId, useState } from 'react';
-import { DEFAULT_AVATAR_INSTRUCTION, DEFAULT_DESCRIPTION_INSTRUCTION } from '../shared/characterDescriptionPrompt';
+import { type ReactNode, useEffect, useId, useState } from 'react';
+import {
+  DEFAULT_AVATAR_INSTRUCTION,
+  DEFAULT_DESCRIPTION_INSTRUCTION,
+  MAX_DESCRIPTION_MAX_TOKENS,
+  MIN_DESCRIPTION_MAX_TOKENS,
+} from '../shared/characterDescriptionPrompt';
 import type { Character } from '../shared/types';
 import Avatar from './Avatar';
 import { type CharacterForm, WRITING_PRESETS, applyForm, toForm } from './characterForm';
@@ -31,6 +36,7 @@ interface AiPromptFieldProps {
   onGenerate: () => void;
   error: string;
   note?: string;
+  children?: ReactNode;
 }
 
 function AiPromptField(props: AiPromptFieldProps) {
@@ -71,6 +77,7 @@ function AiPromptField(props: AiPromptFieldProps) {
         </div>
         <textarea id={instructionId} rows={props.rows} value={props.instruction} onChange={(event) => props.onInstructionChange(event.target.value)} disabled={props.busy} />
       </div>
+      {props.children}
       {props.note && <span className="hint">{props.note}</span>}
       {props.error && <div className="error">{props.error}</div>}
     </>
@@ -80,12 +87,8 @@ function AiPromptField(props: AiPromptFieldProps) {
 export default function CharacterDialog({ characterId, onClose, onSaved, onDeleted }: Props) {
   const [character, setCharacter] = useState<Character | null>(null);
   const [form, setForm] = useState<CharacterForm>(() => toForm(null));
-  const [descriptionPrompt, setDescriptionPrompt] = useState('');
-  const [descriptionInstruction, setDescriptionInstruction] = useState(DEFAULT_DESCRIPTION_INSTRUCTION);
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState('');
-  const [avatarPrompt, setAvatarPrompt] = useState('');
-  const [avatarInstruction, setAvatarInstruction] = useState(DEFAULT_AVATAR_INSTRUCTION);
   const [generatingImage, setGeneratingImage] = useState(false);
   const [imageError, setImageError] = useState('');
   const [imageNote, setImageNote] = useState('');
@@ -107,8 +110,8 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
   });
   const preset = WRITING_PRESETS.includes(form.writing) ? form.writing : '@custom';
 
-  const customInstruction = descriptionInstruction.trim() !== '' && descriptionInstruction.trim() !== DEFAULT_DESCRIPTION_INSTRUCTION;
-  const customAvatarInstruction = avatarInstruction.trim() !== '' && avatarInstruction.trim() !== DEFAULT_AVATAR_INSTRUCTION;
+  const customInstruction = form.descriptionInstruction.trim() !== '' && form.descriptionInstruction.trim() !== DEFAULT_DESCRIPTION_INSTRUCTION;
+  const customAvatarInstruction = form.avatarInstruction.trim() !== '' && form.avatarInstruction.trim() !== DEFAULT_AVATAR_INSTRUCTION;
 
   const generateDescription = async () => {
     if (generating) return;
@@ -116,8 +119,9 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
     setGenError('');
     try {
       const generated = await api.characters.generateDescription({
-        prompt: descriptionPrompt,
-        instruction: descriptionInstruction,
+        prompt: form.descriptionPrompt,
+        instruction: form.descriptionInstruction,
+        maxTokens: Number(form.descriptionMaxTokens),
         name: form.name,
         currentRole: form.role,
       });
@@ -135,8 +139,8 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
     setImageError('');
     try {
       const generated = await api.characters.generateImage({
-        prompt: avatarPrompt,
-        instruction: avatarInstruction,
+        prompt: form.avatarPrompt,
+        instruction: form.avatarInstruction,
         name: form.name,
         currentRole: form.role,
         shape: form.avatarShape,
@@ -177,18 +181,24 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
         <AiPromptField
           label="Generate description with AI (optional idea or edits)"
           placeholder="Concept, traits, or changes to apply to the description below..."
-          prompt={descriptionPrompt}
-          onPromptChange={setDescriptionPrompt}
+          prompt={form.descriptionPrompt}
+          onPromptChange={(value) => set('descriptionPrompt', value)}
           instructionLabel="Generation prompt (prefilled; edit to customize instructions or template)"
-          instruction={descriptionInstruction}
+          instruction={form.descriptionInstruction}
           defaultInstruction={DEFAULT_DESCRIPTION_INSTRUCTION}
-          onInstructionChange={setDescriptionInstruction}
+          onInstructionChange={(value) => set('descriptionInstruction', value)}
           rows={5}
           busy={generating}
-          canGenerate={Boolean(descriptionPrompt.trim() || form.name.trim() || form.role.trim() || customInstruction)}
+          canGenerate={Boolean(form.descriptionPrompt.trim() || form.name.trim() || form.role.trim() || customInstruction)}
           onGenerate={() => void generateDescription()}
           error={genError}
-        />
+          note="The idea and prompt above are saved with the character."
+        >
+          <label>
+            Max tokens for the generated description (thinking counts too)
+            <input type="number" step="500" min={MIN_DESCRIPTION_MAX_TOKENS} max={MAX_DESCRIPTION_MAX_TOKENS} {...bind('descriptionMaxTokens')} disabled={generating} />
+          </label>
+        </AiPromptField>
         <label>
           Character description
           <textarea
@@ -209,15 +219,15 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
         <AiPromptField
           label="Generate avatar with AI (optional visual details or direct image prompt)"
           placeholder="Pose, outfit, lighting, or a direct SwarmUI prompt..."
-          prompt={avatarPrompt}
-          onPromptChange={setAvatarPrompt}
+          prompt={form.avatarPrompt}
+          onPromptChange={(value) => set('avatarPrompt', value)}
           instructionLabel="Avatar prompt instruction (prefilled; edit to customize how the image prompt is written)"
-          instruction={avatarInstruction}
+          instruction={form.avatarInstruction}
           defaultInstruction={DEFAULT_AVATAR_INSTRUCTION}
-          onInstructionChange={setAvatarInstruction}
+          onInstructionChange={(value) => set('avatarInstruction', value)}
           rows={3}
           busy={generatingImage}
-          canGenerate={Boolean(avatarPrompt.trim() || form.name.trim() || form.role.trim() || customAvatarInstruction)}
+          canGenerate={Boolean(form.avatarPrompt.trim() || form.name.trim() || form.role.trim() || customAvatarInstruction)}
           onGenerate={() => void generateAvatar()}
           error={imageError}
           note={imageNote}

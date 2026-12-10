@@ -105,6 +105,20 @@ describe('generateCharacterDescription', () => {
     expect(bodies[0].max_tokens).toBeGreaterThanOrEqual(4000);
   });
 
+  it('sends the requested token limit, clamped to a sane range', async () => {
+    const limits: unknown[] = [];
+    const fetchImpl = (async (_url, init) => {
+      limits.push((JSON.parse(String(init?.body)) as Record<string, unknown>).max_tokens);
+      return jsonReply('A quiet archivist.');
+    }) as typeof fetch;
+    const deps = { settings: settingsOf({ thinking: 'off' }), context: contextOf(), fetchImpl };
+
+    await generateCharacterDescription(deps, { prompt: 'archivist', maxTokens: 6000 });
+    await generateCharacterDescription(deps, { prompt: 'archivist', maxTokens: 5 });
+    await generateCharacterDescription(deps, { prompt: 'archivist', maxTokens: Number.NaN });
+    expect(limits).toEqual([6000, 256, 4000]);
+  });
+
   it('errors instead of returning a reply that is still cut off', async () => {
     const fetchImpl = (async () =>
       new Response(JSON.stringify({ choices: [{ message: { content: 'A half-written desc' }, finish_reason: 'length' }] }), {

@@ -321,6 +321,7 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
       {
         prompt: typeof input.prompt === 'string' ? input.prompt : '',
         instruction: typeof input.instruction === 'string' ? input.instruction : '',
+        maxTokens: typeof input.maxTokens === 'number' ? input.maxTokens : undefined,
         name: typeof input.name === 'string' ? input.name : '',
         currentRole: typeof input.currentRole === 'string' ? input.currentRole : '',
       },

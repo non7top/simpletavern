@@ -30,6 +30,15 @@ export interface Persona {
   reminderMessage?: string;
 }
 
+// What the user typed into the character creator's AI sections, kept so a later edit starts where the last one ended.
+export interface AiGenerationNotes {
+  descriptionPrompt?: string;
+  descriptionInstruction?: string;
+  descriptionMaxTokens?: number;
+  avatarPrompt?: string;
+  avatarInstruction?: string;
+}
+
 export interface Character {
   id: number;
   name: string;
@@ -46,6 +55,7 @@ export interface Character {
   systemCharacter: Persona;
   temperature: number;
   maxTokensPerMessage: number;
+  aiGeneration?: AiGenerationNotes;
   modelName: string;
   fitMessagesInContextMethod: string;
   autoGenerateMemories: string;
@@ -241,6 +251,7 @@ export type NewCharacter = Partial<Omit<Character, 'id'>> & { name: string };
 export interface GenerateDescriptionInput {
   prompt: string;
   instruction?: string;
+  maxTokens?: number;
   name?: string;
   currentRole?: string;
 }
