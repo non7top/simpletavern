@@ -3,6 +3,7 @@ import type { CharacterSummary, JobInfo, ThreadSummary } from '../shared/types';
 import Avatar from './Avatar';
 import Icon from './Icon';
 import { AddonsContext, Slot } from './slots';
+import RenameDialog from './RenameDialog';
 import { timeAgo } from './util';
 
 interface Props {
@@ -11,7 +12,10 @@ interface Props {
   characterId: number | null;
   threadId: number | null;
   jobs: JobInfo[];
-  onSelectCharacter: (id: number) => void;
+  tab: Tab;
+  onTab: (tab: Tab) => void;
+  editingId: number | null;
+  onOpenCharacter: (id: number) => void;
   onSelectThread: (id: number, characterId: number) => void;
   onNewCharacter: () => void;
   onImportLink: () => void;
@@ -21,14 +25,12 @@ interface Props {
   onDeleteThread: (id: number) => void;
 }
 
-type Tab = 'characters' | 'chats' | 'lore';
+export type Tab = 'characters' | 'chats' | 'lore';
 
 export default function Sidebar(props: Props) {
-  const [tab, setTab] = useState<Tab>(() => {
-    const saved = localStorage.getItem('sidebarTab');
-    return saved === 'chats' || saved === 'lore' ? saved : 'characters';
-  });
+  const { tab, onTab: openTab } = props;
   const [filter, setFilter] = useState('');
+  const [renaming, setRenaming] = useState<ThreadSummary | null>(null);
   const needle = filter.trim().toLowerCase();
   const shown = useMemo(() => props.characters.filter((character) => character.name.toLowerCase().includes(needle)), [props.characters, needle]);
   const characterById = useMemo(() => new Map(props.characters.map((character) => [character.id, character])), [props.characters]);
@@ -38,16 +40,6 @@ export default function Sidebar(props: Props) {
   );
   const current = props.characters.find((character) => character.id === props.characterId);
   const loreOn = useContext(AddonsContext).some((addon) => addon.id === 'lorebook' && addon.enabled && addon.available);
-
-  const openTab = (next: Tab) => {
-    setTab(next);
-    localStorage.setItem('sidebarTab', next);
-  };
-
-  const pickCharacter = (id: number) => {
-    props.onSelectCharacter(id);
-    openTab('chats');
-  };
 
   return (
     <aside className="sidebar">
@@ -74,8 +66,8 @@ export default function Sidebar(props: Props) {
         {tab === 'characters' && (
           <>
             {shown.map((character) => (
-              <div key={character.id} className={character.id === props.characterId ? 'card selected' : 'card'}>
-                <button type="button" className="card-main" onClick={() => pickCharacter(character.id)}>
+              <div key={character.id} className={character.id === (props.editingId ?? props.characterId) ? 'card selected' : 'card'}>
+                <button type="button" className="card-main" onClick={() => props.onOpenCharacter(character.id)}>
                   <Avatar name={character.name} url={character.avatarUrl} size={48} />
                   <span className="card-info">
                     <span className="card-title" title={character.name}>
@@ -91,7 +83,7 @@ export default function Sidebar(props: Props) {
                   </span>
                 </button>
                 <span className="card-tools">
-                  <button type="button" className="icon-btn" title="Edit this character" onClick={() => props.onEditCharacter(character.id)}>
+                  <button type="button" className="icon-btn" title="Edit this character" onClick={() => props.onOpenCharacter(character.id)}>
                     <Icon name="pencil" />
                   </button>
                   <button type="button" className="icon-btn" title="New chat with this character" onClick={() => props.onNewThread(character.id)}>
@@ -145,10 +137,7 @@ export default function Sidebar(props: Props) {
                       type="button"
                       className="icon-btn"
                       title="Change thread name"
-                      onClick={() => {
-                        const name = window.prompt('Rename chat', thread.name);
-                        if (name) props.onRenameThread(thread.id, name);
-                      }}
+                      onClick={() => setRenaming(thread)}
                     >
                       <Icon name="pencil" />
                     </button>
@@ -182,6 +171,7 @@ export default function Sidebar(props: Props) {
           ))}
         </div>
       )}
+      {renaming && <RenameDialog title="Rename chat" initial={renaming.name} onSave={(name) => props.onRenameThread(renaming.id, name)} onClose={() => setRenaming(null)} />}
     </aside>
   );
 }

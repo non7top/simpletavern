@@ -14,6 +14,9 @@ import { api, errorText } from './util';
 
 interface Props {
   characterId: number | null;
+  // Shown in the main panel instead of a dialog.
+  inline?: boolean;
+  onGoToChats?: () => void;
   onClose: () => void;
   onSaved: (id: number) => void;
   onDeleted: () => void;
@@ -87,7 +90,7 @@ function AiPromptField(props: AiPromptFieldProps) {
   );
 }
 
-export default function CharacterDialog({ characterId, onClose, onSaved, onDeleted }: Props) {
+export default function CharacterDialog({ characterId, inline = false, onGoToChats, onClose, onSaved, onDeleted }: Props) {
   const [character, setCharacter] = useState<Character | null>(null);
   const [form, setForm] = useState<CharacterForm>(() => toForm(null));
   const [generating, setGenerating] = useState(false);
@@ -188,8 +191,7 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
     }
   };
 
-  return (
-    <Dialog title={character ? 'Edit character' : 'New character'} onClose={onClose} wide>
+  const body = (
       <div className="form" onPaste={pasteAvatar}>
         <label>
           Name
@@ -451,6 +453,23 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
           )}
         </div>
       </div>
+  );
+
+  if (inline) {
+    return (
+      <div className="character-editor">
+        {onGoToChats && (
+          <button type="button" className="btn-primary wide" onClick={onGoToChats}>
+            Go to chats
+          </button>
+        )}
+        <div className="character-editor-body">{body}</div>
+      </div>
+    );
+  }
+  return (
+    <Dialog title={character ? 'Edit character' : 'New character'} onClose={onClose} wide>
+      {body}
     </Dialog>
   );
 }

@@ -18,7 +18,7 @@ import ChatView from './ChatView';
 import ImportDialog from './ImportDialog';
 import LinkImportDialog from './LinkImportDialog';
 import SettingsDialog from './SettingsDialog';
-import Sidebar from './Sidebar';
+import Sidebar, { type Tab } from './Sidebar';
 import { AddonsContext, Slot } from './slots';
 import { api, errorText } from './util';
 
@@ -48,7 +48,26 @@ export default function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [loreLookup, setLoreLookup] = useState(false);
 
+  const [tab, setTab] = useState<Tab>(() => {
+    const saved = localStorage.getItem('sidebarTab');
+    return saved === 'chats' || saved === 'lore' ? saved : 'characters';
+  });
+  // The character open in the main panel; 'new' is an empty form.
+  const [editor, setEditor] = useState<number | 'new' | null>(null);
+
   const say = useCallback((text: string) => setNotice(text), []);
+
+  const openTab = (next: Tab) => {
+    setTab(next);
+    localStorage.setItem('sidebarTab', next);
+    if (next !== 'characters') setEditor(null);
+  };
+
+  const goToChats = (id: number) => {
+    setEditor(null);
+    selectCharacter(id);
+    openTab('chats');
+  };
 
   const loadCharacters = useCallback(async () => {
     const list = await api.characters.list();
@@ -179,14 +198,20 @@ export default function App() {
           characterId={characterId}
           threadId={threadId}
           jobs={jobs}
-          onSelectCharacter={selectCharacter}
+          tab={tab}
+          onTab={openTab}
+          editingId={typeof editor === 'number' ? editor : null}
+          onOpenCharacter={(id) => {
+            setEditor(id);
+            openTab('characters');
+          }}
           onSelectThread={(id, owner) => {
             setCharacterId(owner);
             setThreadId(id);
           }}
           onNewCharacter={() => {
-            setEditing(null);
-            setDialog('character');
+            setEditor('new');
+            openTab('characters');
           }}
           onImportLink={() => setDialog('link')}
           onEditCharacter={(id) => {
@@ -205,7 +230,26 @@ export default function App() {
         />
         <main className="main">
           <Banners status={library} failures={failures} onNotice={say} />
-          {thread ? (
+          {editor !== null ? (
+            <CharacterDialog
+              key={editor}
+              inline
+              characterId={editor === 'new' ? null : editor}
+              onClose={() => setEditor(null)}
+              onSaved={(id) => {
+                say('Saved.');
+                void loadCharacters().then(() => setEditor(id));
+              }}
+              onDeleted={() => {
+                setEditor(null);
+                void loadCharacters();
+                void loadThreads();
+                setCharacterId(null);
+                setThreadId(null);
+              }}
+              onGoToChats={editor === 'new' ? undefined : () => goToChats(editor)}
+            />
+          ) : thread ? (
             <ChatView key={thread.id} thread={thread} character={character} characters={charactersById} settings={settings} refreshKey={refreshKey} onNotice={say} />
           ) : (
             <div className="welcome">
