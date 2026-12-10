@@ -16,6 +16,12 @@ function descriptionTokenLimit(requested: number | undefined): number {
   return Math.min(MAX_DESCRIPTION_MAX_TOKENS, Math.max(MIN_DESCRIPTION_MAX_TOKENS, Math.round(requested)));
 }
 
+const TEMPLATE_HEADING = /^#[ \t]*(?:\{\{char\}\}[ \t]+)?(Visual Description|Personality(?: Description)?|Roleplay Behavior Examples)[ \t]*:/gim;
+
+// The model writes plain headings; the card stores them with the character placeholder, and "Personality" short, as Perchance cards do.
+export const addCharToHeadings = (text: string): string =>
+  text.replace(TEMPLATE_HEADING, (_match, title: string) => `# {{char}} ${/^personality/i.test(title) ? 'Personality' : title}:`);
+
 const cleanReply = (text: string): string => {
   if (/^\s*<think>/i.test(text) && !/<\/think>/i.test(text)) return '';
   return stripThinking(text);
@@ -84,11 +90,12 @@ export async function generateCharacterDescription(
   const current = deps.settings.get();
   const model = current.model || (await deps.context.loadedModel());
   if (!model) throw new Error('No model selected. Open Settings and choose one, or load a model in the server.');
-  return runCleanPrompt(deps, {
+  const reply = await runCleanPrompt(deps, {
     model,
     messages,
     temperature: DESCRIPTION_TEMPERATURE,
     maxTokens: descriptionTokenLimit(input.maxTokens),
     emptyError: 'The model returned an empty description.',
   });
+  return addCharToHeadings(reply);
 }

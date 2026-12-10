@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Settings } from '../../shared/types';
-import { buildDescriptionMessages, generateCharacterDescription } from './characterDescription';
+import { addCharToHeadings, buildDescriptionMessages, generateCharacterDescription } from './characterDescription';
 import { DEFAULT_SETTINGS } from './settings';
 
 const settingsOf = (patch: Partial<Settings> = {}) => ({
@@ -51,7 +51,32 @@ describe('buildDescriptionMessages', () => {
   });
 });
 
+describe('addCharToHeadings', () => {
+  it('adds the character placeholder to the three template headings', () => {
+    const text = '# Visual Description:\nTall.\n\n# Personality Description:\nCalm.\n\n# Roleplay Behavior Examples:\n1. *waves*';
+    expect(addCharToHeadings(text)).toBe(
+      '# {{char}} Visual Description:\nTall.\n\n# {{char}} Personality:\nCalm.\n\n# {{char}} Roleplay Behavior Examples:\n1. *waves*',
+    );
+  });
+
+  it('keeps the short Personality heading and shortens a placeholder one', () => {
+    expect(addCharToHeadings('# Personality:\nCalm.')).toBe('# {{char}} Personality:\nCalm.');
+    expect(addCharToHeadings('# {{char}} Personality Description:\nCalm.')).toBe('# {{char}} Personality:\nCalm.');
+  });
+
+  it('leaves headings that already have it, other headings and body text alone', () => {
+    const text = '# {{char}} Visual Description:\nTall.\n\n# Favorite Food:\nPie.\nShe said "# Visual Description:" once.';
+    expect(addCharToHeadings(text)).toBe(text);
+  });
+});
+
 describe('generateCharacterDescription', () => {
+  it('stores the generated headings with the character placeholder', async () => {
+    const fetchImpl = (async () => jsonReply('# Visual Description:\nTall.\n\n# Personality Description:\nCalm.')) as typeof fetch;
+    const text = await generateCharacterDescription({ settings: settingsOf({ thinking: 'off' }), context: contextOf(), fetchImpl }, { prompt: 'archivist' });
+    expect(text).toBe('# {{char}} Visual Description:\nTall.\n\n# {{char}} Personality:\nCalm.');
+  });
+
   it('falls back to the loaded model and errors when none is available', async () => {
     const seenModels: string[] = [];
     const fetchImpl = (async (_url, init) => {
