@@ -171,17 +171,34 @@ const MAX_NAME = 80;
 const MAX_CONTENT = 1500;
 
 // An empty list means the reply was not the JSON array the prompt asks for.
+const SALVAGE_TRIES = 200;
+
+// A reply cut off by the token limit still has complete entries: close the array after the last object that parses.
+function parseArray(text: string): unknown {
+  const end = text.lastIndexOf(']');
+  if (end >= 0) {
+    try {
+      return JSON.parse(text.slice(0, end + 1));
+    } catch {
+      // fall through to the cut-off case
+    }
+  }
+  let close = text.lastIndexOf('}');
+  for (let tries = 0; close > 0 && tries < SALVAGE_TRIES; tries++) {
+    try {
+      return JSON.parse(`${text.slice(0, close + 1)}]`);
+    } catch {
+      close = text.lastIndexOf('}', close - 1);
+    }
+  }
+  return null;
+}
+
 export function parseEntries(reply: string): LoreDraft[] {
   const body = reply.replace(/```(?:json)?/gi, '');
   const start = body.indexOf('[');
-  const end = body.lastIndexOf(']');
-  if (start < 0 || end < start) return [];
-  let data: unknown;
-  try {
-    data = JSON.parse(body.slice(start, end + 1));
-  } catch {
-    return [];
-  }
+  if (start < 0) return [];
+  const data = parseArray(body.slice(start));
   if (!Array.isArray(data)) return [];
   const drafts: LoreDraft[] = [];
   for (const item of data.slice(0, MAX_ENTRIES)) {

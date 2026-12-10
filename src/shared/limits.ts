@@ -17,6 +17,8 @@ export const SUMMARY_LIMIT_DEFAULTS = {
 
 export const LOREBOOK_LIMIT_DEFAULTS = { scanMessages: 6, maxTokens: 800 };
 
+export const LOOKUP_LIMIT_DEFAULTS = { sourceShownChars: 200000, sourceSentChars: 100000, entryTokens: 16000 };
+
 export interface LimitField {
   key: string;
   label: string;
@@ -43,6 +45,12 @@ export const SUMMARY_LIMIT_FIELDS: LimitField[] = [
 export const LOREBOOK_LIMIT_FIELDS: LimitField[] = [
   { key: 'scanMessages', label: 'Newest messages scanned for lore triggers', hint: 'Entries whose triggers appear in these messages are added to the prompt.', min: 1, max: 200, step: 1 },
   { key: 'maxTokens', label: 'Tokens of lore added to a prompt', hint: 'More matching entries than this are dropped.', min: 100, max: 100000, step: 100 },
+];
+
+export const LOOKUP_LIMIT_FIELDS: LimitField[] = [
+  { key: 'sourceShownChars', label: 'Characters of the source text shown', hint: 'A longer article is cut here. A Wikipedia article is often 50000 to 150000 characters.', min: 1000, max: 2000000, step: 1000 },
+  { key: 'sourceSentChars', label: 'Characters of the source text the model reads', hint: 'Also limited by the context size, at about 3 characters per token.', min: 1000, max: 2000000, step: 1000 },
+  { key: 'entryTokens', label: 'Tokens for writing the entries', hint: 'Thinking counts too. A reply cut off by this limit keeps only its complete entries.', min: 256, max: 200000, step: 256 },
 ];
 
 // A saved value that is missing, not a number or out of range falls back to the default.

@@ -92,6 +92,12 @@ describe('parseEntries', () => {
     expect(parseEntries(`Here you go:\n\`\`\`json\n${json}\n\`\`\``)).toEqual(expected);
   });
 
+  it('keeps the complete entries of a reply that was cut off', () => {
+    const cut = JSON.stringify([entry]).slice(0, -1);
+    const reply = `${cut},{"name":"Second","content":"Has a } inside","keywords":["x"]},{"name":"Third","content":"tru`;
+    expect(parseEntries(reply).map((item) => item.name)).toEqual(['Nana Chigusa', 'Second']);
+  });
+
   it('skips entries without a name or content and ignores a bad reply', () => {
     expect(parseEntries(JSON.stringify([{ name: '', content: 'x' }, { name: 'Y', content: '  ' }, 'text', null, entry]))).toHaveLength(1);
     expect(parseEntries(JSON.stringify([{ name: 'Waka', content: 'A supporting character whose role is not specified.' }, { name: 'Ken', content: 'The text gives no details about him.' }, entry]))).toHaveLength(1);

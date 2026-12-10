@@ -7,12 +7,13 @@ import { lookup } from './index';
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 
-function setup(options: { reply?: string; contextTokens?: number } = {}) {
+function setup(options: { reply?: string; contextTokens?: number; settings?: Record<string, number> } = {}) {
   const store = memoryStore();
   importDump(store, parseDumpBuffer(Buffer.from(makeDumpJson({ lore: true }))), 'replace');
   const handlers = new Map<string, (args: unknown) => unknown>();
   const urls: string[] = [];
   const prompts: { role: string; content: string }[][] = [];
+  const limits: unknown[] = [];
   const fetchImpl = (async (url: string) => {
     urls.push(url);
     if (url.includes('anilist.co/c.jpg')) return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/jpeg' } });
@@ -21,14 +22,15 @@ function setup(options: { reply?: string; contextTokens?: number } = {}) {
   }) as unknown as typeof fetch;
   const llm = {
     contextTokens: async () => options.contextTokens ?? 8192,
-    chat: async (_role: string, messages: { role: string; content: string }[]) => {
+    chat: async (_role: string, messages: { role: string; content: string }[], chatOptions?: unknown) => {
       prompts.push(messages);
+      limits.push(chatOptions);
       return options.reply ?? JSON.stringify([{ name: 'Series Overview', alwaysActive: true, keywords: ['nana to kaoru'], content: 'A manga.' }, { name: 'Nana Chigusa', alwaysActive: false, keywords: ['nana', 'chigusa'], content: 'A student.' }]);
     },
   };
-  lookup.register({ store, fetch: fetchImpl, llm, ipc: { handle: (verb: string, handler: (args: unknown) => unknown) => handlers.set(verb, handler) } } as unknown as AddonContext);
+  lookup.register({ store, fetch: fetchImpl, llm, settings: { get: (defaults: object) => ({ ...defaults, ...options.settings }) }, ipc: { handle: (verb: string, handler: (args: unknown) => unknown) => handlers.set(verb, handler) } } as unknown as AddonContext);
   const call = async (verb: string, args: unknown) => handlers.get(verb)?.(args);
-  return { store, call, urls, prompts };
+  return { store, call, urls, prompts, limits };
 }
 
 describe('lookup addon', () => {
@@ -95,12 +97,30 @@ describe('lookup addon', () => {
     const result = (await call('distill', { title: 'Nana to Kaoru', text: big })) as { entries: { name: string; alwaysActive: boolean; keywords: string[] }[]; sentChars: number; totalChars: number };
     expect(result.entries.map((entry) => entry.name)).toEqual(['Nana to Kaoru overview', 'Nana Chigusa']);
     expect(result.entries[0]).toMatchObject({ alwaysActive: true, keywords: ['nana to kaoru'] });
-    expect(result).toMatchObject({ sentChars: 8000, totalChars: big.trim().length });
+    expect(result).toMatchObject({ sentChars: 9888, totalChars: big.trim().length, contextTokens: 8192, outputTokens: 4096 });
     expect(prompts[0][0].content).toContain('lorebook archivist');
     expect(prompts[0][1].content).toContain('Nana & Kaoru is a manga.');
     const small = setup({ contextTokens: 4096 });
     const reduced = (await small.call('distill', { title: 'X', text: big })) as { sentChars: number };
     expect(reduced.sentChars).toBeLessThan(4000);
+  });
+
+  it('reads as much of the source as the limits and the context allow, and asks for the configured reply size', async () => {
+    const huge = `Start. ${'Filler text. '.repeat(20000)}`;
+    const wide = setup({ contextTokens: 262144 });
+    expect(((await wide.call('distill', { title: 'X', text: huge })) as { sentChars: number }).sentChars).toBe(100000);
+    expect(wide.limits[0]).toMatchObject({ maxTokens: 16000 });
+    const set = setup({ contextTokens: 262144, settings: { sourceSentChars: 5000, entryTokens: 3000 } });
+    expect(((await set.call('distill', { title: 'X', text: huge })) as { sentChars: number }).sentChars).toBe(5000);
+    expect(set.limits[0]).toMatchObject({ maxTokens: 3000 });
+  });
+
+  it('cuts the shown source at the setting and reports the token budget with it', async () => {
+    const { call } = setup({ contextTokens: 8192, settings: { sourceShownChars: 1000 } });
+    const result = (await call('source', { source: 'Wikipedia', ref: '7' })) as { text: string; totalChars: number; contextTokens: number; outputTokens: number; readChars: number };
+    expect(result.text).toHaveLength(1000);
+    expect(result.totalChars).toBeGreaterThan(1000);
+    expect(result).toMatchObject({ contextTokens: 8192, outputTokens: 4096, readChars: 9888 });
   });
 
   it('sends the instruction the user edited, and the default when it is empty', async () => {

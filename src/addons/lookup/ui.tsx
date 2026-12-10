@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { SlotProps, UiRegistry } from '../../shared/addonUi';
 import Dialog from '../../renderer/Dialog';
 import { api, errorText } from '../../renderer/util';
+import { estimateTokens } from '../../shared/tokens';
 import { DEFAULT_INSTRUCTION } from './defaults';
 
 interface Candidate {
@@ -27,7 +28,13 @@ interface Draft {
   content: string;
 }
 
-interface Distilled {
+interface Budget {
+  contextTokens: number;
+  outputTokens: number;
+  readChars: number;
+}
+
+interface Distilled extends Budget {
   entries: { name: string; alwaysActive: boolean; keywords: string[]; content: string }[];
   sentChars: number;
   totalChars: number;
@@ -40,6 +47,8 @@ function LookupDialog({ threadId, onClose }: SlotProps['tools.dialog']) {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [picked, setPicked] = useState<Candidate | null>(null);
   const [source, setSource] = useState('');
+  const [budget, setBudget] = useState<Budget | null>(null);
+  const [fullChars, setFullChars] = useState(0);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [cover, setCover] = useState('');
   const [useCover, setUseCover] = useState(true);
@@ -68,7 +77,8 @@ function LookupDialog({ threadId, onClose }: SlotProps['tools.dialog']) {
     try {
       const result = (await api.addons.call('lookup', 'distill', { title: candidate.title, text: sourceText, instruction })) as Distilled;
       setDrafts(result.entries.map((entry) => ({ include: true, name: entry.name, alwaysActive: entry.alwaysActive, keywords: entry.keywords.join(', '), content: entry.content })));
-      setNote(result.sentChars < result.totalChars ? `The model read the first ${result.sentChars} of ${result.totalChars} characters of the source.` : '');
+      setBudget({ contextTokens: result.contextTokens, outputTokens: result.outputTokens, readChars: result.readChars });
+      setNote('');
     } finally {
       setWriting(false);
     }
@@ -77,6 +87,8 @@ function LookupDialog({ threadId, onClose }: SlotProps['tools.dialog']) {
   const pick = (candidate: Candidate) => {
     setPicked(candidate);
     setSource('');
+    setBudget(null);
+    setFullChars(0);
     setDrafts([]);
     setCover('');
     setUseCover(true);
@@ -92,7 +104,10 @@ function LookupDialog({ threadId, onClose }: SlotProps['tools.dialog']) {
       setLoadingSource(true);
       let fetched: string;
       try {
-        fetched = ((await api.addons.call('lookup', 'source', { source: candidate.source, ref: candidate.ref })) as { text: string }).text;
+        const result = (await api.addons.call('lookup', 'source', { source: candidate.source, ref: candidate.ref })) as Budget & { text: string; totalChars: number };
+        fetched = result.text;
+        setBudget({ contextTokens: result.contextTokens, outputTokens: result.outputTokens, readChars: result.readChars });
+        setFullChars(result.totalChars);
       } finally {
         setLoadingSource(false);
       }
@@ -193,6 +208,13 @@ function LookupDialog({ threadId, onClose }: SlotProps['tools.dialog']) {
             </div>
           </div>
           {note && <p className="hint">{note}</p>}
+          {budget && (
+            <p className="hint">
+              Source: about {estimateTokens(source)} tokens ({source.length} characters
+              {fullChars > source.length ? `, cut from ${fullChars} by the shown-text limit` : ''}). The model reads the first {estimateTokens(source.slice(0, budget.readChars))} tokens
+              {source.length > budget.readChars ? ' and ignores the rest' : ''}, in a context of {budget.contextTokens}, and may write up to {budget.outputTokens} tokens of entries, thinking included.
+            </p>
+          )}
           <label>
             Instruction for the model: say what to focus on, then write the entries
             <textarea className="lookup-instruction" value={instruction} rows={3} onChange={(event) => setInstruction(event.target.value)} />

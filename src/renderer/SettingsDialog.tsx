@@ -5,6 +5,8 @@ import {
   CORE_LIMIT_FIELDS,
   LOREBOOK_LIMIT_DEFAULTS,
   LOREBOOK_LIMIT_FIELDS,
+  LOOKUP_LIMIT_DEFAULTS,
+  LOOKUP_LIMIT_FIELDS,
   SUMMARY_LIMIT_DEFAULTS,
   SUMMARY_LIMIT_FIELDS,
 } from '../shared/limits';
@@ -36,6 +38,7 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
   const [coreLimits, setCoreLimits] = useState(() => limitValues(CORE_LIMIT_FIELDS, CORE_LIMIT_DEFAULTS, settings as unknown as Record<string, unknown>));
   const [summaryLimits, setSummaryLimits] = useState(() => limitValues(SUMMARY_LIMIT_FIELDS, SUMMARY_LIMIT_DEFAULTS, settings.addonSettings.summaries));
   const [loreLimits, setLoreLimits] = useState(() => limitValues(LOREBOOK_LIMIT_FIELDS, LOREBOOK_LIMIT_DEFAULTS, settings.addonSettings.lorebook));
+  const [lookupLimits, setLookupLimits] = useState(() => limitValues(LOOKUP_LIMIT_FIELDS, LOOKUP_LIMIT_DEFAULTS, settings.addonSettings.lookup));
   const hasAddon = (id: string) => addons.some((addon) => addon.id === id);
 
   const loadModels = () => void api.settings.listModels().then(setModels).catch(() => setModels([]));
@@ -71,6 +74,7 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
       const addonSettings: Settings['addonSettings'] = {};
       if (hasAddon('summaries')) addonSettings.summaries = { ...settings.addonSettings.summaries, ...readLimits(SUMMARY_LIMIT_FIELDS, summaryLimits) };
       if (hasAddon('lorebook')) addonSettings.lorebook = { ...settings.addonSettings.lorebook, ...readLimits(LOREBOOK_LIMIT_FIELDS, loreLimits) };
+      if (hasAddon('lookup')) addonSettings.lookup = { ...settings.addonSettings.lookup, ...readLimits(LOOKUP_LIMIT_FIELDS, lookupLimits) };
       const saved = await api.settings.save({
         ...core,
         addonSettings,
@@ -219,6 +223,7 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
         <LimitsSection title="Replies and pictures" fields={CORE_LIMIT_FIELDS} values={coreLimits} onChange={(key, value) => setCoreLimits((current) => ({ ...current, [key]: value }))} />
         {hasAddon('summaries') && <LimitsSection title="Summaries" fields={SUMMARY_LIMIT_FIELDS} values={summaryLimits} onChange={(key, value) => setSummaryLimits((current) => ({ ...current, [key]: value }))} />}
         {hasAddon('lorebook') && <LimitsSection title="Lorebook" fields={LOREBOOK_LIMIT_FIELDS} values={loreLimits} onChange={(key, value) => setLoreLimits((current) => ({ ...current, [key]: value }))} />}
+        {hasAddon('lookup') && <LimitsSection title="Lore lookup" fields={LOOKUP_LIMIT_FIELDS} values={lookupLimits} onChange={(key, value) => setLookupLimits((current) => ({ ...current, [key]: value }))} />}
 
         <h3>Library</h3>
         <div className="row">
