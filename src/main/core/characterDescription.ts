@@ -1,11 +1,26 @@
-import { DEFAULT_DESCRIPTION_INSTRUCTION } from '../../shared/characterDescriptionPrompt';
+import {
+  DEFAULT_DESCRIPTION_INSTRUCTION,
+  DEFAULT_DESCRIPTION_MAX_TOKENS,
+  MAX_DESCRIPTION_MAX_TOKENS,
+  MIN_DESCRIPTION_MAX_TOKENS,
+} from '../../shared/characterDescriptionPrompt';
 import type { GenerateDescriptionInput } from '../../shared/types';
 import type { ContextInfo } from './context';
-import { type ChatMsg, chatOnce, stripThinking } from './llm';
+import { type ChatMeta, type ChatMsg, chatOnce, stripThinking } from './llm';
 import type { SettingsService } from './settings';
 
 const DESCRIPTION_TEMPERATURE = 0.7;
-const DESCRIPTION_MAX_TOKENS = 1500;
+
+function descriptionTokenLimit(requested: number | undefined): number {
+  if (requested === undefined || !Number.isFinite(requested)) return DEFAULT_DESCRIPTION_MAX_TOKENS;
+  return Math.min(MAX_DESCRIPTION_MAX_TOKENS, Math.max(MIN_DESCRIPTION_MAX_TOKENS, Math.round(requested)));
+}
+
+const TEMPLATE_HEADING = /^#[ \t]*(?:\{\{char\}\}[ \t]+)?(Visual Description|Personality(?: Description)?|Roleplay Behavior Examples)[ \t]*:/gim;
+
+// The model writes plain headings; the card stores them with the character placeholder, and "Personality" short, as Perchance cards do.
+export const addCharToHeadings = (text: string): string =>
+  text.replace(TEMPLATE_HEADING, (_match, title: string) => `# {{char}} ${/^personality/i.test(title) ? 'Personality' : title}:`);
 
 const cleanReply = (text: string): string => {
   if (/^\s*<think>/i.test(text) && !/<\/think>/i.test(text)) return '';
@@ -41,20 +56,29 @@ export function buildDescriptionMessages(input: GenerateDescriptionInput): ChatM
   ];
 }
 
-// Runs a single-turn chat completion, stripping <think> blocks and retrying once without thinking if empty.
+// Runs a single-turn chat completion, stripping <think> blocks and retrying once without thinking if empty or cut off.
 export async function runCleanPrompt(
   deps: { settings: Pick<SettingsService, 'get'>; context: Pick<ContextInfo, 'config'>; fetchImpl?: typeof fetch },
   options: { model: string; messages: ChatMsg[]; temperature: number; maxTokens: number; emptyError: string },
 ): Promise<string> {
   const current = deps.settings.get();
   const config = deps.context.config();
-  const ask = (reasoningEffort?: 'none') =>
-    chatOnce(config, { model: options.model, messages: options.messages, temperature: options.temperature, maxTokens: options.maxTokens, reasoningEffort }, deps.fetchImpl);
+  const ask = async (reasoningEffort?: 'none') => {
+    const meta: ChatMeta = {};
+    const text = await chatOnce(
+      config,
+      { model: options.model, messages: options.messages, temperature: options.temperature, maxTokens: options.maxTokens, reasoningEffort },
+      deps.fetchImpl,
+      meta,
+    );
+    return { reply: cleanReply(text), cutOff: meta.finishReason === 'length' };
+  };
 
-  let reply = cleanReply(await ask(current.thinking === 'off' ? 'none' : undefined));
-  if (!reply && current.thinking !== 'off') reply = cleanReply(await ask('none'));
-  if (!reply) throw new Error(options.emptyError);
-  return reply;
+  let result = await ask(current.thinking === 'off' ? 'none' : undefined);
+  if ((!result.reply || result.cutOff) && current.thinking !== 'off') result = await ask('none');
+  if (result.cutOff) throw new Error('The model hit its token limit before finishing the reply. Turn thinking off or use a model with a larger output limit.');
+  if (!result.reply) throw new Error(options.emptyError);
+  return result.reply;
 }
 
 // Generates a character description with the active chat model (falling back to the loaded server model).
@@ -66,11 +90,12 @@ export async function generateCharacterDescription(
   const current = deps.settings.get();
   const model = current.model || (await deps.context.loadedModel());
   if (!model) throw new Error('No model selected. Open Settings and choose one, or load a model in the server.');
-  return runCleanPrompt(deps, {
+  const reply = await runCleanPrompt(deps, {
     model,
     messages,
     temperature: DESCRIPTION_TEMPERATURE,
-    maxTokens: DESCRIPTION_MAX_TOKENS,
+    maxTokens: descriptionTokenLimit(input.maxTokens),
     emptyError: 'The model returned an empty description.',
   });
+  return addCharToHeadings(reply);
 }

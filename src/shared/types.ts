@@ -30,6 +30,15 @@ export interface Persona {
   reminderMessage?: string;
 }
 
+// What the user typed into the character creator's AI sections, kept so a later edit starts where the last one ended.
+export interface AiGenerationNotes {
+  descriptionPrompt?: string;
+  descriptionInstruction?: string;
+  descriptionMaxTokens?: number;
+  avatarPrompt?: string;
+  avatarInstruction?: string;
+}
+
 export interface Character {
   id: number;
   name: string;
@@ -46,6 +55,7 @@ export interface Character {
   systemCharacter: Persona;
   temperature: number;
   maxTokensPerMessage: number;
+  aiGeneration?: AiGenerationNotes;
   modelName: string;
   fitMessagesInContextMethod: string;
   autoGenerateMemories: string;
@@ -63,6 +73,14 @@ export interface Character {
   lastMessageTime: number;
   $types?: Record<string, string>;
   [key: string]: unknown;
+}
+
+// What one chat says about the user and the character, replacing the character's own text for that chat.
+export interface ChatPersona {
+  userName: string;
+  userDescription: string;
+  userReminder: string;
+  characterReminder: string;
 }
 
 export interface Thread {
@@ -113,6 +131,7 @@ export interface CharacterSummary {
   id: number;
   name: string;
   avatarUrl: string;
+  avatarShape: string;
   lastMessageTime: number;
   threadCount: number;
 }
@@ -241,6 +260,7 @@ export type NewCharacter = Partial<Omit<Character, 'id'>> & { name: string };
 export interface GenerateDescriptionInput {
   prompt: string;
   instruction?: string;
+  maxTokens?: number;
   name?: string;
   currentRole?: string;
 }
@@ -297,6 +317,7 @@ export interface SimpletavernApi {
     list: () => Promise<CharacterSummary[]>;
     get: (id: number) => Promise<Character | null>;
     create: (input: NewCharacter) => Promise<Character>;
+    importLink: (link: string) => Promise<Character>;
     save: (character: Character) => Promise<void>;
     delete: (id: number) => Promise<void>;
     generateDescription: (input: GenerateDescriptionInput) => Promise<string>;
@@ -309,6 +330,7 @@ export interface SimpletavernApi {
     create: (characterId: number, name?: string) => Promise<Thread>;
     rename: (id: number, name: string) => Promise<void>;
     setShortcuts: (id: number, shortcuts: Shortcut[]) => Promise<void>;
+    setPersona: (id: number, fields: ChatPersona) => Promise<void>;
     exportReplay: (id: number) => Promise<string | null>;
     delete: (id: number) => Promise<void>;
   };
