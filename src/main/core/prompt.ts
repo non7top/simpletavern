@@ -24,6 +24,13 @@ export interface PromptInput {
   imageInstruction?: string;
   // The text of the message being continued: the reply starts as if the model had already written it.
   continueText?: string;
+  // The model may think. A reply that starts from a prefilled speaker label makes most chat templates skip the thinking, so the label is not prefilled.
+  allowThinking?: boolean;
+}
+
+// A model that is not given the label may still write it.
+export function stripSpeakerLabel(text: string): string {
+  return text.replace(/^\s*\[\[[^\]\n]+\]\]:[ \t]*/, '');
 }
 
 export interface AssembledPrompt {
@@ -192,12 +199,13 @@ export async function assemblePrompt(host: AddonHost, input: PromptInput): Promi
   // The reply starts after a speaker label the app writes, as Perchance does, so the model cannot answer as the other character.
   const speakerLabel = asUser ? userName : input.kind === 'narrator' ? 'Narrator' : crowded ? character.name : '';
   const prefill = speakerLabel ? `[[${speakerLabel}]]:` : '';
+  const prefilled = prefill !== '' && (!input.allowThinking || continueText !== '');
   const messages: ChatMsg[] = [];
   if (systemText) messages.push({ role: 'system', content: systemText });
   if (transcript) {
     const chat = history.map((message) => `[[${message.name}]]: ${message.content}`).join('\n\n');
     messages.push({ role: 'user', content: ['Chat so far:', chat || '(nothing has been said yet)', '---', ...noteTexts, task].join('\n\n') });
-    if (prefill) messages.push({ role: 'assistant', content: continueText ? `${prefill} ${continueText}` : prefill });
+    if (prefilled) messages.push({ role: 'assistant', content: continueText ? `${prefill} ${continueText}` : prefill });
   } else {
     const body: ChatMsg[] = history.map((message) => ({ role: message.role, content: message.content }));
     const notes: ChatMsg[] = noteTexts.map((text) => ({ role: 'system', content: text }));
@@ -209,7 +217,7 @@ export async function assemblePrompt(host: AddonHost, input: PromptInput): Promi
   }
 
   const macro = (text: string) => applyMacros(text, character.name, userName);
-  const brief = transcript ? macro(`System message:\n${systemText}\n\nTask, after the chat:\n${[...noteTexts, task].join('\n\n')}${prefill ? `\n\nThe reply starts after: ${prefill}` : ''}`) : '';
+  const brief = transcript ? macro(`System message:\n${systemText}\n\nTask, after the chat:\n${[...noteTexts, task].join('\n\n')}${prefilled ? `\n\nThe reply starts after: ${prefill}` : ''}`) : '';
   return {
     brief,
     stop: prefill ? STOP_AT_NEXT_SPEAKER : [],

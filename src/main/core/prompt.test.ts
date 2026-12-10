@@ -5,7 +5,7 @@ import type { HistoryMessage, PromptContext, PromptSection } from '../addons/api
 import { makeDumpJson, memoryStore } from '../../test/fixture';
 import { DEFAULT_SETTINGS } from './settings';
 import { importDump, parseDumpBuffer } from './dump';
-import { applyMacros, assemblePrompt, type PromptInput, toHistory } from './prompt';
+import { applyMacros, assemblePrompt, type PromptInput, stripSpeakerLabel, toHistory } from './prompt';
 
 function host(extra: PromptSection[] = []): AddonHost {
   return {
@@ -128,6 +128,18 @@ describe('writing as the user or the narrator', () => {
       expect(other.messages.at(-1)?.role).not.toBe('assistant');
       expect(other.stop).toEqual([]);
     }
+  });
+
+  it('leaves the speaker label out of the reply when the model may think, so it can think first', async () => {
+    const narrator = await assemblePrompt(host(), input({ kind: 'narrator', allowThinking: true }));
+    expect(narrator.messages.at(-1)?.role).toBe('user');
+    expect(narrator.brief).not.toContain('The reply starts after');
+    expect(narrator.stop).toEqual(['\n\n[[', '\n[[']);
+  });
+
+  it('removes a speaker label the model wrote itself', () => {
+    expect(stripSpeakerLabel('[[Narrator]]: Rain falls.')).toBe('Rain falls.');
+    expect(stripSpeakerLabel('Rain falls. [[Not a label]]: x')).toBe('Rain falls. [[Not a label]]: x');
   });
 
   it('casts the narrator as neither the user nor the character', async () => {

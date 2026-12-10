@@ -9,7 +9,7 @@ import type { AddonHost } from '../addons/host';
 import type { ContextInfo } from './context';
 import type { WriteFailures } from './failures';
 import { type ChatMeta, chatStream, stripThinking } from './llm';
-import { assemblePrompt, type GenerationKind } from './prompt';
+import { assemblePrompt, type GenerationKind, stripSpeakerLabel } from './prompt';
 import type { SettingsService } from './settings';
 import type { Store } from './store';
 import { activeIndex, discardActiveVariant, startNewVariant, switchVariant } from './swipes';
@@ -328,6 +328,7 @@ export class ChatService {
         instruction,
         imageInstruction: image?.instruction,
         continueText: continueFrom,
+        allowThinking: current.thinking !== 'off',
       });
       usedIds = prompt.historyIds;
       usedBrief = prompt.brief;
@@ -365,7 +366,7 @@ export class ChatService {
       this.running.delete(threadId);
     }
 
-    const text = kind === 'image' ? imageTagsFrom(stripThinking(written), image?.count ?? 1) : stripThinking(written);
+    const text = kind === 'image' ? imageTagsFrom(stripThinking(written), image?.count ?? 1) : continueFrom !== undefined ? stripThinking(written) : stripSpeakerLabel(stripThinking(written));
     const thought =
       meta.reasoning?.trim() ||
       /^\s*<think>([\s\S]*?)<\/think>/i.exec(written)?.[1].trim() ||

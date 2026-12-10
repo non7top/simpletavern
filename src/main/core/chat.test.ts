@@ -134,8 +134,8 @@ describe('chat service', () => {
     expect(last?.name).toBe('Narrator');
     expect(last?.instruction).toBe('a storm rolls in');
     expect(last?.message).toBe('Rain falls.');
-    expect(requests[0].messages.at(-2)?.content).toContain('a storm rolls in');
-    expect(requests[0].messages.at(-1)).toEqual({ role: 'assistant', content: '[[Narrator]]:' });
+    expect(requests[0].messages.at(-1)?.role).toBe('user');
+    expect(requests[0].messages.at(-1)?.content).toContain('a storm rolls in');
     expect((requests[0] as unknown as { stop: string[] }).stop).toEqual(['\n\n[[', '\n[[']);
   });
 
@@ -165,9 +165,9 @@ describe('chat service', () => {
     expect(last?.characterId).toBe(2);
     expect(last?.instruction).toBeNull();
     expect(last?.message).toBe('Guest line.');
-    expect(requests[0].messages.at(-1)?.content).toBe('[[Character 2]]:');
-    expect(requests[0].messages.at(-2)?.content).toContain('Write the next message from Character 2');
-    expect(requests[0].messages.at(-2)?.content).not.toContain('optional');
+    expect(requests[0].messages.at(-1)?.role).toBe('user');
+    expect(requests[0].messages.at(-1)?.content).toContain('Write the next message from Character 2');
+    expect(requests[0].messages.at(-1)?.content).not.toContain('optional');
   });
 
   it('keeps the instruction after the mention and rejects an unknown character', async () => {
@@ -186,8 +186,8 @@ describe('chat service', () => {
     const last = store.listMessages(1).at(-1);
     expect(last?.characterId).toBe(2);
     expect(last?.variants).toHaveLength(2);
-    expect(requests[1].messages.at(-1)?.content).toBe('[[Character 2]]:');
-    expect(requests[1].messages.at(-2)?.content).toContain('Write the next message from Character 2');
+    expect(requests[1].messages.at(-1)?.role).toBe('user');
+    expect(requests[1].messages.at(-1)?.content).toContain('Write the next message from Character 2');
   });
 
   it('removes the empty reply and the error is thrown when the server fails', async () => {
