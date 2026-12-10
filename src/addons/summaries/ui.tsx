@@ -11,6 +11,19 @@ interface Entry {
 function Panel({ threadId, refreshKey }: SlotProps['thread.panel']) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [error, setError] = useState('');
+  const [note, setNote] = useState('');
+
+  const summarizeNow = () => {
+    setError('');
+    setNote('');
+    api.addons
+      .call('summaries', 'summarizeNow', { threadId })
+      .then((result) => {
+        const { started, reason } = result as { started: boolean; reason: string };
+        setNote(started ? 'Summarizing in the background. It appears here when it is done.' : reason);
+      })
+      .catch((failure) => setError(errorText(failure)));
+  };
 
   const load = useCallback(async () => {
     try {
@@ -28,9 +41,10 @@ function Panel({ threadId, refreshKey }: SlotProps['thread.panel']) {
   return (
     <div className="panel-block">
       <h3>Summaries</h3>
-      <button type="button" onClick={() => void api.addons.call('summaries', 'summarizeNow', { threadId }).catch((failure) => setError(errorText(failure)))}>
+      <button type="button" onClick={summarizeNow}>
         Summarize now
       </button>
+      {note && <p className="hint">{note}</p>}
       {error && <div className="error">{error}</div>}
       {entries.length === 0 && <p className="hint">No summaries yet. They appear when the chat grows past the context size.</p>}
       {entries.map((entry) => (

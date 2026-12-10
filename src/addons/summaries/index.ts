@@ -33,6 +33,19 @@ function threadHistory(context: AddonContext, threadId: number) {
   return { thread, character, messages, history: toHistory({ messages, characters, thread }, userName) };
 }
 
+// Why "Summarize now" would do nothing, or null when there is something to summarize.
+function nothingToSummarize(context: AddonContext, threadId: number): string | null {
+  const settings = context.settings.get(DEFAULTS);
+  const data = threadHistory(context, threadId);
+  if (!data) return 'The chat was not found.';
+  const entries = collectSummaries(data.messages);
+  if (pendingForNextLevel(entries, 1, settings.level2After).length) return null;
+  const covered = coveredUpTo(effectiveSummaries(entries));
+  const uncovered = data.history.filter((message) => message.order > covered);
+  if (pickChunk(uncovered, settings.keepRecent, settings.chunkTokens, 2).length) return null;
+  return `Nothing to summarize yet: ${uncovered.length} messages are not summarized, the newest ${settings.keepRecent} are always kept as they are, and a summary needs at least 2 more. Lower "Newest messages never summarized" in Settings, Limits to summarize sooner.`;
+}
+
 async function summarizeOnce(context: AddonContext, threadId: number, force: boolean): Promise<boolean> {
   const settings = context.settings.get(DEFAULTS);
   const data = threadHistory(context, threadId);
@@ -110,7 +123,10 @@ export const summaries: AddonModule = {
     });
     context.ipc.handle('summarizeNow', (args) => {
       const threadId = Number((args as { threadId: number }).threadId);
-      return context.jobs.enqueue({ key: `thread-${threadId}`, label: 'Summarizing chat', run: () => runJob(context, threadId, true) });
+      const reason = nothingToSummarize(context, threadId);
+      if (reason) return { started: false, reason };
+      const queued = context.jobs.enqueue({ key: `thread-${threadId}`, label: 'Summarizing chat', run: () => runJob(context, threadId, true) });
+      return queued ? { started: true, reason: '' } : { started: false, reason: 'A summary of this chat is already being written.' };
     });
     context.ipc.handle('remove', (args) => {
       const { messageId, level } = args as { messageId: number; level: number };
