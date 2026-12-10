@@ -9,6 +9,7 @@ const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200
 
 function setup(options: { reply?: string; contextTokens?: number; settings?: Record<string, number> } = {}) {
   const progress: { key: string; reasoning: string; text: string }[] = [];
+  const changed: number[] = [];
   const store = memoryStore();
   importDump(store, parseDumpBuffer(Buffer.from(makeDumpJson({ lore: true }))), 'replace');
   const handlers = new Map<string, (args: unknown) => unknown>();
@@ -30,9 +31,9 @@ function setup(options: { reply?: string; contextTokens?: number; settings?: Rec
       return options.reply ?? JSON.stringify([{ name: 'Series Overview', alwaysActive: true, keywords: ['nana to kaoru'], content: 'A manga.' }, { name: 'Nana Chigusa', alwaysActive: false, keywords: ['nana', 'chigusa'], content: 'A student.' }]);
     },
   };
-  lookup.register({ store, fetch: fetchImpl, llm, settings: { get: (defaults: object) => ({ ...defaults, ...options.settings }) }, notify: { progress: (key: string, live: { reasoning: string; text: string }) => progress.push({ key, ...live }) }, ipc: { handle: (verb: string, handler: (args: unknown) => unknown) => handlers.set(verb, handler) } } as unknown as AddonContext);
+  lookup.register({ store, fetch: fetchImpl, llm, settings: { get: (defaults: object) => ({ ...defaults, ...options.settings }) }, notify: { progress: (key: string, live: { reasoning: string; text: string }) => progress.push({ key, ...live }), threadChanged: (id: number) => changed.push(id) }, ipc: { handle: (verb: string, handler: (args: unknown) => unknown) => handlers.set(verb, handler) } } as unknown as AddonContext);
   const call = async (verb: string, args: unknown) => handlers.get(verb)?.(args);
-  return { store, call, urls, prompts, limits, progress };
+  return { store, call, urls, prompts, limits, progress, changed };
 }
 
 describe('lookup addon', () => {
@@ -61,6 +62,14 @@ describe('lookup addon', () => {
     const entries = entriesForThread(store.rawRows('lore').flatMap(({ row }) => parseLore(row) ?? []), thread, character);
     expect(entries.find((entry) => entry.id === 2)).toMatchObject({ text: 'Nana to Kaoru overview: A manga.', triggers: [], bookId: thread.loreBookId });
     expect(entries.find((entry) => entry.id === 3)).toMatchObject({ text: 'Nana Chigusa is a student.', triggers: ['nana'] });
+  });
+
+  it('tells the app the chat changed once its entries are added, and not when nothing was added', async () => {
+    const { call, changed } = setup();
+    await expect(call('add', { threadId: 1, entries: [{ name: 'A', content: '  ' }] })).rejects.toThrow('nothing to add');
+    expect(changed).toEqual([]);
+    await call('add', { threadId: 1, entries: [{ name: 'A', alwaysActive: true, content: 'One.' }] });
+    expect(changed).toEqual([1]);
   });
 
   it('saves a valid cover on the first row only and refuses a bad one', async () => {

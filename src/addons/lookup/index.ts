@@ -104,6 +104,7 @@ export const lookup: AddonModule = {
           return next;
         });
       });
+      context.notify.threadChanged(thread.id);
       return { ids };
     });
 

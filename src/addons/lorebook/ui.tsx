@@ -122,11 +122,23 @@ function LoreTab({ filter, threadId }: SlotProps['sidebar.lore']) {
   const [current, setCurrent] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [linked, setLinked] = useState<string[]>([]);
+  const [version, setVersion] = useState(0);
 
+  useEffect(() => {
+    const reload = () => setVersion((count) => count + 1);
+    const offChat = api.on.threadChanged(reload);
+    const offLibrary = api.on.libraryChanged(reload);
+    return () => {
+      offChat();
+      offLibrary();
+    };
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: version reloads the links after the chat changed
   useEffect(() => {
     if (threadId === null) return setLinked([]);
     void api.addons.call('lorebook', 'linked', { threadId }).then((keys) => setLinked(keys as string[]));
-  }, [threadId]);
+  }, [threadId, version]);
 
   const toggleLink = (book: Book, on: boolean) => {
     if (threadId === null) return;
@@ -136,18 +148,19 @@ function LoreTab({ filter, threadId }: SlotProps['sidebar.lore']) {
       .catch((failure) => setError(errorText(failure)));
   };
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the counts change when the dialog closes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the counts change when the dialog closes or the chat changed
   useEffect(() => {
     void api.addons
       .call('lorebook', 'books')
       .then((list) => setBooks(list as Book[]))
       .catch((failure) => setError(errorText(failure)));
-  }, [open]);
+  }, [open, version]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: version reloads the chat's own book after it changed
   useEffect(() => {
     if (threadId === null) return setCurrent(null);
     void api.threads.get(threadId).then((thread) => setCurrent(thread?.loreBookId ?? null));
-  }, [threadId]);
+  }, [threadId, version]);
 
   const needle = filter.trim().toLowerCase();
   const shown = (books ?? []).filter((book) => book.title.toLowerCase().includes(needle));
