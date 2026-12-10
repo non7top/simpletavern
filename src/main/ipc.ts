@@ -451,6 +451,7 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
       userDescription: field('userDescription', 20000),
       userReminder: field('userReminder', 20000),
       characterReminder: field('characterReminder', 20000),
+      withoutUser: input.withoutUser === true,
     });
     write(`thread:${thread.id}`, 'Saving chat options', () => store.saveThread(next));
     emit('thread-changed', thread.id);

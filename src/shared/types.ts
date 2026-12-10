@@ -81,6 +81,8 @@ export interface ChatPersona {
   userDescription: string;
   userReminder: string;
   characterReminder: string;
+  // The characters talk to each other: the prompt never mentions a user.
+  withoutUser: boolean;
 }
 
 export interface Thread {
@@ -179,6 +181,8 @@ export interface Settings {
   imagePromptCustom: string;
   // Send no token limit and no paragraph limit, whatever the character card says.
   ignoreCharacterLimits: boolean;
+  // Privacy: every picture in the window is hidden. Set from the View menu.
+  hideImages: boolean;
   // See shared/limits.ts.
   unlimitedReplyReserve: number;
   imagePromptTokens: number;
@@ -387,7 +391,7 @@ export interface SimpletavernApi {
     threadChanged: (callback: (threadId: number) => void) => () => void;
     libraryChanged: (callback: () => void) => () => void;
     replayTurn: (callback: (event: ReplayProgress) => void) => () => void;
-    menu: (callback: (command: 'import' | 'export' | 'settings' | 'lore-lookup') => void) => () => void;
+    menu: (callback: (command: 'import' | 'export' | 'settings' | 'lore-lookup' | 'hide-images') => void) => () => void;
     jobs: (callback: (jobs: JobInfo[]) => void) => () => void;
     failures: (callback: (list: WriteFailure[]) => void) => () => void;
   };

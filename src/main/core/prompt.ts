@@ -120,20 +120,30 @@ export async function assemblePrompt(host: AddonHost, input: PromptInput): Promi
   const crowded = input.kind === 'ai' && input.messages.some((message) => message.characterId > 0 && message.characterId !== character.id && !message.hiddenFrom?.includes('ai') && (message.message ?? '').trim() !== '');
   const transcript = asUser || asImage || input.kind === 'narrator' || crowded;
   const roleText = character.roleInstruction ?? '';
+  // In a chat without a user the prompt never names one, so the model does not try to write one into the scene.
+  const noUser = input.thread.withoutUser === true && !asUser;
   const intro = asUser
     ? `You are writing messages for ${userName} in a roleplay with ${character.name}. Write only as ${userName}: their words, actions and thoughts. Never write ${character.name}'s words, actions or reactions.`
     : crowded
-      ? `You are ${character.name} in a roleplay with ${userName} and other characters. Write only ${character.name}'s own words, actions and thoughts. The other characters show only what they say and do: you cannot know what they think or plan, and you never continue their messages as your own.`
-      : `You are the narrator of a roleplay between ${userName} and ${character.name}. Describe events and surroundings. Never speak, act or think as ${userName} or ${character.name}.`;
+      ? `You are ${character.name} in a roleplay with ${noUser ? 'other characters' : `${userName} and other characters`}. Write only ${character.name}'s own words, actions and thoughts. The other characters show only what they say and do: you cannot know what they think or plan, and you never continue their messages as your own.`
+      : noUser
+        ? `You are the narrator of a roleplay about ${character.name} and the other characters. Describe events and surroundings. Never speak, act or think as a character.`
+        : `You are the narrator of a roleplay between ${userName} and ${character.name}. Describe events and surroundings. Never speak, act or think as ${userName} or ${character.name}.`;
   const base: PromptSection[] = [
     transcript ? { id: 'core:impersonate', text: intro, position: 'system', priority: 0 } : { id: 'core:role', text: roleText, position: 'system', priority: 0 },
     ...(transcript ? [{ id: 'core:role', text: roleText ? `About ${character.name}${asUser ? ', the other character' : crowded ? ', the character you play' : ''}: ${roleText}` : '', position: 'system' as const, priority: 5 }] : []),
     { id: 'core:writing', text: asImage ? '' : writingInstructionText(character.generalWritingInstructions, maxParagraphs), position: 'system', priority: 10 },
     {
       id: 'core:user',
-      text: transcript ? (userDescription ? `About ${userName}: ${userDescription}` : '') : userDescription ? `The user is called ${userName}. ${userDescription}` : `The user is called ${userName}.`,
+      text: noUser ? '' : transcript ? (userDescription ? `About ${userName}: ${userDescription}` : '') : userDescription ? `The user is called ${userName}. ${userDescription}` : `The user is called ${userName}.`,
       position: 'system',
       priority: 20,
+    },
+    {
+      id: 'core:no-user',
+      text: noUser ? 'Nobody else takes part in this roleplay: the characters talk only to each other. Never address, mention or write a user, a player or a reader.' : '',
+      position: 'system',
+      priority: 25,
     },
     { id: 'core:reminder', text: transcript && !crowded ? '' : reminderFor(input.thread, character), position: 'beforeLast', priority: 0 },
     { id: 'core:user-reminder', text: asUser && userReminder ? `Reminder for writing ${userName}'s messages: ${userReminder}` : '', position: 'beforeLast', priority: 5 },

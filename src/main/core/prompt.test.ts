@@ -198,6 +198,38 @@ describe('a chat where several characters speak', () => {
   });
 });
 
+describe('a chat without a user', () => {
+  const alone = (change: (data: PromptInput) => void = () => undefined) => {
+    const data = input();
+    data.thread.withoutUser = true;
+    change(data);
+    return data;
+  };
+
+  it('never names the user and says nobody else takes part', async () => {
+    const prompt = await assemblePrompt(host(), alone());
+    const system = prompt.messages[0].content;
+    expect(system).not.toContain('The user is called');
+    expect(system).not.toContain('Sam');
+    expect(system).toContain('Nobody else takes part in this roleplay');
+  });
+
+  it('leaves the user out of a multi-character reply and of the narrator intro', async () => {
+    const crowd = await assemblePrompt(host(), alone((data) => { data.messages[0].characterId = 2; }));
+    expect(crowd.messages[0].content).toContain('You are Character 1 in a roleplay with other characters.');
+    expect(crowd.messages[0].content).not.toContain('Sam');
+    const narrator = await assemblePrompt(host(), alone((data) => { data.kind = 'narrator'; }));
+    expect(narrator.messages[0].content).toContain('You are the narrator of a roleplay about Character 1 and the other characters.');
+    expect(narrator.messages[0].content).not.toContain('Sam');
+  });
+
+  it('still writes a normal prompt in a chat with a user', async () => {
+    const prompt = await assemblePrompt(host(), input());
+    expect(prompt.messages[0].content).toContain('The user is called Sam.');
+    expect(prompt.messages[0].content).not.toContain('Nobody else takes part');
+  });
+});
+
 describe('user reminder note', () => {
   const lastNotes = async (kind: PromptInput['kind']) => {
     const data = input({ kind });

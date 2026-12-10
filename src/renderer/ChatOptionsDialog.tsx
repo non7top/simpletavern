@@ -18,7 +18,7 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
   const [pick, setPick] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const set = (key: keyof ChatPersona, value: string) => setFields((old) => ({ ...old, [key]: value }));
+  const set = (key: Exclude<keyof ChatPersona, 'withoutUser'>, value: string) => setFields((old) => ({ ...old, [key]: value }));
 
   const joined = (thread.shortcutButtons ?? []).flatMap((shortcut) => {
     const id = mentionedCharacterId(shortcut);
@@ -52,9 +52,16 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
     <Dialog title="Chat options" onClose={onClose} wide>
       <div className="form">
         <p className="hint">These apply to this chat only. Leave a field empty to use the character's own text.</p>
+        <label className="check">
+          <input type="checkbox" checked={fields.withoutUser} onChange={(event) => setFields((old) => ({ ...old, withoutUser: event.target.checked }))} />
+          <span>
+            No user in this chat
+            <span className="hint block">For scenes between characters. The prompt never names or mentions you, and the characters are told nobody else takes part. Use the character buttons or /ai @Name instructions to steer the scene.</span>
+          </span>
+        </label>
         <label>
           Your name
-          <input value={fields.userName} onChange={(event) => set('userName', event.target.value)} placeholder={character?.userCharacter?.name ?? ''} />
+          <input disabled={fields.withoutUser} value={fields.userName} onChange={(event) => set('userName', event.target.value)} placeholder={character?.userCharacter?.name ?? ''} />
         </label>
         <label>
           Your description and story

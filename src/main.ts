@@ -131,6 +131,17 @@ async function boot(): Promise<void> {
           { role: 'zoomIn' },
           { role: 'zoomOut' },
           { type: 'separator' },
+          {
+            label: 'Hide images',
+            type: 'checkbox',
+            accelerator: 'CmdOrCtrl+Shift+H',
+            checked: settings.get().hideImages === true,
+            click: (item) => {
+              settings.save({ hideImages: item.checked });
+              emit('menu', 'hide-images');
+            },
+          },
+          { type: 'separator' },
           { role: 'togglefullscreen' },
         ],
       },

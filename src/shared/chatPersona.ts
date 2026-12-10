@@ -7,6 +7,7 @@ export const readChatPersona = (thread: Thread): ChatPersona => ({
   userDescription: text(thread.userCharacter?.roleInstruction),
   userReminder: text(thread.userCharacter?.reminderMessage),
   characterReminder: text(thread.character?.reminderMessage),
+  withoutUser: thread.withoutUser === true,
 });
 
 // Empty values are removed, not stored as "", so the chat falls back to the character's own text.
@@ -20,9 +21,11 @@ export function applyChatPersona(thread: Thread, fields: ChatPersona): Thread {
   user = withText(user, 'name', fields.userName.trim());
   user = withText(user, 'roleInstruction', fields.userDescription);
   user = withText(user, 'reminderMessage', fields.userReminder);
+  const { withoutUser: _old, ...rest } = thread;
   return {
-    ...thread,
+    ...rest,
+    ...(fields.withoutUser ? { withoutUser: true } : {}),
     userCharacter: user,
     character: withText({ ...thread.character }, 'reminderMessage', fields.characterReminder),
-  };
+  } as Thread;
 }
