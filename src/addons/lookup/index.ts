@@ -64,7 +64,7 @@ export const lookup: AddonModule = {
       const { contextTokens, outputTokens, readChars } = await budget();
       const sent = body.slice(0, readChars);
       const reply = await context.llm.chat('background', [{ role: 'system', content: ARCHIVIST_PROMPT }, { role: 'user', content: archivistRequest(sent, String(instruction ?? '').slice(0, MAX_INSTRUCTION)) }], { temperature: 0.2, maxTokens: outputTokens });
-      const entries = parseEntries(reply).map((entry) => (entry.alwaysActive && /series overview/i.test(entry.name) ? { ...entry, name: `${name} overview` } : entry));
+      const entries = parseEntries(reply).map((entry) => (entry.alwaysActive && /^(?:series |subject )?overview$/i.test(entry.name.trim()) ? { ...entry, name: `${name} overview` } : entry));
       if (!entries.length) throw new Error('The model did not return usable entries. The reply may have been cut off: raise "Tokens for writing the entries" in Settings, Limits, or turn thinking off.');
       return { entries, sentChars: sent.length, totalChars: body.length, contextTokens, outputTokens, readChars };
     });
