@@ -308,6 +308,7 @@ export interface SimpletavernApi {
     list: () => Promise<CharacterSummary[]>;
     get: (id: number) => Promise<Character | null>;
     create: (input: NewCharacter) => Promise<Character>;
+    importLink: (link: string) => Promise<Character>;
     save: (character: Character) => Promise<void>;
     delete: (id: number) => Promise<void>;
     generateDescription: (input: GenerateDescriptionInput) => Promise<string>;

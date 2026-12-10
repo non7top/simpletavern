@@ -18,6 +18,7 @@ import type { AddonHost } from './addons/host';
 import type { ChatService } from './core/chat';
 import { generateCharacterDescription } from './core/characterDescription';
 import { generateCharacterImage } from './core/characterImage';
+import { fetchSharedCharacter } from './core/perchanceLink';
 import type { ContextInfo } from './core/context';
 import { backupDb, backupDirFor, pruneBackups } from './core/db';
 import type { WriteFailures } from './core/failures';
@@ -299,6 +300,12 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
   handle('characters:get', (id) => store.getCharacter(num(id)) ?? null);
   handle('characters:create', (input) => {
     const created = write('character:new', 'New character', () => store.createCharacter(input as NewCharacter));
+    emit('library-changed', null);
+    return created;
+  });
+  handle('characters:import-link', async (link) => {
+    const fields = await fetchSharedCharacter(str(link));
+    const created = write('character:new', 'Imported character', () => store.createCharacter(fields));
     emit('library-changed', null);
     return created;
   });

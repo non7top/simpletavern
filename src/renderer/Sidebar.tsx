@@ -14,6 +14,7 @@ interface Props {
   onSelectCharacter: (id: number) => void;
   onSelectThread: (id: number, characterId: number) => void;
   onNewCharacter: () => void;
+  onImportLink: () => void;
   onEditCharacter: (id: number) => void;
   onNewThread: (characterId: number) => void;
   onRenameThread: (id: number, name: string) => void;
@@ -100,9 +101,12 @@ export default function Sidebar(props: Props) {
               </div>
             ))}
             {shown.length === 0 && <div className="hint pad">{props.characters.length ? 'No match.' : 'No characters yet. Import an export or create one.'}</div>}
-            <div className="pad">
+            <div className="pad row">
               <button type="button" onClick={props.onNewCharacter}>
                 New character
+              </button>
+              <button type="button" title="Import a character from a Perchance share link" onClick={props.onImportLink}>
+                Import link
               </button>
             </div>
           </>

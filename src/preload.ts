@@ -27,6 +27,7 @@ const api: SimpletavernApi = {
     list: call('characters:list'),
     get: call('characters:get'),
     create: call('characters:create'),
+    importLink: call('characters:import-link'),
     save: call('characters:save'),
     delete: call('characters:delete'),
     generateDescription: call('characters:generate-description'),

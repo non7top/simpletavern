@@ -16,6 +16,7 @@ import Banners from './Banners';
 import CharacterDialog from './CharacterDialog';
 import ChatView from './ChatView';
 import ImportDialog from './ImportDialog';
+import LinkImportDialog from './LinkImportDialog';
 import SettingsDialog from './SettingsDialog';
 import Sidebar from './Sidebar';
 import { AddonsContext, Slot } from './slots';
@@ -40,7 +41,7 @@ export default function App() {
   const [jobs, setJobs] = useState<JobInfo[]>([]);
   const [library, setLibrary] = useState<LibraryStatus | null>(null);
   const [failures, setFailures] = useState<WriteFailure[]>([]);
-  const [dialog, setDialog] = useState<'settings' | 'character' | null>(null);
+  const [dialog, setDialog] = useState<'settings' | 'character' | 'link' | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [preview, setPreview] = useState<DumpPreview | null>(null);
   const [notice, setNotice] = useState('');
@@ -187,6 +188,7 @@ export default function App() {
             setEditing(null);
             setDialog('character');
           }}
+          onImportLink={() => setDialog('link')}
           onEditCharacter={(id) => {
             setEditing(id);
             setDialog('character');
@@ -235,6 +237,16 @@ export default function App() {
             onClose={() => setDialog(null)}
             onSaved={setSettings}
             onAddonsChanged={() => void loadAddons()}
+          />
+        )}
+        {dialog === 'link' && (
+          <LinkImportDialog
+            onClose={() => setDialog(null)}
+            onDone={(imported) => {
+              setDialog(null);
+              say(`Imported ${imported.name}.`);
+              void loadCharacters().then(() => selectCharacter(imported.id));
+            }}
           />
         )}
         {dialog === 'character' && (
