@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { avatarLook } from './avatarLook';
-import { cropForThumbnail } from './avatarThumbnail';
+import { cropForThumbnail, sharpenPixels } from './avatarThumbnail';
 import Dialog from './Dialog';
 
 interface Props {
@@ -29,19 +29,45 @@ function useDevicePixelRatio(): number {
   return ratio;
 }
 
-// The browser shrinks a large picture into a small box with coarse filtering, so small avatars are drawn once at the screen's own pixel size with high-quality scaling.
+const SHARPEN_BELOW_RATIO = 1.5;
+const SHARPEN_AMOUNT = 1.2;
+
+function scaled(source: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, width: number, height: number): HTMLCanvasElement | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(source, sx, sy, sw, sh, 0, 0, width, height);
+  return canvas;
+}
+
+// A big picture shrunk in one step is aliased, so it is halved until close to the target size. Small avatars are drawn once at the screen's own pixel size.
 function makeThumbnail(image: HTMLImageElement, width: number, height: number, portrait: boolean, ratio: number, key: string): string | null {
   const cached = cache.get(key);
   if (cached) return cached;
   const crop = cropForThumbnail(image.naturalWidth, image.naturalHeight, width / height, portrait);
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(width * ratio));
-  canvas.height = Math.max(1, Math.round(height * ratio));
-  const context = canvas.getContext('2d');
-  if (!context || canvas.width * 1.5 > crop.width) return null;
-  context.imageSmoothingEnabled = true;
-  context.imageSmoothingQuality = 'high';
-  context.drawImage(image, crop.x, crop.y, crop.width, crop.height, 0, 0, canvas.width, canvas.height);
+  const targetWidth = Math.max(1, Math.round(width * ratio));
+  const targetHeight = Math.max(1, Math.round(height * ratio));
+  if (targetWidth * 1.5 > crop.width) return null;
+  let source: CanvasImageSource = image;
+  let { x, y, width: sw, height: sh } = crop;
+  while (sw / 2 > targetWidth) {
+    const half = scaled(source, x, y, sw, sh, Math.max(targetWidth, Math.floor(sw / 2)), Math.max(targetHeight, Math.floor(sh / 2)));
+    if (!half) return null;
+    source = half;
+    [x, y, sw, sh] = [0, 0, half.width, half.height];
+  }
+  const canvas = scaled(source, x, y, sw, sh, targetWidth, targetHeight);
+  const context = canvas?.getContext('2d');
+  if (!canvas || !context) return null;
+  if (ratio < SHARPEN_BELOW_RATIO) {
+    const pixels = context.getImageData(0, 0, targetWidth, targetHeight);
+    pixels.data.set(sharpenPixels(pixels.data, targetWidth, targetHeight, SHARPEN_AMOUNT));
+    context.putImageData(pixels, 0, 0);
+  }
   const result = canvas.toDataURL('image/png');
   cache.set(key, result);
   return result;

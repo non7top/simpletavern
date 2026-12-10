@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { cropForThumbnail } from './avatarThumbnail';
+import { cropForThumbnail, sharpenPixels } from './avatarThumbnail';
+
+describe('sharpenPixels', () => {
+  const grey = (value: number, alpha = 255) => [value, value, value, alpha];
+
+  it('leaves a flat area unchanged', () => {
+    const flat = new Uint8ClampedArray(Array.from({ length: 9 }, () => grey(100)).flat());
+    expect(Array.from(sharpenPixels(flat, 3, 3, 1))).toEqual(Array.from(flat));
+  });
+
+  it('makes the dark side of an edge darker and the light side lighter, and keeps alpha', () => {
+    const edge = new Uint8ClampedArray([...grey(50, 200), ...grey(200, 90)]);
+    const out = sharpenPixels(edge, 2, 1, 1);
+    expect(out[0]).toBeLessThan(50);
+    expect(out[4]).toBeGreaterThan(200);
+    expect(out[3]).toBe(200);
+    expect(out[7]).toBe(90);
+  });
+});
 
 describe('cropForThumbnail', () => {
   it('cuts a tall picture down to the head and shoulders for a square box', () => {
