@@ -75,6 +75,14 @@ export interface Character {
   [key: string]: unknown;
 }
 
+// What one chat says about the user and the character, replacing the character's own text for that chat.
+export interface ChatPersona {
+  userName: string;
+  userDescription: string;
+  userReminder: string;
+  characterReminder: string;
+}
+
 export interface Thread {
   id: number;
   name: string;
@@ -321,6 +329,7 @@ export interface SimpletavernApi {
     create: (characterId: number, name?: string) => Promise<Thread>;
     rename: (id: number, name: string) => Promise<void>;
     setShortcuts: (id: number, shortcuts: Shortcut[]) => Promise<void>;
+    setPersona: (id: number, fields: ChatPersona) => Promise<void>;
     exportReplay: (id: number) => Promise<string | null>;
     delete: (id: number) => Promise<void>;
   };

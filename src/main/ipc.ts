@@ -26,6 +26,7 @@ import { databaseFile } from './core/openLibrary';
 import { stamp, writeFileVerified } from './core/storage';
 import { exportDumpBuffer, importDump, type ParsedDump, parseDumpBuffer, previewDump } from './core/dump';
 import { buildImageRequest, imagePromptsIn, removeImageTag } from '../shared/imagePrompt';
+import { applyChatPersona } from '../shared/chatPersona';
 import { userNameFor } from '../shared/names';
 import { buildReplay } from '../shared/replayExport';
 import { type ReplayResult, type ReplayRun, replayReport } from '../shared/replayReport';
@@ -438,6 +439,20 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
       return shortcut;
     });
     write(`thread:${thread.id}`, 'Saving shortcuts', () => store.saveThread(thread));
+    emit('thread-changed', thread.id);
+  });
+  handle('threads:set-persona', (id, raw) => {
+    const thread = store.getThread(num(id));
+    if (!thread) throw new Error('Thread not found');
+    const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const field = (key: string, max: number) => (typeof input[key] === 'string' ? (input[key] as string).slice(0, max) : '');
+    const next = applyChatPersona(thread, {
+      userName: field('userName', 200),
+      userDescription: field('userDescription', 20000),
+      userReminder: field('userReminder', 20000),
+      characterReminder: field('characterReminder', 20000),
+    });
+    write(`thread:${thread.id}`, 'Saving chat options', () => store.saveThread(next));
     emit('thread-changed', thread.id);
   });
   handle('threads:delete', (id) => {
