@@ -101,7 +101,7 @@ textarea { resize: vertical; }
 .tabs button.active { background: linear-gradient(to bottom, #4c86f5, #2a63d1); color: #fff; font-weight: 600; }
 .jobs { border-top: 1px solid var(--border); padding: 6px 10px; }
 
-.avatar { object-fit: cover; flex: none; }
+.avatar { object-fit: cover; object-position: top center; flex: none; }
 .avatar-zoom { cursor: zoom-in; }
 .avatar-fill { width: 260px; min-height: 180px; align-self: stretch; object-fit: cover; object-position: top center; border-radius: 8px; }
 .avatar-large { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 8px; object-fit: contain; }
