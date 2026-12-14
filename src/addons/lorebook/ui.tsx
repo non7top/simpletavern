@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import type { SlotProps, UiRegistry } from '../../shared/addonUi';
 import Dialog from '../../renderer/Dialog';
 import { api, errorText } from '../../renderer/util';
+import type { LoreOptions } from './logic';
+import { EMPTY_FORM, formFromOptions, type OptionsForm, optionsFromForm } from './optionsForm';
 
 interface Book {
   bookId: number;
@@ -15,6 +17,7 @@ interface Entry {
   seq: number | null;
   text: string;
   triggers: string;
+  options: OptionsForm;
   cover: string | null;
   saved: boolean;
 }
@@ -23,7 +26,63 @@ interface Stored {
   seq: number;
   text: string;
   triggers: string[];
+  options: LoreOptions;
   cover: string | null;
+}
+
+function OptionsEditor({ form, onChange }: { form: OptionsForm; onChange: (patch: Partial<OptionsForm>) => void }) {
+  const flag = (key: 'disabled' | 'regex' | 'wholeWord' | 'caseSensitive' | 'secondaryAll', label: string) => (
+    <label className="check">
+      <input type="checkbox" checked={form[key]} onChange={(event) => onChange({ [key]: event.target.checked })} />
+      {label}
+    </label>
+  );
+  const field = (key: 'probability' | 'order' | 'sticky' | 'cooldown', label: string, placeholder: string) => (
+    <label>
+      {label}
+      <input inputMode="numeric" value={form[key]} placeholder={placeholder} onChange={(event) => onChange({ [key]: event.target.value })} />
+    </label>
+  );
+  return (
+    <details className="lore-options">
+      <summary>Matching and placement</summary>
+      <div className="form">
+        {flag('disabled', 'Turned off (never added to the prompt)')}
+        <div className="row">
+          {flag('regex', 'Trigger words are regular expressions')}
+          {flag('wholeWord', 'Whole words only')}
+          {flag('caseSensitive', 'Match upper and lower case')}
+        </div>
+        <label>
+          Second trigger words, separated by commas (the entry also needs these in the recent messages)
+          <input value={form.secondary} onChange={(event) => onChange({ secondary: event.target.value })} />
+        </label>
+        {flag('secondaryAll', 'Needs every second trigger word, not just one')}
+        <div className="row">
+          <label>
+            Placed
+            <select value={form.inChat ? 'chat' : 'system'} onChange={(event) => onChange({ inChat: event.target.value === 'chat' })}>
+              <option value="system">In the system message</option>
+              <option value="chat">In the chat</option>
+            </select>
+          </label>
+          {form.inChat && (
+            <label>
+              Messages from the end (1 is before the newest message, 0 is after it)
+              <input inputMode="numeric" value={form.depth} onChange={(event) => onChange({ depth: event.target.value })} />
+            </label>
+          )}
+        </div>
+        <div className="row">
+          {field('probability', 'Chance in percent', '100')}
+          {field('order', 'Order (lower first)', '100')}
+          {field('sticky', 'Stays for more messages', '0')}
+          {field('cooldown', 'Cooldown in messages', '0')}
+        </div>
+        <span className="hint">The cooldown starts when a reply used the entry; your messages count too. An entry in a cooldown is not added, even when it would stay.</span>
+      </div>
+    </details>
+  );
 }
 
 const words = (value: string) => value.split(',').map((word) => word.trim()).filter(Boolean);
@@ -43,7 +102,7 @@ function BookDialog({ book, onClose }: { book: Book; onClose: () => void }) {
   useEffect(() => {
     void api.addons
       .call('lorebook', 'entries', { bookId: book.bookId, bookUrl: book.bookUrl })
-      .then((list) => setEntries((list as Stored[]).map((item) => ({ seq: item.seq, text: item.text, triggers: item.triggers.join(', '), cover: item.cover, saved: true }))))
+      .then((list) => setEntries((list as Stored[]).map((item) => ({ seq: item.seq, text: item.text, triggers: item.triggers.join(', '), options: formFromOptions(item.options ?? {}), cover: item.cover, saved: true }))))
       .catch((failure) => setError(errorText(failure)));
   }, [book]);
 
@@ -54,7 +113,7 @@ function BookDialog({ book, onClose }: { book: Book; onClose: () => void }) {
     if (!entry) return;
     setError('');
     try {
-      const result = (await api.addons.call('lorebook', 'save', { bookId: book.bookId, seq: entry.seq ?? undefined, text: entry.text, triggers: words(entry.triggers) })) as { seq: number };
+      const result = (await api.addons.call('lorebook', 'save', { bookId: book.bookId, seq: entry.seq ?? undefined, text: entry.text, triggers: words(entry.triggers), options: optionsFromForm(entry.options) })) as { seq: number };
       setEntries((current) => (current ?? []).map((item, at) => (at === index ? { ...item, seq: result.seq, saved: true } : item)));
     } catch (failure) {
       setError(errorText(failure));
@@ -93,6 +152,7 @@ function BookDialog({ book, onClose }: { book: Book; onClose: () => void }) {
               Trigger words, separated by commas (empty means always active)
               <input value={entry.triggers} onChange={(event) => change(index, { triggers: event.target.value })} />
             </label>
+            <OptionsEditor form={entry.options} onChange={(patch) => change(index, { options: { ...entry.options, ...patch } })} />
             <div className="row">
               <button type="button" className="btn-primary" disabled={entry.saved || !entry.text.trim()} onClick={() => void save(index)}>
                 {entry.saved ? 'Saved' : 'Save'}
@@ -106,7 +166,7 @@ function BookDialog({ book, onClose }: { book: Book; onClose: () => void }) {
         {entries?.length === 0 && <p className="hint">No entries yet.</p>}
         {book.bookUrl === '' && (
           <div className="row">
-            <button type="button" onClick={() => setEntries((current) => [...(current ?? []), { seq: null, text: '', triggers: '', cover: null, saved: false }])}>
+            <button type="button" onClick={() => setEntries((current) => [...(current ?? []), { seq: null, text: '', triggers: '', options: EMPTY_FORM, cover: null, saved: false }])}>
               Add entry
             </button>
           </div>
