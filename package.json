@@ -1,7 +1,7 @@
 {
   "name": "simpletavern",
   "productName": "simpletavern",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Desktop chat app for local LLMs that opens Perchance character chat backups.",
   "main": "out/main/index.js",
   "private": true,
