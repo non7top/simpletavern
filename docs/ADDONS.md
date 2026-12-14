@@ -12,6 +12,7 @@ JSON-friendly so that could be added later.
 | `context-window` | Keeps the newest messages that fit the context budget. Required, cannot be disabled. |
 | `summaries` | Uses the summaries stored in a chat (`summariesEndingHere`, levels 1 and up) instead of old messages. Writes new ones in the background with the background model when the history outgrows the context. Panel: list, summarize now, remove. |
 | `lorebook` | Reads the dump's `lore` rows. Adds an entry when one of its triggers appears in the last few messages; an entry without triggers is always added. |
+| `lookup` | Requires `lorebook`. A panel that searches Wikipedia and AniList for a title and writes lore entries from the chosen result into the chat's lorebook, using the model. Nothing is sent to those sites until you press Search. |
 
 Not built yet: `embeddings` (default backend would be `POST /v1/embeddings` on the configured
 server), `memories` (generated notes retrieved by similarity), `image-gen`. Dump tables that no
