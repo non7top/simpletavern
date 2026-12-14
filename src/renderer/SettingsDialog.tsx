@@ -1,8 +1,19 @@
 import { useContext, useEffect, useState } from 'react';
 import { type ImagePromptStyle, MAX_IMAGE_INSTRUCTION, NATURAL_INSTRUCTION, type ResolvedImageStyle, TAGS_INSTRUCTION } from '../shared/imageStyles';
+import {
+  CORE_LIMIT_DEFAULTS,
+  CORE_LIMIT_FIELDS,
+  LOREBOOK_LIMIT_DEFAULTS,
+  LOREBOOK_LIMIT_FIELDS,
+  LOOKUP_LIMIT_DEFAULTS,
+  LOOKUP_LIMIT_FIELDS,
+  SUMMARY_LIMIT_DEFAULTS,
+  SUMMARY_LIMIT_FIELDS,
+} from '../shared/limits';
 import type { AddonError, ConnectionTest, ModelInfo, Settings } from '../shared/types';
 import Dialog from './Dialog';
 import { formatSize } from './format';
+import LimitsSection, { limitValues, readLimits } from './LimitsSection';
 import { AddonsContext, hasSlot, Slot } from './slots';
 import { api, errorText } from './util';
 
@@ -24,6 +35,11 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
   const [library, setLibrary] = useState('');
   const [addonErrors, setAddonErrors] = useState<AddonError[]>([]);
   const [error, setError] = useState('');
+  const [coreLimits, setCoreLimits] = useState(() => limitValues(CORE_LIMIT_FIELDS, CORE_LIMIT_DEFAULTS, settings as unknown as Record<string, unknown>));
+  const [summaryLimits, setSummaryLimits] = useState(() => limitValues(SUMMARY_LIMIT_FIELDS, SUMMARY_LIMIT_DEFAULTS, settings.addonSettings.summaries));
+  const [loreLimits, setLoreLimits] = useState(() => limitValues(LOREBOOK_LIMIT_FIELDS, LOREBOOK_LIMIT_DEFAULTS, settings.addonSettings.lorebook));
+  const [lookupLimits, setLookupLimits] = useState(() => limitValues(LOOKUP_LIMIT_FIELDS, LOOKUP_LIMIT_DEFAULTS, settings.addonSettings.lookup));
+  const hasAddon = (id: string) => addons.some((addon) => addon.id === id);
 
   const loadModels = () => void api.settings.listModels().then(setModels).catch(() => setModels([]));
 
@@ -54,13 +70,21 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
 
   const persist = async () => {
     try {
+      const core = readLimits(CORE_LIMIT_FIELDS, coreLimits);
+      const addonSettings: Settings['addonSettings'] = {};
+      if (hasAddon('summaries')) addonSettings.summaries = { ...settings.addonSettings.summaries, ...readLimits(SUMMARY_LIMIT_FIELDS, summaryLimits) };
+      if (hasAddon('lorebook')) addonSettings.lorebook = { ...settings.addonSettings.lorebook, ...readLimits(LOREBOOK_LIMIT_FIELDS, loreLimits) };
+      if (hasAddon('lookup')) addonSettings.lookup = { ...settings.addonSettings.lookup, ...readLimits(LOOKUP_LIMIT_FIELDS, lookupLimits) };
       const saved = await api.settings.save({
+        ...core,
+        addonSettings,
         baseUrl: draft.baseUrl,
         apiKey: draft.apiKey,
         model: draft.model,
         backgroundModel: draft.backgroundModel,
         contextTokens: draft.contextTokens,
         userName: draft.userName,
+        ignoreCharacterLimits: draft.ignoreCharacterLimits,
         thinking: draft.thinking,
         imageUrl: draft.imageUrl,
         imageModel: draft.imageModel,
@@ -184,6 +208,22 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
           </button>
           {imageTest && <span className={imageTest.ok ? 'ok' : 'error'}>{imageTest.message}</span>}
         </div>
+
+        <h3>Limits</h3>
+        <p className="hint">
+          Each character has its own "Max tokens per message" and paragraph limit in its editor, and the description and avatar generators have a max tokens field there. These are the other limits. Thinking tokens count against every token limit.
+        </p>
+        <label className="check">
+          <input type="checkbox" checked={draft.ignoreCharacterLimits} onChange={(event) => set('ignoreCharacterLimits', event.target.checked)} />
+          <span>
+            Ignore each character's token and paragraph limits
+            <span className="hint block">On: sends no max_tokens and no paragraph rule, so replies end when the model decides. Off: each card's own limits apply. The limits in the cards stay saved either way.</span>
+          </span>
+        </label>
+        <LimitsSection title="Replies and pictures" fields={CORE_LIMIT_FIELDS} values={coreLimits} onChange={(key, value) => setCoreLimits((current) => ({ ...current, [key]: value }))} />
+        {hasAddon('summaries') && <LimitsSection title="Summaries" fields={SUMMARY_LIMIT_FIELDS} values={summaryLimits} onChange={(key, value) => setSummaryLimits((current) => ({ ...current, [key]: value }))} />}
+        {hasAddon('lorebook') && <LimitsSection title="Lorebook" fields={LOREBOOK_LIMIT_FIELDS} values={loreLimits} onChange={(key, value) => setLoreLimits((current) => ({ ...current, [key]: value }))} />}
+        {hasAddon('lookup') && <LimitsSection title="Lore lookup" fields={LOOKUP_LIMIT_FIELDS} values={lookupLimits} onChange={(key, value) => setLookupLimits((current) => ({ ...current, [key]: value }))} />}
 
         <h3>Library</h3>
         <div className="row">

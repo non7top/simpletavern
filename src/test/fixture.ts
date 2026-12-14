@@ -75,3 +75,19 @@ export function makeDumpJson(options: FixtureOptions = {}): string {
     },
   });
 }
+
+// A streamed chat reply, as the server sends it: the text in one chunk, the finish reason, then [DONE].
+export function streamReply(content: string, finishReason = 'stop'): Response {
+  const line = (chunk: unknown) => new TextEncoder().encode(`data: ${JSON.stringify(chunk)}\n\n`);
+  return new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(line({ choices: [{ delta: { content } }] }));
+        controller.enqueue(line({ choices: [{ delta: {}, finish_reason: finishReason }] }));
+        controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
+        controller.close();
+      },
+    }),
+    { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+  );
+}

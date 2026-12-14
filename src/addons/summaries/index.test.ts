@@ -22,3 +22,40 @@ describe('summaries addon per character', () => {
     expect(await hooks.transformHistory?.(promptFor('dropOld'), history)).toEqual(history);
   });
 });
+
+describe('Summarize now', () => {
+  const press = (count: number, enqueue: () => boolean = () => true) => {
+    const handlers = new Map<string, (args: unknown) => unknown>();
+    const messages = Array.from({ length: count }, (_, index) => ({ id: index + 1, order: index, threadId: 1, characterId: 1, message: `line ${index}`, name: null, hiddenFrom: [], summariesEndingHere: null }));
+    const context = {
+      ipc: { handle: (verb: string, handler: (args: unknown) => unknown) => handlers.set(verb, handler) },
+      store: {
+        getThread: () => ({ id: 1, characterId: 1 }),
+        getCharacter: () => ({ id: 1, name: 'Mara' }),
+        allCharacters: () => [{ id: 1, name: 'Mara' }],
+        listMessages: () => messages,
+      },
+      settings: { get: (defaults: unknown) => defaults, all: () => ({ userName: 'Sam' }) },
+      jobs: { enqueue },
+    } as unknown as AddonContext;
+    summaries.register(context);
+    return handlers.get('summarizeNow')?.({ threadId: 1 }) as { started: boolean; reason: string };
+  };
+
+  it('says why when the chat is too short to summarize', () => {
+    const result = press(5);
+    expect(result.started).toBe(false);
+    expect(result.reason).toContain('Nothing to summarize yet: 5 messages are not summarized');
+    expect(result.reason).toContain('the newest 6 are always kept');
+  });
+
+  it('starts a job when enough old messages exist', () => {
+    expect(press(10)).toEqual({ started: true, reason: '' });
+  });
+
+  it('says so when a summary of the chat is already queued', () => {
+    const result = press(10, () => false);
+    expect(result.started).toBe(false);
+    expect(result.reason).toContain('already being written');
+  });
+});

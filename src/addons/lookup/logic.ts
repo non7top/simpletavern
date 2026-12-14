@@ -131,27 +131,27 @@ export const ARCHIVIST_PROMPT = `You are a precise lorebook archivist for creati
 
 ### Extraction Rules:
 1. **Strict Grounding:** Rely ONLY on facts explicitly stated in the provided text. Do NOT invent, extrapolate, or add outside tropes.
-2. **Atomic Entries:** Break the material into separate, focused entries:
-   - **Series Overview** (always triggered / core premise, tone, setting, narrative style, central themes)
-   - **Individual Characters** (one entry per major character: full name, appearance, personality, role, and dynamic with others)
-   - **Key Concepts / Terminology / Locations** (unique items, recurring motifs, in-universe rules, or specific settings)
-3. **Dense, Token-Efficient Prose:** Write in concise, third-person declarative sentences. Avoid filler words, meta-commentary ("In this manga..."), or publication trivia (release dates, sales numbers, voice actors, magazine names) unless essential to the story's tone.
+2. **Atomic Entries:** Break the material into separate, focused entries about one subject each:
+   - **Overview** (always triggered: what the subject is, its setting, and the facts that matter most; for fiction also tone and central themes)
+   - **People and Characters** (one entry per major person or character: name, appearance, personality or role, and relationships)
+   - **Places, Things and Concepts** (one entry per notable place, object, organization, event, rule or term, with the facts the text gives about it)
+3. **Dense, Token-Efficient Prose:** Write in concise, third-person declarative sentences. Avoid filler words, meta-commentary ("In this article...") and citation or publication trivia unless essential.
 4. **Smart Trigger Keywords:** Provide 2-5 lowercase keywords per entry (first name, last name, aliases, key terms). Exclude common English stopwords so entries do not trigger accidentally.
 5. **Output Format:** Output ONLY a valid JSON array matching the exact schema below. Do not include markdown fences, greetings, or explanations before or after the JSON.
 
 ### JSON Schema & Example:
 [
   {
-    "name": "Series Overview",
+    "name": "Subject Overview",
     "alwaysActive": true,
-    "keywords": ["series title", "alternate title"],
-    "content": "Concise 3-5 sentence summary of the premise, setting, central dynamic, and core themes/atmosphere."
+    "keywords": ["subject title", "alternate title"],
+    "content": "Concise 3-5 sentence summary of what the subject is, its setting, the central facts or dynamic, and the atmosphere if it is fiction."
   },
   {
-    "name": "Character Full Name",
+    "name": "Entry Name",
     "alwaysActive": false,
     "keywords": ["first name", "last name", "nickname"],
-    "content": "Concise summary of appearance, personality traits, public vs. private demeanor, and key relationships."
+    "content": "Concise summary of the facts the text gives: appearance and traits for a person, features and history for a place or thing, key relationships."
   }
 ]`;
 
@@ -165,30 +165,48 @@ export interface LoreDraft {
 }
 
 const MAX_ENTRIES = 20;
-// With a short source the model pads the list with entries that only say the text has no details.
-const PLACEHOLDER = /\b(?:is|are|was|were|remains?) (?:not|never|unclear|unknown)\b|\bno (?:specific |further |other )?(?:details|information)\b/i;
+// With a short source the model pads the list with entries that only say the text has no details; a long entry with such a phrase is real content.
+const PLACEHOLDER = /\bnot (?:specified|stated|described|mentioned|provided|given|detailed)\b|\bno (?:specific |further |other )?(?:details|information)\b|\b(?:is|are|was|were|remains?) (?:unclear|unknown)\b/i;
+const PLACEHOLDER_MAX_CHARS = 200;
 const MAX_NAME = 80;
 const MAX_CONTENT = 1500;
 
 // An empty list means the reply was not the JSON array the prompt asks for.
+const SALVAGE_TRIES = 200;
+
+// A reply cut off by the token limit still has complete entries: close the array after the last object that parses.
+function parseArray(text: string): unknown {
+  const end = text.lastIndexOf(']');
+  if (end >= 0) {
+    try {
+      return JSON.parse(text.slice(0, end + 1));
+    } catch {
+      // fall through to the cut-off case
+    }
+  }
+  let close = text.lastIndexOf('}');
+  for (let tries = 0; close > 0 && tries < SALVAGE_TRIES; tries++) {
+    try {
+      return JSON.parse(`${text.slice(0, close + 1)}]`);
+    } catch {
+      close = text.lastIndexOf('}', close - 1);
+    }
+  }
+  return null;
+}
+
 export function parseEntries(reply: string): LoreDraft[] {
   const body = reply.replace(/```(?:json)?/gi, '');
   const start = body.indexOf('[');
-  const end = body.lastIndexOf(']');
-  if (start < 0 || end < start) return [];
-  let data: unknown;
-  try {
-    data = JSON.parse(body.slice(start, end + 1));
-  } catch {
-    return [];
-  }
+  if (start < 0) return [];
+  const data = parseArray(body.slice(start));
   if (!Array.isArray(data)) return [];
   const drafts: LoreDraft[] = [];
   for (const item of data.slice(0, MAX_ENTRIES)) {
     const entry = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
     const name = typeof entry.name === 'string' ? entry.name.trim().slice(0, MAX_NAME) : '';
     const content = typeof entry.content === 'string' ? entry.content.trim().slice(0, MAX_CONTENT) : '';
-    if (!name || !content || PLACEHOLDER.test(content)) continue;
+    if (!name || !content || (content.length <= PLACEHOLDER_MAX_CHARS && PLACEHOLDER.test(content))) continue;
     drafts.push({ name, alwaysActive: entry.alwaysActive === true, keywords: suggestTriggers(...(Array.isArray(entry.keywords) ? entry.keywords.map(String) : [])), content });
   }
   return drafts;

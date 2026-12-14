@@ -54,7 +54,9 @@ const api: SimpletavernApi = {
     send: call('chat:send'),
     regenerate: call('chat:regenerate'),
     stop: call('chat:stop'),
+    continueMessage: call('chat:continue'),
     isGenerating: call('chat:is-generating'),
+    contextUsage: call('chat:context-usage'),
   },
   addons: {
     list: call('addons:list'),
@@ -71,6 +73,7 @@ const api: SimpletavernApi = {
     replayTurn: (callback) => subscribe('replay-turn', callback),
     menu: (callback) => subscribe('menu', callback),
     jobs: (callback) => subscribe('jobs', callback),
+    addonProgress: (callback) => subscribe('addon-progress', callback),
     failures: (callback) => subscribe('failures', callback),
   },
 };

@@ -104,6 +104,7 @@ export default function App() {
       if (command === 'import') void startImport();
       else if (command === 'export') void startExport();
       else if (command === 'settings') setDialog('settings');
+      else if (command === 'hide-images') void api.settings.get().then(setSettings);
       else setLoreLookup(true);
     });
     return () => {
@@ -113,6 +114,10 @@ export default function App() {
       offMenu();
     };
   }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('hide-images', settings?.hideImages === true);
+  }, [settings?.hideImages]);
 
   useEffect(() => {
     saveId('characterId', characterId);

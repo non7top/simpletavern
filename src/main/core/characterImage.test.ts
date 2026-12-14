@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { streamReply } from '../../test/fixture';
 import type { Settings } from '../../shared/types';
 import { buildAvatarPromptMessages, generateCharacterImage } from './characterImage';
 import { DEFAULT_SETTINGS } from './settings';
@@ -53,7 +54,7 @@ describe('generateCharacterImage', () => {
       if (url.endsWith('/chat/completions')) {
         const body = JSON.parse(String(init?.body)) as { messages: { content: string }[] };
         expect(body.messages[1].content).toContain('Danbooru-style tags');
-        return json({ choices: [{ message: { content: '1girl, red skin, velvet dress' } }] });
+        return streamReply('1girl, red skin, velvet dress');
       }
       if (url.endsWith('/API/GenerateText2Image')) {
         swarmBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);

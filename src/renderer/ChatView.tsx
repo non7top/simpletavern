@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Character, ListedMessage, Message, Settings, StreamEvent, Thread } from '../shared/types';
+import type { Character, ContextUsage, ListedMessage, Message, Settings, StreamEvent, Thread } from '../shared/types';
 import Composer from './Composer';
 import ChatOptionsDialog from './ChatOptionsDialog';
 import ContextDialog from './ContextDialog';
+import ContextMeter from './ContextMeter';
 import MessageItem, { type Speaker } from './MessageItem';
 import ReplayDialog from './ReplayDialog';
 import { Slot } from './slots';
@@ -29,6 +30,7 @@ export default function ChatView({ thread, character, characters, settings, refr
   const [replaying, setReplaying] = useState(false);
   const [options, setOptions] = useState(false);
   const [version, setVersion] = useState(0);
+  const [usage, setUsage] = useState<ContextUsage | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
 
@@ -53,6 +55,20 @@ export default function ChatView({ thread, character, characters, settings, refr
       offStream();
     };
   }, [thread.id, reload]);
+
+  // The numbers follow the chat: they are asked again whenever the messages reload, a reply ends, or the model or window changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: version, settings.model and settings.contextTokens only trigger the reload
+  useEffect(() => {
+    if (busy) return;
+    let current = true;
+    api.chat
+      .contextUsage(thread.id)
+      .then((value) => current && setUsage(value))
+      .catch(() => current && setUsage(null));
+    return () => {
+      current = false;
+    };
+  }, [thread.id, version, busy, settings.model, settings.contextTokens, settings.unlimitedReplyReserve, settings.ignoreCharacterLimits]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll on new content
   useEffect(() => {
@@ -107,8 +123,9 @@ export default function ChatView({ thread, character, characters, settings, refr
           <div className="chat-title">{thread.name}</div>
           <div className="hint">
             {characterName}
-            {settings.model ? ` - ${settings.model}` : ' - no model selected'}
+            {settings.model ? ` - ${settings.model}` : usage?.model ? ` - ${usage.model} (loaded in the server)` : ' - no model chosen or loaded'}
           </div>
+          <ContextMeter usage={usage} />
         </div>
         <div className="chat-head-buttons">
           <button
@@ -162,6 +179,7 @@ export default function ChatView({ thread, character, characters, settings, refr
                 onEdit={(id, text) => void api.messages.edit(id, text).catch((error) => onNotice(errorText(error)))}
                 onDelete={(id) => void api.messages.delete(id).catch((error) => onNotice(errorText(error)))}
                 onRetry={(mode) => void run(() => api.chat.regenerate(thread.id, mode))}
+                onContinue={() => void run(() => api.chat.continueMessage(thread.id))}
                 onSwipe={(id, direction) => void api.messages.swipe(id, direction)}
                 onShowContext={setContextFor}
                 onGenerateImage={(id, prompt) => api.images.generate(id, prompt).catch((error) => onNotice(errorText(error)))}

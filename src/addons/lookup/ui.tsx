@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SlotProps, UiRegistry } from '../../shared/addonUi';
 import Dialog from '../../renderer/Dialog';
 import { api, errorText } from '../../renderer/util';
+import type { AddonProgress } from '../../shared/types';
+import { estimateTokens } from '../../shared/tokens';
 import { DEFAULT_INSTRUCTION } from './defaults';
 
 interface Candidate {
@@ -27,7 +29,13 @@ interface Draft {
   content: string;
 }
 
-interface Distilled {
+interface Budget {
+  contextTokens: number;
+  outputTokens: number;
+  readChars: number;
+}
+
+interface Distilled extends Budget {
   entries: { name: string; alwaysActive: boolean; keywords: string[]; content: string }[];
   sentChars: number;
   totalChars: number;
@@ -40,6 +48,18 @@ function LookupDialog({ threadId, onClose }: SlotProps['tools.dialog']) {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [picked, setPicked] = useState<Candidate | null>(null);
   const [source, setSource] = useState('');
+  const [budget, setBudget] = useState<Budget | null>(null);
+  const [fullChars, setFullChars] = useState(0);
+  const [live, setLive] = useState<{ reasoning: string; text: string } | null>(null);
+  const progressKey = useRef('');
+
+  useEffect(
+    () =>
+      api.on.addonProgress((event: AddonProgress) => {
+        if (event.addonId === 'lookup' && event.key === progressKey.current) setLive({ reasoning: event.reasoning, text: event.text });
+      }),
+    [],
+  );
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [cover, setCover] = useState('');
   const [useCover, setUseCover] = useState(true);
@@ -65,18 +85,24 @@ function LookupDialog({ threadId, onClose }: SlotProps['tools.dialog']) {
 
   const distill = async (candidate: Candidate, sourceText: string) => {
     setWriting(true);
+    setLive(null);
+    progressKey.current = `distill-${Date.now()}`;
     try {
-      const result = (await api.addons.call('lookup', 'distill', { title: candidate.title, text: sourceText, instruction })) as Distilled;
+      const result = (await api.addons.call('lookup', 'distill', { title: candidate.title, text: sourceText, instruction, progressKey: progressKey.current })) as Distilled;
       setDrafts(result.entries.map((entry) => ({ include: true, name: entry.name, alwaysActive: entry.alwaysActive, keywords: entry.keywords.join(', '), content: entry.content })));
-      setNote(result.sentChars < result.totalChars ? `The model read the first ${result.sentChars} of ${result.totalChars} characters of the source.` : '');
+      setBudget({ contextTokens: result.contextTokens, outputTokens: result.outputTokens, readChars: result.readChars });
+      setNote('');
     } finally {
       setWriting(false);
+      progressKey.current = '';
     }
   };
 
   const pick = (candidate: Candidate) => {
     setPicked(candidate);
     setSource('');
+    setBudget(null);
+    setFullChars(0);
     setDrafts([]);
     setCover('');
     setUseCover(true);
@@ -92,12 +118,14 @@ function LookupDialog({ threadId, onClose }: SlotProps['tools.dialog']) {
       setLoadingSource(true);
       let fetched: string;
       try {
-        fetched = ((await api.addons.call('lookup', 'source', { source: candidate.source, ref: candidate.ref })) as { text: string }).text;
+        const result = (await api.addons.call('lookup', 'source', { source: candidate.source, ref: candidate.ref })) as Budget & { text: string; totalChars: number };
+        fetched = result.text;
+        setBudget({ contextTokens: result.contextTokens, outputTokens: result.outputTokens, readChars: result.readChars });
+        setFullChars(result.totalChars);
       } finally {
         setLoadingSource(false);
       }
       setSource(fetched);
-      await distill(candidate, fetched);
     });
   };
 
@@ -169,7 +197,22 @@ function LookupDialog({ threadId, onClose }: SlotProps['tools.dialog']) {
             <div>
               <div>Lorebook entries: edit, untick what you do not want</div>
               <div className="lookup-entries">
-                {writing && <p className="hint">Writing...</p>}
+                {writing && (
+                  <div>
+                    <p className="hint">
+                      {live === null
+                        ? 'Waiting for the model...'
+                        : `Thinking about ${estimateTokens(live.reasoning)} tokens, written ${estimateTokens(live.text)} of at most ${budget?.outputTokens ?? '?'} (thinking counts too).`}
+                    </p>
+                    {live?.reasoning && (
+                      <details open>
+                        <summary>Thinking</summary>
+                        <pre className="lookup-thinking">{live.reasoning.slice(-2000)}</pre>
+                      </details>
+                    )}
+                  </div>
+                )}
+                {!writing && drafts.length === 0 && <p className="hint">Nothing written yet. Check the source text and the instruction below, then press "Write entries from the source".</p>}
                 {drafts.map((draft, index) => (
                   <div key={index} className="summary">
                     <div className="row">
@@ -193,13 +236,20 @@ function LookupDialog({ threadId, onClose }: SlotProps['tools.dialog']) {
             </div>
           </div>
           {note && <p className="hint">{note}</p>}
+          {budget && (
+            <p className="hint">
+              Source: about {estimateTokens(source)} tokens ({source.length} characters
+              {fullChars > source.length ? `, cut from ${fullChars} by the shown-text limit` : ''}). The model reads the first {estimateTokens(source.slice(0, budget.readChars))} tokens
+              {source.length > budget.readChars ? ' and ignores the rest' : ''}, in a context of {budget.contextTokens}, and may write up to {budget.outputTokens} tokens of entries, thinking included.
+            </p>
+          )}
           <label>
-            Instruction for the model: say what to focus on, then write again
+            Instruction for the model: say what to focus on, then write the entries
             <textarea className="lookup-instruction" value={instruction} rows={3} onChange={(event) => setInstruction(event.target.value)} />
           </label>
           <div className="row">
             <button type="button" disabled={working || !source.trim()} onClick={() => void run(() => distill(picked, source))}>
-              {writing ? 'Writing...' : 'Write again from the source'}
+              {writing ? 'Writing...' : drafts.length ? 'Write again from the source' : 'Write entries from the source'}
             </button>
             <button
               type="button"

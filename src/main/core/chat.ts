@@ -1,14 +1,15 @@
 import { COMMAND_PATTERN } from '../../shared/commands';
 import { IMAGE_STATUS, imagePromptsIn, imageTagsFrom, parseImageCommand } from '../../shared/imagePrompt';
 import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
-import { GENERATION_KEY, type GenerationInfo, tokensPerSecond, withPrompt, withReasoning } from '../../shared/generation';
-import type { Message, StreamEvent } from '../../shared/types';
+import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS, limitOr } from '../../shared/limits';
+import { GENERATION_KEY, type GenerationInfo, readGeneration, tokensPerSecond, withPrompt, withReasoning } from '../../shared/generation';
+import type { Character, ContextUsage, Message, Settings, StreamEvent } from '../../shared/types';
 import { fixTypes } from './rows';
 import type { AddonHost } from '../addons/host';
 import type { ContextInfo } from './context';
 import type { WriteFailures } from './failures';
 import { type ChatMeta, chatStream, stripThinking } from './llm';
-import { assemblePrompt, type GenerationKind } from './prompt';
+import { assemblePrompt, type GenerationKind, stripSpeakerLabel } from './prompt';
 import type { SettingsService } from './settings';
 import type { Store } from './store';
 import { activeIndex, discardActiveVariant, startNewVariant, switchVariant } from './swipes';
@@ -37,7 +38,16 @@ const COMMANDS: Record<string, Command> = {
   sys: { kind: 'narrator', instruction: '', speaker: () => -2 },
 };
 
-const CUT_OFF_NOTE = '(The model used up the token limit while thinking, so the reply was written again with thinking off. This is the thinking that was cut off.)';
+// A limit of -1 means none: nothing is sent, and a quarter of the context (at most the reserve in Settings) is kept free for the reply.
+function replyBudget(character: Character, current: Settings, contextTokens: number): { limit: number | undefined; responseTokens: number } {
+  const cardLimit = character.maxTokensPerMessage;
+  const limit = current.ignoreCharacterLimits || !(cardLimit > 0) ? undefined : cardLimit;
+  const reserve = limitOr(current.unlimitedReplyReserve, CORE_LIMIT_DEFAULTS.unlimitedReplyReserve, CORE_LIMIT_FIELDS[0]);
+  return { limit, responseTokens: limit ?? Math.min(Math.floor(contextTokens / 4), reserve) };
+}
+
+const cutOffNote = (limit: number | undefined) =>
+  `(The model used up ${limit ? `all ${limit} tokens of "Max tokens per message"` : 'the token limit of the server'} while thinking, so the reply was written again with thinking off. This is the thinking that was cut off.)`;
 const PLACEHOLDER = /<optional (?:writing )?instruction>/gi;
 const MENTION = /^@(.+?)#(\d+)(?=\s|$)\s*/;
 const IMAGE_TEMPERATURE = 0.6;
@@ -68,6 +78,42 @@ export class ChatService {
   stop(threadId: number): void {
     this.stopped.add(threadId);
     this.running.get(threadId)?.abort();
+  }
+
+  // What the next reply in the chat would send, from the same prompt the reply itself is built from.
+  async contextUsage(threadId: number): Promise<ContextUsage> {
+    const { store, host, settings, context } = this.deps;
+    const thread = store.getThread(threadId);
+    const character = thread ? store.getCharacter(thread.characterId) : undefined;
+    if (!thread || !character) throw new Error('Thread or character not found');
+    const current = settings.get();
+    const model = current.model || (await context.loadedModel()) || '';
+    const contextTokens = await context.tokens(model);
+    const { limit, responseTokens } = replyBudget(character, current, contextTokens);
+    const messages = store.listMessages(threadId);
+    const prompt = await assemblePrompt(host, {
+      character,
+      thread,
+      characters: new Map(store.allCharacters().map((candidate) => [candidate.id, candidate])),
+      messages,
+      settings: current,
+      contextTokens,
+      responseTokens,
+      kind: 'ai',
+      instruction: '',
+    });
+    const lastPromptTokens = [...messages].reverse().map((message) => readGeneration(message.customData)?.promptTokens).find((value) => typeof value === 'number') ?? null;
+    return {
+      model,
+      contextTokens,
+      promptTokens: prompt.systemTokens + prompt.historyTokens,
+      systemTokens: prompt.systemTokens,
+      historyTokens: prompt.historyTokens,
+      replyTokens: responseTokens,
+      replyLimited: limit !== undefined,
+      droppedMessages: prompt.droppedMessages,
+      lastPromptTokens,
+    };
   }
 
   swipe(messageId: number, direction: -1 | 1): void {
@@ -182,6 +228,34 @@ export class ChatService {
     );
   }
 
+  // Writes more of the newest message, from where it ends, in the same version of it. Stop keeps what was added so far.
+  async continueMessage(threadId: number): Promise<void> {
+    const { store } = this.deps;
+    if (this.running.has(threadId)) throw new Error('A reply is already being written in this thread');
+    if (!store.getThread(threadId)) throw new Error('Thread not found');
+    const last = store.listMessages(threadId).at(-1);
+    if (!last || !last.message.trim()) throw new Error('There is no message to continue');
+    this.stopped.delete(threadId);
+    const original = last.message;
+    const kind: GenerationKind = last.characterId === -2 ? 'narrator' : last.characterId === -1 ? 'user' : 'ai';
+    await this.generate(
+      threadId,
+      last.id,
+      kind,
+      last.instruction ?? '',
+      () => {
+        const current = store.getMessage(last.id);
+        if (current) {
+          current.message = original;
+          store.saveMessage(current);
+        }
+      },
+      last.characterId > 0 ? last.characterId : undefined,
+      undefined,
+      original,
+    );
+  }
+
   // A failed picture keeps the message, which has a Draw button for each prompt.
   private async drawPrompts(threadId: number, messageId: number): Promise<void> {
     const { store, emit } = this.deps;
@@ -199,7 +273,7 @@ export class ChatService {
     if (failure) throw new Error(`The image prompts were written, but drawing failed: ${failure instanceof Error ? failure.message : String(failure)}`);
   }
 
-  private async generate(threadId: number, targetId: number, kind: GenerationKind, instruction: string, undo: () => void, speakerId?: number, image?: { count: number; instruction: string }): Promise<void> {
+  private async generate(threadId: number, targetId: number, kind: GenerationKind, instruction: string, undo: () => void, speakerId?: number, image?: { count: number; instruction: string }, continueFrom?: string): Promise<void> {
     const { store, host, settings, context, emit, failures } = this.deps;
     const fail = (error: unknown, discard = true): never => {
       if (discard) undo();
@@ -216,13 +290,11 @@ export class ChatService {
     const model = current.model || (await context.loadedModel());
     if (!model) return fail(new Error('No model selected. Open Settings and choose one, or load a model in the server.'));
     const contextTokens = await context.tokens(model);
-    // -1 means no limit: nothing is sent, and a quarter of the context (at most 2048 tokens) is kept free for the reply.
-    const limit = character.maxTokensPerMessage === -1 ? undefined : character.maxTokensPerMessage || 500;
-    const responseTokens = limit ?? Math.min(Math.floor(contextTokens / 4), 2048);
+    const { limit, responseTokens } = replyBudget(character, current, contextTokens);
 
     const controller = new AbortController();
     this.running.set(threadId, controller);
-    let written = '';
+    let written = continueFrom ?? '';
     let lastEmit = 0;
     let startedAt = Date.now();
     let firstAt: number | null = null;
@@ -255,6 +327,8 @@ export class ChatService {
         kind,
         instruction,
         imageInstruction: image?.instruction,
+        continueText: continueFrom,
+        allowThinking: current.thinking !== 'off',
       });
       usedIds = prompt.historyIds;
       usedBrief = prompt.brief;
@@ -278,7 +352,7 @@ export class ChatService {
       // A reasoning model can spend the whole token budget thinking and send no reply; try once more without thinking.
       if (!stripThinking(written) && meta.finishReason === 'length' && (meta.reasoning?.length ?? 0) > 0 && current.thinking !== 'off' && !controller.signal.aborted) {
         cutOffThought = meta.reasoning ?? '';
-        written = '';
+        written = continueFrom ?? '';
         chunks = 0;
         firstAt = null;
         meta.reasoning = '';
@@ -292,11 +366,17 @@ export class ChatService {
       this.running.delete(threadId);
     }
 
-    const text = kind === 'image' ? imageTagsFrom(stripThinking(written), image?.count ?? 1) : stripThinking(written);
+    const text = kind === 'image' ? imageTagsFrom(stripThinking(written), image?.count ?? 1) : continueFrom !== undefined ? stripThinking(written) : stripSpeakerLabel(stripThinking(written));
     const thought =
       meta.reasoning?.trim() ||
       /^\s*<think>([\s\S]*?)<\/think>/i.exec(written)?.[1].trim() ||
-      (cutOffThought.trim() ? `${CUT_OFF_NOTE}\n\n${cutOffThought.trim()}` : '');
+      (cutOffThought.trim() ? `${cutOffNote(limit)}\n\n${cutOffThought.trim()}` : '');
+    if (continueFrom !== undefined && text.trim() === continueFrom.trim()) {
+      if (failure) return fail(failure, false);
+      emit('thread-changed', threadId);
+      if (controller.signal.aborted) return;
+      throw new Error(`The model had nothing to add to this message (finish reason: ${meta.finishReason ?? 'none'}).`);
+    }
     if (!text) {
       const keepThought = thought !== '';
       if (keepThought) {

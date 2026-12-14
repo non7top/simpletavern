@@ -92,6 +92,18 @@ describe('parseEntries', () => {
     expect(parseEntries(`Here you go:\n\`\`\`json\n${json}\n\`\`\``)).toEqual(expected);
   });
 
+  it('keeps the complete entries of a reply that was cut off', () => {
+    const cut = JSON.stringify([entry]).slice(0, -1);
+    const reply = `${cut},{"name":"Second","content":"Has a } inside","keywords":["x"]},{"name":"Third","content":"tru`;
+    expect(parseEntries(reply).map((item) => item.name)).toEqual(['Nana Chigusa', 'Second']);
+  });
+
+  it('keeps a long entry that happens to say something was not done, and drops a short one with no information', () => {
+    const real = { name: 'Mooring mast', alwaysActive: false, keywords: ['mast'], content: `The mooring mast was never used for airships because of the high winds at that height, and the docking platform on the top floor was not built as drawn. ${'It remained a plain antenna base. '.repeat(3)}` };
+    expect(parseEntries(JSON.stringify([real, { name: 'Empty', content: 'The role is not specified.' }])).map((item) => item.name)).toEqual(['Mooring mast']);
+    expect(parseEntries(JSON.stringify([{ name: 'Short', content: 'The ceremony was not held.' }])).map((item) => item.name)).toEqual(['Short']);
+  });
+
   it('skips entries without a name or content and ignores a bad reply', () => {
     expect(parseEntries(JSON.stringify([{ name: '', content: 'x' }, { name: 'Y', content: '  ' }, 'text', null, entry]))).toHaveLength(1);
     expect(parseEntries(JSON.stringify([{ name: 'Waka', content: 'A supporting character whose role is not specified.' }, { name: 'Ken', content: 'The text gives no details about him.' }, entry]))).toHaveLength(1);

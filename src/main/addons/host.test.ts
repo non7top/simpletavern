@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { memoryStore } from '../../test/fixture';
+import { memoryStore, streamReply } from '../../test/fixture';
 import { ContextInfo } from '../core/context';
 import { SettingsService } from '../core/settings';
 import type { AddonModule } from './api';
@@ -24,7 +24,7 @@ describe('addon llm calls', () => {
     const bodies: Record<string, unknown>[] = [];
     const fetchImpl = (async (_url: string, init?: RequestInit) => {
       bodies.push(JSON.parse(String(init?.body)));
-      return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 });
+      return streamReply('ok');
     }) as unknown as typeof fetch;
     const store = memoryStore();
     const settings = new SettingsService(store);
@@ -40,6 +40,39 @@ describe('addon llm calls', () => {
     await call();
     expect('reasoning_effort' in bodies[0]).toBe(false);
     expect(bodies[1].reasoning_effort).toBe('none');
+  });
+
+  it('report the thinking and the text so far while the reply streams in, and send them to the window', async () => {
+    const line = (delta: object) => new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`);
+    const fetchImpl = (async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(line({ reasoning_content: 'Let me ' }));
+            controller.enqueue(line({ reasoning_content: 'think.' }));
+            controller.enqueue(line({ content: 'Answer' }));
+            controller.enqueue(line({ content: ' done.' }));
+            controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
+            controller.close();
+          },
+        }),
+      )) as unknown as typeof fetch;
+    const store = memoryStore();
+    const settings = new SettingsService(store);
+    settings.save({ model: 'm' });
+    const events: { channel: string; payload: unknown }[] = [];
+    const seen: { reasoning: string; text: string }[] = [];
+    let call: () => Promise<string> = async () => '';
+    const module = mod('progress-user', {}, (context) => {
+      call = () => context.llm.chat('background', [{ role: 'user', content: 'x' }], { onProgress: (progress) => seen.push({ ...progress }) });
+      context.notify.progress('window-1', { reasoning: 'r', text: 't' });
+      return undefined;
+    });
+    new AddonHost({ store, settings, context: new ContextInfo(settings, fetchImpl), emit: (channel, payload) => events.push({ channel, payload }), fetchImpl, log: () => undefined }, [module]).start();
+    expect(await call()).toBe('Answer done.');
+    expect(seen.at(-1)).toEqual({ reasoning: 'Let me think.', text: 'Answer done.' });
+    expect(seen[0]).toEqual({ reasoning: 'Let me ', text: '' });
+    expect(events).toContainEqual({ channel: 'addon-progress', payload: { addonId: 'progress-user', key: 'window-1', reasoning: 'r', text: 't' } });
   });
 });
 

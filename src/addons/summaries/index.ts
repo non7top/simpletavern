@@ -1,3 +1,4 @@
+import { limitOr, SUMMARY_LIMIT_DEFAULTS } from '../../shared/limits';
 import { userNameFor } from '../../shared/names';
 import type { Message } from '../../shared/types';
 import type { AddonContext, AddonModule, HistoryMessage } from '../../main/addons/api';
@@ -11,14 +12,7 @@ import {
   pickChunk,
 } from './logic';
 
-export const DEFAULTS = {
-  auto: true,
-  // Summarize once the unsummarized history uses more than this share of the context.
-  triggerRatio: 0.6,
-  keepRecent: 6,
-  chunkTokens: 1200,
-  level2After: 6,
-};
+export const DEFAULTS = { auto: true, ...SUMMARY_LIMIT_DEFAULTS };
 
 const SUMMARY_PROMPT =
   'Summarize the conversation segment below as a compact third-person account. Keep names, events, decisions, ' +
@@ -37,6 +31,19 @@ function threadHistory(context: AddonContext, threadId: number) {
   const messages = store.listMessages(threadId);
   const userName = userNameFor(thread, character, context.settings.all().userName);
   return { thread, character, messages, history: toHistory({ messages, characters, thread }, userName) };
+}
+
+// Why "Summarize now" would do nothing, or null when there is something to summarize.
+function nothingToSummarize(context: AddonContext, threadId: number): string | null {
+  const settings = context.settings.get(DEFAULTS);
+  const data = threadHistory(context, threadId);
+  if (!data) return 'The chat was not found.';
+  const entries = collectSummaries(data.messages);
+  if (pendingForNextLevel(entries, 1, settings.level2After).length) return null;
+  const covered = coveredUpTo(effectiveSummaries(entries));
+  const uncovered = data.history.filter((message) => message.order > covered);
+  if (pickChunk(uncovered, settings.keepRecent, settings.chunkTokens, 2).length) return null;
+  return `Nothing to summarize yet: ${uncovered.length} messages are not summarized, the newest ${settings.keepRecent} are always kept as they are, and a summary needs at least 2 more. Lower "Newest messages never summarized" in Settings, Limits to summarize sooner.`;
 }
 
 async function summarizeOnce(context: AddonContext, threadId: number, force: boolean): Promise<boolean> {
@@ -58,7 +65,7 @@ async function summarizeOnce(context: AddonContext, threadId: number, force: boo
       { role: 'system', content: SUMMARY_PROMPT },
       { role: 'user', content: `${earlier ? `Earlier story:\n${earlier.text}\n\n` : ''}Summaries to merge, oldest first:\n\n${level1Pending.map((entry) => entry.text).join('\n\n')}` },
     ];
-    const text = (await context.llm.chat('background', prompt, { temperature: 0.3, maxTokens: 500 })).trim();
+    const text = (await context.llm.chat('background', prompt, { temperature: 0.3, maxTokens: limitOr(settings.mergedSummaryTokens, SUMMARY_LIMIT_DEFAULTS.mergedSummaryTokens) })).trim();
     if (!text) return false;
     writeSummary(context, last.messageId, 2, text);
     return true;
@@ -74,7 +81,7 @@ async function summarizeOnce(context: AddonContext, threadId: number, force: boo
     { role: 'system', content: SUMMARY_PROMPT },
     { role: 'user', content: `${previous ? `Story so far:\n${previous}\n\n` : ''}Segment to summarize:\n\n${transcript(segment)}` },
   ];
-  const text = (await context.llm.chat('background', prompt, { temperature: 0.3, maxTokens: 400 })).trim();
+  const text = (await context.llm.chat('background', prompt, { temperature: 0.3, maxTokens: limitOr(settings.summaryTokens, SUMMARY_LIMIT_DEFAULTS.summaryTokens) })).trim();
   if (!text) return false;
   writeSummary(context, segment[segment.length - 1].id, 1, text);
   return true;
@@ -116,7 +123,10 @@ export const summaries: AddonModule = {
     });
     context.ipc.handle('summarizeNow', (args) => {
       const threadId = Number((args as { threadId: number }).threadId);
-      return context.jobs.enqueue({ key: `thread-${threadId}`, label: 'Summarizing chat', run: () => runJob(context, threadId, true) });
+      const reason = nothingToSummarize(context, threadId);
+      if (reason) return { started: false, reason };
+      const queued = context.jobs.enqueue({ key: `thread-${threadId}`, label: 'Summarizing chat', run: () => runJob(context, threadId, true) });
+      return queued ? { started: true, reason: '' } : { started: false, reason: 'A summary of this chat is already being written.' };
     });
     context.ipc.handle('remove', (args) => {
       const { messageId, level } = args as { messageId: number; level: number };

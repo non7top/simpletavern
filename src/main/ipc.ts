@@ -451,6 +451,7 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
       userDescription: field('userDescription', 20000),
       userReminder: field('userReminder', 20000),
       characterReminder: field('characterReminder', 20000),
+      withoutUser: input.withoutUser === true,
     });
     write(`thread:${thread.id}`, 'Saving chat options', () => store.saveThread(next));
     emit('thread-changed', thread.id);
@@ -506,8 +507,13 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     writable();
     return chat.regenerate(num(threadId), mode === 'retry' ? 'retry' : 'reply');
   });
+  handle('chat:continue', (threadId) => {
+    writable();
+    return chat.continueMessage(num(threadId));
+  });
   handle('chat:stop', (threadId) => chat.stop(num(threadId)));
   handle('chat:is-generating', (threadId) => chat.isGenerating(num(threadId)));
+  handle('chat:context-usage', (threadId) => chat.contextUsage(num(threadId)));
 
   handle('addons:list', () => host.list());
   handle('addons:set-enabled', (id, enabled) => {

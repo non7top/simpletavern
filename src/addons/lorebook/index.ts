@@ -1,8 +1,9 @@
+import { LOREBOOK_LIMIT_DEFAULTS } from '../../shared/limits';
 import type { AddonModule } from '../../main/addons/api';
 import { estimateTokens } from '../../main/core/tokens';
-import { entriesForThread, matchEntries, parseLore } from './logic';
+import { bookKey, entriesForThread, linkedBooks, parseLore, rankEntries } from './logic';
 
-export const DEFAULTS = { scanMessages: 6, maxTokens: 800 };
+export const DEFAULTS = LOREBOOK_LIMIT_DEFAULTS;
 const MAX_TEXT = 4000;
 const MAX_TRIGGERS = 40;
 const MAX_TRIGGER = 80;
@@ -74,6 +75,23 @@ export const lorebook: AddonModule = {
       if (typeof seq !== 'number') throw new Error('Expected an entry');
       context.store.deleteRawRow('lore', seq);
     });
+    context.ipc.handle('linked', (args) => {
+      const thread = context.store.getThread(Number((args as { threadId?: unknown }).threadId));
+      return thread ? linkedBooks(thread) : [];
+    });
+    context.ipc.handle('link', (args) => {
+      const { threadId, bookId, bookUrl, linked } = args as { threadId?: unknown; bookId?: unknown; bookUrl?: unknown; linked?: unknown };
+      const thread = context.store.getThread(Number(threadId));
+      if (!thread) throw new Error('Thread not found');
+      const key = bookKey({ bookId: Number(bookId) || 0, bookUrl: typeof bookUrl === 'string' ? bookUrl : '' });
+      if (key === `id:${thread.loreBookId}`) throw new Error("This is the chat's own lorebook, it is always used");
+      const others = linkedBooks(thread).filter((existing) => existing !== key);
+      const next = linked === true ? [...others, key] : others;
+      const { linkedLoreBooks: _old, ...rest } = thread;
+      context.store.saveThread((next.length ? { ...rest, linkedLoreBooks: next } : rest) as typeof thread);
+      context.notify.threadChanged(thread.id);
+      return next;
+    });
     context.ipc.handle('byIds', (args) => {
       const ids = new Set((args as { ids: number[] }).ids);
       return entries()
@@ -85,15 +103,14 @@ export const lorebook: AddonModule = {
       promptSections: (prompt) => {
         const settings = context.settings.get(DEFAULTS);
         const available = entriesForThread(entries(), prompt.thread, prompt.character);
-        const recent = prompt.messages
-          .slice(-settings.scanMessages)
-          .map((message) => message.message)
-          .join('\n');
+        const recent = prompt.messages.slice(-settings.scanMessages).map((message) => message.message);
+        const budget = Math.min(settings.maxTokens, Math.floor(prompt.contextTokens / 4));
         const chosen: typeof available = [];
         let tokens = 0;
-        for (const entry of matchEntries(available, recent)) {
-          tokens += estimateTokens(entry.text);
-          if (tokens > settings.maxTokens) break;
+        for (const entry of rankEntries(available, recent)) {
+          const cost = estimateTokens(entry.text);
+          if (tokens + cost > budget) continue;
+          tokens += cost;
           chosen.push(entry);
         }
         used.set(prompt.thread.id, chosen.map((entry) => entry.id));

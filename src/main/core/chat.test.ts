@@ -8,7 +8,7 @@ import { ChatService } from './chat';
 import { ContextInfo } from './context';
 import { WriteFailures } from './failures';
 import { importDump, parseDumpBuffer } from './dump';
-import { SettingsService } from './settings';
+import { DEFAULT_SETTINGS, SettingsService } from './settings';
 
 const sseBody = (...parts: string[]) =>
   new Response(
@@ -25,7 +25,7 @@ function setup(respond: (body: { messages: { role: string; content: string }[] }
   const store = memoryStore();
   importDump(store, parseDumpBuffer(Buffer.from(makeDumpJson())), 'replace');
   const settings = new SettingsService(store);
-  settings.save({ model: 'test-model', contextTokens: 4096, userName: 'Sam' });
+  settings.save({ model: 'test-model', contextTokens: 4096, userName: 'Sam', ignoreCharacterLimits: false });
   const requests: { messages: { role: string; content: string }[] }[] = [];
   const fetchImpl = (async (_url: string, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body));
@@ -134,8 +134,8 @@ describe('chat service', () => {
     expect(last?.name).toBe('Narrator');
     expect(last?.instruction).toBe('a storm rolls in');
     expect(last?.message).toBe('Rain falls.');
-    expect(requests[0].messages.at(-2)?.content).toContain('a storm rolls in');
-    expect(requests[0].messages.at(-1)).toEqual({ role: 'assistant', content: '[[Narrator]]:' });
+    expect(requests[0].messages.at(-1)?.role).toBe('user');
+    expect(requests[0].messages.at(-1)?.content).toContain('a storm rolls in');
     expect((requests[0] as unknown as { stop: string[] }).stop).toEqual(['\n\n[[', '\n[[']);
   });
 
@@ -165,7 +165,8 @@ describe('chat service', () => {
     expect(last?.characterId).toBe(2);
     expect(last?.instruction).toBeNull();
     expect(last?.message).toBe('Guest line.');
-    expect(requests[0].messages.at(-1)?.content).toContain('as Character 2');
+    expect(requests[0].messages.at(-1)?.role).toBe('user');
+    expect(requests[0].messages.at(-1)?.content).toContain('Write the next message from Character 2');
     expect(requests[0].messages.at(-1)?.content).not.toContain('optional');
   });
 
@@ -185,7 +186,8 @@ describe('chat service', () => {
     const last = store.listMessages(1).at(-1);
     expect(last?.characterId).toBe(2);
     expect(last?.variants).toHaveLength(2);
-    expect(requests[1].messages.at(-1)?.content).toContain('as Character 2');
+    expect(requests[1].messages.at(-1)?.role).toBe('user');
+    expect(requests[1].messages.at(-1)?.content).toContain('Write the next message from Character 2');
   });
 
   it('removes the empty reply and the error is thrown when the server fails', async () => {
@@ -323,6 +325,64 @@ describe('chat service', () => {
     await chat.regenerate(1);
     expect('max_tokens' in requests[0]).toBe(false);
     expect(readGeneration(store.listMessages(1).at(-1)?.customData)?.maxTokens).toBe(-1);
+  });
+
+  it('ignores the character limits unless Settings turn that off', async () => {
+    expect(DEFAULT_SETTINGS.ignoreCharacterLimits).toBe(true);
+    expect(new SettingsService(memoryStore()).get().ignoreCharacterLimits).toBe(true);
+  });
+
+  it('sends no max_tokens when Settings ignore the character limits, whatever the card says', async () => {
+    const { store, chat, requests, settings } = setup(() => sseBody('Ok.'));
+    const character = store.getCharacter(1);
+    if (!character) throw new Error('fixture missing');
+    store.saveCharacter({ ...character, maxTokensPerMessage: 500 });
+    await chat.regenerate(1);
+    expect('max_tokens' in requests[0]).toBe(true);
+    settings.save({ ignoreCharacterLimits: true });
+    await chat.regenerate(1);
+    expect('max_tokens' in requests[1]).toBe(false);
+  });
+
+  it('reports the window and what the next reply would send, with the reserve when no limit is sent', async () => {
+    const { chat, settings } = setup(() => sseBody('Ok.'));
+    const usage = await chat.contextUsage(1);
+    expect(usage.model).toBe('test-model');
+    expect(usage.contextTokens).toBe(4096);
+    expect(usage.promptTokens).toBe(usage.systemTokens + usage.historyTokens);
+    expect(usage.promptTokens).toBeGreaterThan(0);
+    expect(usage.replyLimited).toBe(true);
+    settings.save({ ignoreCharacterLimits: true });
+    const unlimited = await chat.contextUsage(1);
+    expect(unlimited.replyLimited).toBe(false);
+    expect(unlimited.replyTokens).toBe(1024);
+  });
+
+  it('continues the newest message in place, with its text as the start of the model reply', async () => {
+    let calls = 0;
+    const { store, chat, requests } = setup(() => sseBody(calls++ === 0 ? 'Hello there' : ' and more.'));
+    await chat.send(1, 'Hi!');
+    const before = store.listMessages(1);
+    await chat.continueMessage(1);
+    const after = store.listMessages(1);
+    expect(after).toHaveLength(before.length);
+    expect(after.at(-1)?.message).toBe('Hello there and more.');
+    expect(requests[1].messages.at(-1)).toEqual({ role: 'assistant', content: 'Hello there' });
+  });
+
+  it('continues a narrator message after its label and keeps the old text when the model adds nothing', async () => {
+    let calls = 0;
+    const { store, chat, requests } = setup(() => sseBody(calls++ === 0 ? 'Rain falls.' : ''));
+    await chat.send(1, '/nar storm');
+    await expect(chat.continueMessage(1)).rejects.toThrow(/nothing to add/);
+    expect(requests[1].messages.at(-1)).toEqual({ role: 'assistant', content: '[[Narrator]]: Rain falls.' });
+    expect(store.listMessages(1).at(-1)?.message).toBe('Rain falls.');
+  });
+
+  it('refuses to continue while a reply is being written or when there is no message', async () => {
+    const { store, chat } = setup(() => sseBody('Ok.'));
+    for (const message of store.listMessages(1)) store.deleteMessage(message.id);
+    await expect(chat.continueMessage(1)).rejects.toThrow(/no message to continue/);
   });
 
   it('strips a leading think block', async () => {

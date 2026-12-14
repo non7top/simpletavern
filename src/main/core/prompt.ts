@@ -4,6 +4,7 @@ import type { HistoryMessage, PromptContext, PromptSection } from '../addons/api
 import type { ChatMsg } from './llm';
 import { reminderFor, userDescriptionFor, userNameFor, userReminderFor, writingInstructionText } from '../../shared/names';
 import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
+import { withoutThoughts } from '../../shared/thoughts';
 import { estimateTokens } from './tokens';
 
 export type GenerationKind = 'ai' | 'user' | 'narrator' | 'image';
@@ -21,6 +22,15 @@ export interface PromptInput {
   instruction: string;
   // What the narrator is asked to write for an 'image' generation.
   imageInstruction?: string;
+  // The text of the message being continued: the reply starts as if the model had already written it.
+  continueText?: string;
+  // The model may think. A reply that starts from a prefilled speaker label makes most chat templates skip the thinking, so the label is not prefilled.
+  allowThinking?: boolean;
+}
+
+// A model that is not given the label may still write it.
+export function stripSpeakerLabel(text: string): string {
+  return text.replace(/^\s*\[\[[^\]\n]+\]\]:[ \t]*/, '');
 }
 
 export interface AssembledPrompt {
@@ -31,7 +41,7 @@ export interface AssembledPrompt {
   droppedMessages: number;
   // Ends the reply where the model starts the next speaker's line; empty when the reply has no label to start from.
   stop: string[];
-  // For a user, narrator or image message: the system text and the task, without the chat. Empty for a character's reply.
+  // For a user, narrator or image message, or a reply in a chat where other characters have spoken: the system text and the task, without the chat. Empty otherwise.
   brief: string;
 }
 
@@ -55,12 +65,13 @@ export function toHistory(input: Pick<PromptInput, 'messages' | 'characters' | '
   const history: HistoryMessage[] = [];
   for (const message of input.messages) {
     if (message.hiddenFrom?.includes('ai')) continue;
-    const text = (message.message ?? '').trim();
+    const isUser = message.characterId === -1;
+    const guest = !isUser && message.characterId !== -2 && message.characterId !== speakerId;
+    const text = guest ? withoutThoughts((message.message ?? '').trim()) : (message.message ?? '').trim();
     if (!text) continue;
     const name = speakerName(message, input.characters, userName);
-    const isUser = message.characterId === -1;
     const role = message.characterId === -2 ? 'system' : isUser ? 'user' : 'assistant';
-    const otherCharacter = !input.transcript && !isUser && message.characterId !== -2 && message.characterId !== speakerId;
+    const otherCharacter = !input.transcript && guest;
     const content = otherCharacter ? `${name}: ${text}` : text;
     history.push({ id: message.id, order: message.order, role, content, characterId: message.characterId, name, tokens: estimateTokens(content) });
   }
@@ -86,6 +97,9 @@ function transcriptTask(kind: GenerationKind, userName: string, characterName: s
     const notCharacter = `${characterName} has not answered yet, so write nothing from ${characterName}: only ${userName}'s own words and actions.`;
     return `Write the next message from ${userName} (not ${characterName})${idea}. ${notCharacter} ${reply}`;
   }
+  if (kind === 'ai') {
+    return `Write the next message from ${characterName}${instruction ? `, following this instruction: ${instruction}` : ''}. Write only ${characterName}'s own words, actions and thoughts, and do not continue or repeat what the other characters wrote. ${reply}`;
+  }
   return `Write the next narrator message: what happens or what the surroundings look like${instruction ? `, following this instruction: ${instruction}` : ''}. Do not speak as ${userName} or ${characterName}. ${reply}`;
 }
 
@@ -94,6 +108,8 @@ const bySection = (a: PromptSection, b: PromptSection) => a.priority - b.priorit
 export async function assemblePrompt(host: AddonHost, input: PromptInput): Promise<AssembledPrompt> {
   const { character, settings } = input;
   const userName = userNameFor(input.thread, character, settings.userName);
+  const maxParagraphs = settings.ignoreCharacterLimits ? 0 : character.maxParagraphCountPerMessage;
+  const continueText = input.continueText?.trimEnd() ?? '';
   const userDescription = userDescriptionFor(input.thread, character);
   const userReminder = userReminderFor(input.thread, character);
   const context: PromptContext = {
@@ -110,28 +126,50 @@ export async function assemblePrompt(host: AddonHost, input: PromptInput): Promi
   // goes in as one transcript with one task. Small models lose track of who speaks when the chat roles are swapped.
   const asUser = input.kind === 'user';
   const asImage = input.kind === 'image';
-  const transcript = asUser || asImage || input.kind === 'narrator';
+  // Another character's messages sent as the assistant's own turns get continued as if they were this character's, thoughts and ideas included.
+  const crowded = input.kind === 'ai' && input.messages.some((message) => message.characterId > 0 && message.characterId !== character.id && !message.hiddenFrom?.includes('ai') && (message.message ?? '').trim() !== '');
+  const transcript = asUser || asImage || input.kind === 'narrator' || crowded;
+  const narrated = input.messages.some((message) => message.characterId === -2 && !message.hiddenFrom?.includes('ai') && (message.message ?? '').trim() !== '');
+  const aware = input.kind === 'ai' && (crowded || narrated);
   const roleText = character.roleInstruction ?? '';
+  // In a chat without a user the prompt never names one, so the model does not try to write one into the scene.
+  const noUser = input.thread.withoutUser === true && !asUser;
   const intro = asUser
     ? `You are writing messages for ${userName} in a roleplay with ${character.name}. Write only as ${userName}: their words, actions and thoughts. Never write ${character.name}'s words, actions or reactions.`
-    : `You are the narrator of a roleplay between ${userName} and ${character.name}. Describe events and surroundings. Never speak, act or think as ${userName} or ${character.name}.`;
+    : crowded
+      ? `You are ${character.name} in a roleplay with ${noUser ? 'other characters' : `${userName} and other characters`}. Write only ${character.name}'s own words, actions and thoughts. The other characters show only what they say and do: you cannot know what they think or plan, and you never continue their messages as your own.`
+      : noUser
+        ? `You are the narrator of a roleplay about ${character.name} and the other characters. Describe events and surroundings. Never speak, act or think as a character.`
+        : `You are the narrator of a roleplay between ${userName} and ${character.name}. Describe events and surroundings. Never speak, act or think as ${userName} or ${character.name}.`;
   const base: PromptSection[] = [
     transcript ? { id: 'core:impersonate', text: intro, position: 'system', priority: 0 } : { id: 'core:role', text: roleText, position: 'system', priority: 0 },
-    ...(transcript ? [{ id: 'core:role', text: roleText ? `About ${character.name}${asUser ? ', the other character' : ''}: ${roleText}` : '', position: 'system' as const, priority: 5 }] : []),
-    { id: 'core:writing', text: asImage ? '' : writingInstructionText(character.generalWritingInstructions, character.maxParagraphCountPerMessage), position: 'system', priority: 10 },
+    ...(transcript ? [{ id: 'core:role', text: roleText ? `About ${character.name}${asUser ? ', the other character' : crowded ? ', the character you play' : ''}: ${roleText}` : '', position: 'system' as const, priority: 5 }] : []),
+    {
+      id: 'core:awareness',
+      text: aware ? `What the Narrator describes, and what the other characters say and do in front of ${character.name}, is happening around ${character.name}. ${character.name} notices it and reacts in character. Only the private thoughts of others are hidden.` : '',
+      position: 'system',
+      priority: 6,
+    },
+    { id: 'core:writing', text: asImage ? '' : writingInstructionText(character.generalWritingInstructions, maxParagraphs), position: 'system', priority: 10 },
     {
       id: 'core:user',
-      text: transcript ? (userDescription ? `About ${userName}: ${userDescription}` : '') : userDescription ? `The user is called ${userName}. ${userDescription}` : `The user is called ${userName}.`,
+      text: noUser ? '' : transcript ? (userDescription ? `About ${userName}: ${userDescription}` : '') : userDescription ? `The user is called ${userName}. ${userDescription}` : `The user is called ${userName}.`,
       position: 'system',
       priority: 20,
     },
-    { id: 'core:reminder', text: transcript ? '' : reminderFor(input.thread, character), position: 'beforeLast', priority: 0 },
+    {
+      id: 'core:no-user',
+      text: noUser ? 'Nobody else takes part in this roleplay: the characters talk only to each other. Never address, mention or write a user, a player or a reader.' : '',
+      position: 'system',
+      priority: 25,
+    },
+    { id: 'core:reminder', text: transcript && !crowded ? '' : reminderFor(input.thread, character), position: 'beforeLast', priority: 0 },
     { id: 'core:user-reminder', text: asUser && userReminder ? `Reminder for writing ${userName}'s messages: ${userReminder}` : '', position: 'beforeLast', priority: 5 },
   ];
-  if (character.maxParagraphCountPerMessage > 0 && !asImage) {
+  if (maxParagraphs > 0 && !asImage) {
     base.push({
       id: 'core:paragraphs',
-      text: `Write at most ${character.maxParagraphCountPerMessage} paragraphs per message.`,
+      text: `Write at most ${maxParagraphs} paragraphs per message.`,
       position: 'system',
       priority: 30,
     });
@@ -159,25 +197,27 @@ export async function assemblePrompt(host: AddonHost, input: PromptInput): Promi
   history = await host.fit(context, history, budget);
 
   // The reply starts after a speaker label the app writes, as Perchance does, so the model cannot answer as the other character.
-  const speakerLabel = asUser ? userName : input.kind === 'narrator' ? 'Narrator' : '';
+  const speakerLabel = asUser ? userName : input.kind === 'narrator' ? 'Narrator' : crowded ? character.name : '';
   const prefill = speakerLabel ? `[[${speakerLabel}]]:` : '';
+  const prefilled = prefill !== '' && (!input.allowThinking || continueText !== '');
   const messages: ChatMsg[] = [];
   if (systemText) messages.push({ role: 'system', content: systemText });
   if (transcript) {
     const chat = history.map((message) => `[[${message.name}]]: ${message.content}`).join('\n\n');
     messages.push({ role: 'user', content: ['Chat so far:', chat || '(nothing has been said yet)', '---', ...noteTexts, task].join('\n\n') });
-    if (prefill) messages.push({ role: 'assistant', content: prefill });
+    if (prefilled) messages.push({ role: 'assistant', content: continueText ? `${prefill} ${continueText}` : prefill });
   } else {
     const body: ChatMsg[] = history.map((message) => ({ role: message.role, content: message.content }));
     const notes: ChatMsg[] = noteTexts.map((text) => ({ role: 'system', content: text }));
     if (body.length) body.splice(body.length - 1, 0, ...notes);
     else body.push(...notes);
     messages.push(...body);
-    if (tail) messages.push({ role: 'system', content: tail });
+    if (continueText) messages.push({ role: 'assistant', content: continueText });
+    else if (tail) messages.push({ role: 'system', content: tail });
   }
 
   const macro = (text: string) => applyMacros(text, character.name, userName);
-  const brief = transcript ? macro(`System message:\n${systemText}\n\nTask, after the chat:\n${[...noteTexts, task].join('\n\n')}${prefill ? `\n\nThe reply starts after: ${prefill}` : ''}`) : '';
+  const brief = transcript ? macro(`System message:\n${systemText}\n\nTask, after the chat:\n${[...noteTexts, task].join('\n\n')}${prefilled ? `\n\nThe reply starts after: ${prefill}` : ''}`) : '';
   return {
     brief,
     stop: prefill ? STOP_AT_NEXT_SPEAKER : [],

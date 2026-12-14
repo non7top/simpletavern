@@ -81,6 +81,8 @@ export interface ChatPersona {
   userDescription: string;
   userReminder: string;
   characterReminder: string;
+  // The characters talk to each other: the prompt never mentions a user.
+  withoutUser: boolean;
 }
 
 export interface Thread {
@@ -136,6 +138,30 @@ export interface CharacterSummary {
   threadCount: number;
 }
 
+// What the next reply in a chat would send, counted with the app's estimate of 4 characters per token.
+// Live text of a long model call made by an addon, for the addon's own window.
+export interface AddonProgress {
+  addonId: string;
+  key: string;
+  reasoning: string;
+  text: string;
+}
+
+export interface ContextUsage {
+  // The model the next reply uses: the one chosen in Settings, else the one the server has loaded. Empty when there is none.
+  model: string;
+  contextTokens: number;
+  promptTokens: number;
+  systemTokens: number;
+  historyTokens: number;
+  // Space kept free for the reply: the token limit, or the reserve when the reply has none.
+  replyTokens: number;
+  replyLimited: boolean;
+  droppedMessages: number;
+  // The prompt size the server counted for the newest reply that has one.
+  lastPromptTokens: number | null;
+}
+
 export interface ThreadSummary {
   id: number;
   characterId: number;
@@ -161,6 +187,13 @@ export interface Settings {
   // How the narrator is asked to write the prompt of /image: 'auto' follows the image model's type, 'custom' uses imagePromptCustom.
   imagePromptStyle: ImagePromptStyle;
   imagePromptCustom: string;
+  // Send no token limit and no paragraph limit, whatever the character card says.
+  ignoreCharacterLimits: boolean;
+  // Privacy: every picture in the window is hidden. Set from the View menu.
+  hideImages: boolean;
+  // See shared/limits.ts.
+  unlimitedReplyReserve: number;
+  imagePromptTokens: number;
   addonsEnabled: Record<string, boolean>;
   addonSettings: Record<string, Record<string, unknown>>;
 }
@@ -343,8 +376,10 @@ export interface SimpletavernApi {
   chat: {
     send: (threadId: number, text: string) => Promise<void>;
     regenerate: (threadId: number, mode?: 'retry' | 'reply') => Promise<void>;
+    continueMessage: (threadId: number) => Promise<void>;
     stop: (threadId: number) => Promise<void>;
     isGenerating: (threadId: number) => Promise<boolean>;
+    contextUsage: (threadId: number) => Promise<ContextUsage>;
   };
   addons: {
     list: () => Promise<AddonInfo[]>;
@@ -362,10 +397,11 @@ export interface SimpletavernApi {
   };
   on: {
     stream: (callback: (event: StreamEvent) => void) => () => void;
+    addonProgress: (callback: (event: AddonProgress) => void) => () => void;
     threadChanged: (callback: (threadId: number) => void) => () => void;
     libraryChanged: (callback: () => void) => () => void;
     replayTurn: (callback: (event: ReplayProgress) => void) => () => void;
-    menu: (callback: (command: 'import' | 'export' | 'settings' | 'lore-lookup') => void) => () => void;
+    menu: (callback: (command: 'import' | 'export' | 'settings' | 'lore-lookup' | 'hide-images') => void) => () => void;
     jobs: (callback: (jobs: JobInfo[]) => void) => () => void;
     failures: (callback: (list: WriteFailure[]) => void) => () => void;
   };
