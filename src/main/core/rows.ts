@@ -52,7 +52,7 @@ export function newCharacterRow(fields: Partial<Character> & { name: string }, i
   };
   row.id = id;
   fixTypes(row);
-  row.$types = { maxParagraphCountPerMessage: 'undef', ...row.$types };
+  row.$types = { ...(typeof fields.maxParagraphCountPerMessage === 'number' ? {} : { maxParagraphCountPerMessage: 'undef' }), ...row.$types };
   return row;
 }
 

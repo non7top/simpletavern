@@ -56,6 +56,7 @@ export class Store {
         id: row.id,
         name: row.name,
         avatarUrl: character.avatar?.url ?? '',
+        avatarShape: character.avatar?.shape ?? '',
         lastMessageTime: row.lastMessageTime,
         threadCount: row.threadCount,
       };

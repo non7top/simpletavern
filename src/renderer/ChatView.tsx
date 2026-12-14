@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Character, ListedMessage, Message, Settings, StreamEvent, Thread } from '../shared/types';
 import Composer from './Composer';
+import ChatOptionsDialog from './ChatOptionsDialog';
 import ContextDialog from './ContextDialog';
 import MessageItem, { type Speaker } from './MessageItem';
 import ReplayDialog from './ReplayDialog';
@@ -26,6 +27,7 @@ export default function ChatView({ thread, character, characters, settings, refr
   const [panel, setPanel] = useState(false);
   const [contextFor, setContextFor] = useState<Message | null>(null);
   const [replaying, setReplaying] = useState(false);
+  const [options, setOptions] = useState(false);
   const [version, setVersion] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -124,6 +126,9 @@ export default function ChatView({ thread, character, characters, settings, refr
           <button type="button" title="Write this chat again with other models and compare them" onClick={() => setReplaying(true)}>
             Replay
           </button>
+          <button type="button" title="Your name and story, reminders and more characters for this chat" onClick={() => setOptions(true)}>
+            Options
+          </button>
           <button type="button" onClick={() => setPanel((open) => !open)}>
             {panel ? 'Hide panel' : 'Panel'}
           </button>
@@ -184,6 +189,7 @@ export default function ChatView({ thread, character, characters, settings, refr
             onSaveShortcuts={(list) => api.threads.setShortcuts(thread.id, list)}
           />
         </div>
+        {options && <ChatOptionsDialog thread={thread} character={character} characters={characters} onClose={() => setOptions(false)} onNotice={onNotice} />}
         {replaying && <ReplayDialog thread={thread} settings={settings} onClose={() => setReplaying(false)} onNotice={onNotice} />}
         {contextFor && <ContextDialog message={contextFor} messages={messages} nameOf={(message) => speakerFor(message).name} onClose={() => setContextFor(null)} />}
         {panel && (

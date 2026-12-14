@@ -1,5 +1,12 @@
+import {
+  DEFAULT_AVATAR_INSTRUCTION,
+  DEFAULT_DESCRIPTION_INSTRUCTION,
+  DEFAULT_DESCRIPTION_MAX_TOKENS,
+  MAX_DESCRIPTION_MAX_TOKENS,
+  MIN_DESCRIPTION_MAX_TOKENS,
+} from '../shared/characterDescriptionPrompt';
 import { formatInitialMessages, parseInitialMessages } from '../shared/initialMessages';
-import type { Avatar, Character, Persona, Shortcut } from '../shared/types';
+import type { AiGenerationNotes, Avatar, Character, Persona, Shortcut } from '../shared/types';
 import { sceneUrl } from './scene';
 
 export interface CharacterForm {
@@ -37,6 +44,11 @@ export interface CharacterForm {
   metaImage: string;
   temperature: string;
   maxTokens: string;
+  descriptionPrompt: string;
+  descriptionInstruction: string;
+  descriptionMaxTokens: string;
+  avatarPrompt: string;
+  avatarInstruction: string;
 }
 
 export const WRITING_PRESETS = ['@roleplay1', '@roleplay2'];
@@ -46,6 +58,7 @@ const num = (value: unknown, fallback = ''): string => (typeof value === 'number
 
 export function toForm(character: Partial<Character> | null): CharacterForm {
   const c = character ?? {};
+  const ai: AiGenerationNotes = c.aiGeneration && typeof c.aiGeneration === 'object' ? c.aiGeneration : {};
   return {
     name: text(c.name),
     role: text(c.roleInstruction),
@@ -81,7 +94,26 @@ export function toForm(character: Partial<Character> | null): CharacterForm {
     metaImage: text(c.metaImage),
     temperature: num(c.temperature, '0.8'),
     maxTokens: num(c.maxTokensPerMessage, '500'),
+    descriptionPrompt: text(ai.descriptionPrompt),
+    descriptionInstruction: text(ai.descriptionInstruction) || DEFAULT_DESCRIPTION_INSTRUCTION,
+    descriptionMaxTokens: num(ai.descriptionMaxTokens, String(DEFAULT_DESCRIPTION_MAX_TOKENS)),
+    avatarPrompt: text(ai.avatarPrompt),
+    avatarInstruction: text(ai.avatarInstruction) || DEFAULT_AVATAR_INSTRUCTION,
   };
+}
+
+// The default instructions are not stored, so a later improvement to them reaches characters that never customized them.
+function aiNotes(base: AiGenerationNotes | undefined, form: CharacterForm): AiGenerationNotes {
+  const custom = (value: string, fallback: string) => (value.trim() && value.trim() !== fallback ? value : undefined);
+  const notes: AiGenerationNotes = {
+    ...base,
+    descriptionPrompt: form.descriptionPrompt,
+    descriptionInstruction: custom(form.descriptionInstruction, DEFAULT_DESCRIPTION_INSTRUCTION),
+    descriptionMaxTokens: number(form.descriptionMaxTokens, 'Description max tokens', MIN_DESCRIPTION_MAX_TOKENS, MAX_DESCRIPTION_MAX_TOKENS),
+    avatarPrompt: form.avatarPrompt,
+    avatarInstruction: custom(form.avatarInstruction, DEFAULT_AVATAR_INSTRUCTION),
+  };
+  return Object.fromEntries(Object.entries(notes).filter(([, value]) => value !== undefined)) as AiGenerationNotes;
 }
 
 function parseShortcuts(source: string): Shortcut[] {
@@ -155,6 +187,7 @@ export function applyForm(base: Partial<Character>, form: CharacterForm): Partia
     metaImage: form.metaImage,
     temperature: number(form.temperature, 'Temperature', 0, 2),
     maxTokensPerMessage: form.maxTokens.trim() === '-1' ? -1 : number(form.maxTokens, 'Max tokens per message (or -1 for no limit)', 16, 1000000),
+    aiGeneration: aiNotes(base.aiGeneration, form),
     $types: types,
   };
 }

@@ -8,7 +8,7 @@ import type { SettingsService } from './settings';
 import { generateSwarmImage, recommendSwarmStyle, type SwarmImage } from './swarm';
 
 const IMAGE_PROMPT_TEMPERATURE = 0.6;
-const IMAGE_PROMPT_MAX_TOKENS = 400;
+const IMAGE_PROMPT_MAX_TOKENS = 1000;
 
 function formatStyleHint(style: 'natural' | 'tags' | 'custom', customInstruction: string): string {
   if (style === 'custom' && customInstruction.trim()) return customInstruction.trim();

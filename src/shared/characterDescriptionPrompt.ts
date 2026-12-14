@@ -1,4 +1,8 @@
 // Shared by CharacterDialog (to prefill the editable prompt) and characterDescription (to send it).
+// Counts reasoning tokens too, so it has to leave room for thinking plus the full description.
+export const DEFAULT_DESCRIPTION_MAX_TOKENS = 4000;
+export const MIN_DESCRIPTION_MAX_TOKENS = 256;
+export const MAX_DESCRIPTION_MAX_TOKENS = 100000;
 export const DEFAULT_DESCRIPTION_INSTRUCTION = [
   'You write character descriptions for interactive roleplay chats so an actor or model can faithfully play the character.',
   'Use an information-dense style (200-600 words, mostly short sentences, no purple prose or flowery filler).',

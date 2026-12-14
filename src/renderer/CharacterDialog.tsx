@@ -1,13 +1,22 @@
-import { useEffect, useId, useState } from 'react';
-import { DEFAULT_AVATAR_INSTRUCTION, DEFAULT_DESCRIPTION_INSTRUCTION } from '../shared/characterDescriptionPrompt';
+import { type ClipboardEvent, type ReactNode, useEffect, useId, useState } from 'react';
+import {
+  DEFAULT_AVATAR_INSTRUCTION,
+  DEFAULT_DESCRIPTION_INSTRUCTION,
+  MAX_DESCRIPTION_MAX_TOKENS,
+  MIN_DESCRIPTION_MAX_TOKENS,
+} from '../shared/characterDescriptionPrompt';
 import type { Character } from '../shared/types';
 import Avatar from './Avatar';
+import { avatarDataUrl, firstImage } from './avatarPaste';
 import { type CharacterForm, WRITING_PRESETS, applyForm, toForm } from './characterForm';
 import Dialog from './Dialog';
 import { api, errorText } from './util';
 
 interface Props {
   characterId: number | null;
+  // Shown in the main panel instead of a dialog.
+  inline?: boolean;
+  onGoToChats?: () => void;
   onClose: () => void;
   onSaved: (id: number) => void;
   onDeleted: () => void;
@@ -15,6 +24,8 @@ interface Props {
 
 const NOT_USED = <span className="hint"> (saved with the character, not used by this app yet)</span>;
 const PARAGRAPHS = ['', '1', '2', '3', '4', '5'];
+
+type AvatarField = 'avatarUrl' | 'userAvatarUrl' | 'systemAvatarUrl';
 
 interface AiPromptFieldProps {
   label: string;
@@ -31,6 +42,7 @@ interface AiPromptFieldProps {
   onGenerate: () => void;
   error: string;
   note?: string;
+  children?: ReactNode;
 }
 
 function AiPromptField(props: AiPromptFieldProps) {
@@ -71,21 +83,18 @@ function AiPromptField(props: AiPromptFieldProps) {
         </div>
         <textarea id={instructionId} rows={props.rows} value={props.instruction} onChange={(event) => props.onInstructionChange(event.target.value)} disabled={props.busy} />
       </div>
+      {props.children}
       {props.note && <span className="hint">{props.note}</span>}
       {props.error && <div className="error">{props.error}</div>}
     </>
   );
 }
 
-export default function CharacterDialog({ characterId, onClose, onSaved, onDeleted }: Props) {
+export default function CharacterDialog({ characterId, inline = false, onGoToChats, onClose, onSaved, onDeleted }: Props) {
   const [character, setCharacter] = useState<Character | null>(null);
   const [form, setForm] = useState<CharacterForm>(() => toForm(null));
-  const [descriptionPrompt, setDescriptionPrompt] = useState('');
-  const [descriptionInstruction, setDescriptionInstruction] = useState(DEFAULT_DESCRIPTION_INSTRUCTION);
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState('');
-  const [avatarPrompt, setAvatarPrompt] = useState('');
-  const [avatarInstruction, setAvatarInstruction] = useState(DEFAULT_AVATAR_INSTRUCTION);
   const [generatingImage, setGeneratingImage] = useState(false);
   const [imageError, setImageError] = useState('');
   const [imageNote, setImageNote] = useState('');
@@ -107,8 +116,8 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
   });
   const preset = WRITING_PRESETS.includes(form.writing) ? form.writing : '@custom';
 
-  const customInstruction = descriptionInstruction.trim() !== '' && descriptionInstruction.trim() !== DEFAULT_DESCRIPTION_INSTRUCTION;
-  const customAvatarInstruction = avatarInstruction.trim() !== '' && avatarInstruction.trim() !== DEFAULT_AVATAR_INSTRUCTION;
+  const customInstruction = form.descriptionInstruction.trim() !== '' && form.descriptionInstruction.trim() !== DEFAULT_DESCRIPTION_INSTRUCTION;
+  const customAvatarInstruction = form.avatarInstruction.trim() !== '' && form.avatarInstruction.trim() !== DEFAULT_AVATAR_INSTRUCTION;
 
   const generateDescription = async () => {
     if (generating) return;
@@ -116,8 +125,9 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
     setGenError('');
     try {
       const generated = await api.characters.generateDescription({
-        prompt: descriptionPrompt,
-        instruction: descriptionInstruction,
+        prompt: form.descriptionPrompt,
+        instruction: form.descriptionInstruction,
+        maxTokens: Number(form.descriptionMaxTokens),
         name: form.name,
         currentRole: form.role,
       });
@@ -135,8 +145,8 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
     setImageError('');
     try {
       const generated = await api.characters.generateImage({
-        prompt: avatarPrompt,
-        instruction: avatarInstruction,
+        prompt: form.avatarPrompt,
+        instruction: form.avatarInstruction,
         name: form.name,
         currentRole: form.role,
         shape: form.avatarShape,
@@ -153,6 +163,20 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
     }
   };
 
+  // A pasted image goes to the avatar field it was pasted into, or the character's own avatar anywhere else in the dialog.
+  const pasteAvatar = (event: ClipboardEvent<HTMLDivElement>) => {
+    const image = firstImage(event.clipboardData.files);
+    if (!image) return;
+    event.preventDefault();
+    const field = (event.target as HTMLElement).closest<HTMLElement>('[data-avatar-field]')?.dataset.avatarField;
+    const key: AvatarField = field === 'userAvatarUrl' || field === 'systemAvatarUrl' ? field : 'avatarUrl';
+    setError('');
+    avatarDataUrl(image).then(
+      (url) => set(key, url),
+      (failure) => setError(errorText(failure)),
+    );
+  };
+
   const save = async () => {
     try {
       const fields = applyForm(character ?? {}, form);
@@ -167,9 +191,8 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
     }
   };
 
-  return (
-    <Dialog title={character ? 'Edit character' : 'New character'} onClose={onClose} wide>
-      <div className="form">
+  const body = (
+      <div className="form" onPaste={pasteAvatar}>
         <label>
           Name
           <input {...bind('name')} />
@@ -177,18 +200,24 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
         <AiPromptField
           label="Generate description with AI (optional idea or edits)"
           placeholder="Concept, traits, or changes to apply to the description below..."
-          prompt={descriptionPrompt}
-          onPromptChange={setDescriptionPrompt}
+          prompt={form.descriptionPrompt}
+          onPromptChange={(value) => set('descriptionPrompt', value)}
           instructionLabel="Generation prompt (prefilled; edit to customize instructions or template)"
-          instruction={descriptionInstruction}
+          instruction={form.descriptionInstruction}
           defaultInstruction={DEFAULT_DESCRIPTION_INSTRUCTION}
-          onInstructionChange={setDescriptionInstruction}
+          onInstructionChange={(value) => set('descriptionInstruction', value)}
           rows={5}
           busy={generating}
-          canGenerate={Boolean(descriptionPrompt.trim() || form.name.trim() || form.role.trim() || customInstruction)}
+          canGenerate={Boolean(form.descriptionPrompt.trim() || form.name.trim() || form.role.trim() || customInstruction)}
           onGenerate={() => void generateDescription()}
           error={genError}
-        />
+          note="The idea and prompt above are saved with the character."
+        >
+          <label>
+            Max tokens for the generated description (thinking counts too)
+            <input type="number" step="500" min={MIN_DESCRIPTION_MAX_TOKENS} max={MAX_DESCRIPTION_MAX_TOKENS} {...bind('descriptionMaxTokens')} disabled={generating} />
+          </label>
+        </AiPromptField>
         <label>
           Character description
           <textarea
@@ -202,22 +231,22 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
         <div className="row avatar-field">
           <Avatar name={form.name || '?'} url={form.avatarUrl} size={96} scale={Number(form.avatarSize)} shape={form.avatarShape} zoom />
           <label>
-            Avatar URL
-            <input {...bind('avatarUrl')} disabled={generatingImage} placeholder="https://..." />
+            Avatar URL (or paste an image with Ctrl+V)
+            <input {...bind('avatarUrl')} data-avatar-field="avatarUrl" disabled={generatingImage} placeholder="https://... or data:image/..." />
           </label>
         </div>
         <AiPromptField
           label="Generate avatar with AI (optional visual details or direct image prompt)"
           placeholder="Pose, outfit, lighting, or a direct SwarmUI prompt..."
-          prompt={avatarPrompt}
-          onPromptChange={setAvatarPrompt}
+          prompt={form.avatarPrompt}
+          onPromptChange={(value) => set('avatarPrompt', value)}
           instructionLabel="Avatar prompt instruction (prefilled; edit to customize how the image prompt is written)"
-          instruction={avatarInstruction}
+          instruction={form.avatarInstruction}
           defaultInstruction={DEFAULT_AVATAR_INSTRUCTION}
-          onInstructionChange={setAvatarInstruction}
+          onInstructionChange={(value) => set('avatarInstruction', value)}
           rows={3}
           busy={generatingImage}
-          canGenerate={Boolean(avatarPrompt.trim() || form.name.trim() || form.role.trim() || customAvatarInstruction)}
+          canGenerate={Boolean(form.avatarPrompt.trim() || form.name.trim() || form.role.trim() || customAvatarInstruction)}
           onGenerate={() => void generateAvatar()}
           error={imageError}
           note={imageNote}
@@ -264,8 +293,8 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
         <div className="row avatar-field">
           <Avatar name={form.userName || 'U'} url={form.userAvatarUrl} size={64} scale={Number(form.userAvatarSize) || 1} shape={form.userAvatarShape} zoom />
           <label>
-            User avatar URL
-            <input {...bind('userAvatarUrl')} placeholder="https://..." />
+            User avatar URL (or paste an image with Ctrl+V)
+            <input {...bind('userAvatarUrl')} data-avatar-field="userAvatarUrl" placeholder="https://... or data:image/..." />
           </label>
         </div>
         <div className="row">
@@ -349,7 +378,7 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
         </label>
         <label>
           System avatar URL{NOT_USED}
-          <input {...bind('systemAvatarUrl')} placeholder="https://..." />
+          <input {...bind('systemAvatarUrl')} data-avatar-field="systemAvatarUrl" placeholder="https://... or data:image/..." />
         </label>
 
         <h3>Lorebook and memory</h3>
@@ -424,6 +453,23 @@ export default function CharacterDialog({ characterId, onClose, onSaved, onDelet
           )}
         </div>
       </div>
+  );
+
+  if (inline) {
+    return (
+      <div className="character-editor">
+        {onGoToChats && (
+          <button type="button" className="btn-primary wide" onClick={onGoToChats}>
+            Go to chats
+          </button>
+        )}
+        <div className="character-editor-body">{body}</div>
+      </div>
+    );
+  }
+  return (
+    <Dialog title={character ? 'Edit character' : 'New character'} onClose={onClose} wide>
+      {body}
     </Dialog>
   );
 }
