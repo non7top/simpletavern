@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { INSTRUCT_PRESETS } from '../../shared/instruct';
 import { streamReply } from '../../test/fixture';
 import { chatOnce, chatStream, foldSystem, listModels, resetFoldCache } from './llm';
 import { createSseParser } from './sse';
@@ -74,6 +75,39 @@ describe('chat client', () => {
     expect('min_p' in bodies[0]).toBe(false);
     await chatStream(config, { model: 'm', messages }, () => undefined, fake);
     expect(['top_p', 'top_k', 'min_p', 'repeat_penalty', 'seed'].some((name) => name in bodies[1])).toBe(false);
+  });
+
+  it('writes the chat out with the instruct template and reads text chunks in text mode', async () => {
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    const fake = (async (url: string, init: RequestInit) => {
+      calls.push({ url, body: JSON.parse(String(init.body)) });
+      const chunk = (text: string) => `data: ${JSON.stringify({ choices: [{ text }] })}\n\n`;
+      return sse(chunk('Hel'), chunk('lo'), `data: ${JSON.stringify({ choices: [{ text: '', finish_reason: 'stop' }] })}\n\n`, 'data: [DONE]\n\n');
+    }) as unknown as typeof fetch;
+    const text = await chatStream(
+      { ...config, mode: 'text', instruct: INSTRUCT_PRESETS.ChatML },
+      { model: 'm', messages: [{ role: 'system', content: 'S' }, { role: 'user', content: 'U' }], temperature: 0.5, maxTokens: 20, sampler: { topK: 40 }, stop: ['\n\n[['], reasoningEffort: 'none' },
+      () => undefined,
+      fake,
+    );
+    expect(text).toBe('Hello');
+    expect(calls[0].url).toBe('http://localhost:1234/v1/completions');
+    expect(calls[0].body).toMatchObject({
+      model: 'm',
+      prompt: '<|im_start|>system\nS<|im_end|>\n<|im_start|>user\nU<|im_end|>\n<|im_start|>assistant\n',
+      stream: true,
+      temperature: 0.5,
+      max_tokens: 20,
+      top_k: 40,
+      stop: ['<|im_end|>', '\n\n[['],
+    });
+    expect('messages' in calls[0].body).toBe(false);
+    expect('reasoning_effort' in calls[0].body).toBe(false);
+  });
+
+  it('reports a failed completion request with the status', async () => {
+    const fake = (async () => new Response('no such model', { status: 404 })) as unknown as typeof fetch;
+    await expect(chatStream({ ...config, mode: 'text' }, { model: 'm', messages: [{ role: 'user', content: 'x' }] }, () => undefined, fake)).rejects.toThrow(/Completion request failed: HTTP 404/);
   });
 
   it('folds the system text and retries when the template error arrives inside the stream', async () => {

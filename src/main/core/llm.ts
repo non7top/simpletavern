@@ -1,3 +1,4 @@
+import { cleanTemplate, formatInstructPrompt, type InstructTemplate } from '../../shared/instruct';
 import { type Sampler, samplerBody } from '../../shared/sampler';
 import type { ModelInfo } from '../../shared/types';
 import { createSseParser } from './sse';
@@ -10,6 +11,9 @@ export interface ChatMsg {
 export interface LlmConfig {
   baseUrl: string;
   apiKey: string;
+  // 'text' writes the chat out with `instruct` and uses the text-completion endpoint.
+  mode?: 'chat' | 'text';
+  instruct?: InstructTemplate;
 }
 
 export interface ChatRequest {
@@ -139,7 +143,27 @@ function chatBody(request: ChatRequest, messages: ChatMsg[], stream: boolean) {
   };
 }
 
+function completionBody(config: LlmConfig, request: ChatRequest, stream: boolean) {
+  const template = config.instruct ?? cleanTemplate(undefined);
+  const stop = [...new Set([...template.stop, ...(request.stop ?? [])])];
+  return {
+    model: request.model,
+    prompt: formatInstructPrompt(request.messages, template),
+    stream,
+    ...(stream ? { stream_options: { include_usage: true } } : {}),
+    ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
+    ...(request.maxTokens ? { max_tokens: request.maxTokens } : {}),
+    ...samplerBody(request.sampler),
+    ...(stop.length ? { stop } : {}),
+  };
+}
+
 async function open(config: LlmConfig, request: ChatRequest, stream: boolean, fetchImpl: Fetch): Promise<Response> {
+  if (config.mode === 'text') {
+    const response = await post(config, '/completions', completionBody(config, request, stream), request.signal, fetchImpl);
+    if (!response.ok) throw new LlmError(`Completion request failed: HTTP ${response.status} ${(await response.text()).slice(0, 300)}`, response.status);
+    return response;
+  }
   const hasSystem = request.messages.some((message) => message.role === 'system');
   const first = needsFold.has(request.model) ? foldSystem(request.messages) : request.messages;
   let response = await post(config, '/chat/completions', chatBody(request, first, stream), request.signal, fetchImpl);
@@ -170,7 +194,7 @@ async function streamOnce(
     if (data === '[DONE]') return;
     const chunk = JSON.parse(data) as {
       model?: string;
-      choices?: { delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null }; finish_reason?: string | null }[];
+      choices?: { delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null }; text?: string | null; finish_reason?: string | null }[];
       usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
       error?: { message?: string };
     };
@@ -185,7 +209,7 @@ async function streamOnce(
       meta.reasoning = (meta.reasoning ?? '') + thought;
       request.onReasoning?.(thought);
     }
-    const delta = chunk.choices?.[0]?.delta?.content;
+    const delta = chunk.choices?.[0]?.delta?.content ?? chunk.choices?.[0]?.text;
     if (delta) {
       text += delta;
       onDelta(delta);
