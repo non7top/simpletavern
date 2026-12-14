@@ -18,6 +18,7 @@ import type { AddonHost } from './addons/host';
 import type { ChatService } from './core/chat';
 import { generateCharacterDescription } from './core/characterDescription';
 import { generateCharacterImage } from './core/characterImage';
+import { createImportedCharacter } from './core/cardImport';
 import { characterFromCardFile, MAX_CARD_FILE_BYTES } from './core/characterCard';
 import { fetchSharedCharacter } from './core/perchanceLink';
 import type { ContextInfo } from './core/context';
@@ -323,7 +324,7 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     if (picked.canceled || !file) return null;
     if (fs.statSync(file).size > MAX_CARD_FILE_BYTES) throw new Error('That file is too large to import.');
     const fields = characterFromCardFile(fs.readFileSync(file));
-    const created = write('character:new', 'Imported character', () => store.createCharacter(fields));
+    const created = write('character:new', 'Imported character', () => createImportedCharacter(store, fields));
     emit('library-changed', null);
     return created;
   });
