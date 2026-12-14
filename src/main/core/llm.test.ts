@@ -62,6 +62,20 @@ describe('chat client', () => {
     expect(calls[0].body).toMatchObject({ model: 'm', stream: true, temperature: 0.5, max_tokens: 50 });
   });
 
+  it('sends only the sampler fields that are set', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fake = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return sse(delta('Hi'), 'data: [DONE]\n\n');
+    }) as unknown as typeof fetch;
+    const messages = [{ role: 'user' as const, content: 'x' }];
+    await chatStream(config, { model: 'm', messages, sampler: { topP: 0.9, topK: 40, seed: 5 } }, () => undefined, fake);
+    expect(bodies[0]).toMatchObject({ top_p: 0.9, top_k: 40, seed: 5 });
+    expect('min_p' in bodies[0]).toBe(false);
+    await chatStream(config, { model: 'm', messages }, () => undefined, fake);
+    expect(['top_p', 'top_k', 'min_p', 'repeat_penalty', 'seed'].some((name) => name in bodies[1])).toBe(false);
+  });
+
   it('folds the system text and retries when the template error arrives inside the stream', async () => {
     const bodies: { messages: { role: string; content: string }[] }[] = [];
     const fake = (async (_url: string, init: RequestInit) => {

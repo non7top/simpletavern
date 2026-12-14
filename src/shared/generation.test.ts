@@ -51,5 +51,11 @@ describe('readGeneration', () => {
     const lines = describeGeneration(info);
     expect(lines[0]).toBe('Model: m');
     expect(lines.join('\n')).toContain('Tokens in the prompt: 100');
+    expect(lines.join('\n')).not.toContain('Sampler');
+  });
+
+  it('lists the sampler fields that were sent', () => {
+    expect(describeGeneration({ ...info, sampler: { top_p: 0.9, seed: 3 } })).toContain('Sampler: top_p 0.9, seed 3');
+    expect(describeGeneration({ ...info, sampler: {} }).join('\n')).not.toContain('Sampler');
   });
 });
