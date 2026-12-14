@@ -1,4 +1,5 @@
 import { CORE_LIMIT_DEFAULTS } from '../../shared/limits';
+import { cleanSampler, type Sampler } from '../../shared/sampler';
 import type { Settings } from '../../shared/types';
 import type { Store } from './store';
 
@@ -10,6 +11,8 @@ export const DEFAULT_SETTINGS: Settings = {
   contextTokens: 0,
   userName: 'Anon',
   thinking: 'default',
+  sampler: {},
+  samplerPresets: {},
   imageUrl: 'http://localhost:7801',
   imageModel: '',
   imagePromptStyle: 'auto',
@@ -20,6 +23,11 @@ export const DEFAULT_SETTINGS: Settings = {
   addonsEnabled: {},
   addonSettings: {},
 };
+
+function cleanPresets(value: unknown): Record<string, Sampler> {
+  if (!value || typeof value !== 'object') return {};
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([name]) => name.trim() !== '').map(([name, sampler]) => [name, cleanSampler(sampler)]));
+}
 
 export class SettingsService {
   private cache: Settings | null = null;
@@ -49,6 +57,8 @@ export class SettingsService {
     const next: Settings = {
       ...current,
       ...patch,
+      sampler: patch.sampler === undefined ? current.sampler : cleanSampler(patch.sampler),
+      samplerPresets: patch.samplerPresets === undefined ? current.samplerPresets : cleanPresets(patch.samplerPresets),
       addonsEnabled: { ...current.addonsEnabled, ...patch.addonsEnabled },
       addonSettings: { ...current.addonSettings, ...patch.addonSettings },
     };

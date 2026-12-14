@@ -74,6 +74,7 @@ textarea { resize: vertical; }
 .row.row-end { align-items: flex-end; }
 .pad { padding: 10px; }
 .push-right { margin-left: auto; }
+.sampler-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 
 .app { display: flex; height: 100%; }
 .splash { padding: 2rem; color: var(--muted); }

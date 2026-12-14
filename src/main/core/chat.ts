@@ -2,6 +2,7 @@ import { COMMAND_PATTERN } from '../../shared/commands';
 import { IMAGE_STATUS, imagePromptsIn, imageTagsFrom, parseImageCommand } from '../../shared/imagePrompt';
 import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
 import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS, limitOr } from '../../shared/limits';
+import { mergeSamplers, samplerBody } from '../../shared/sampler';
 import { GENERATION_KEY, type GenerationInfo, readGeneration, tokensPerSecond, withPrompt, withReasoning } from '../../shared/generation';
 import type { Character, ContextUsage, Message, Settings, StreamEvent } from '../../shared/types';
 import { fixTypes } from './rows';
@@ -291,6 +292,7 @@ export class ChatService {
     if (!model) return fail(new Error('No model selected. Open Settings and choose one, or load a model in the server.'));
     const contextTokens = await context.tokens(model);
     const { limit, responseTokens } = replyBudget(character, current, contextTokens);
+    const sampler = mergeSamplers(current.sampler, character.sampler);
 
     const controller = new AbortController();
     this.running.set(threadId, controller);
@@ -337,7 +339,7 @@ export class ChatService {
       const attempt = (reasoningEffort?: 'none') =>
         chatStream(
           context.config(),
-          { model, messages: prompt.messages, temperature: kind === 'image' ? IMAGE_TEMPERATURE : character.temperature, maxTokens: limit, stop: prompt.stop, reasoningEffort, onReasoning: () => emitText(false), signal: controller.signal },
+          { model, messages: prompt.messages, temperature: kind === 'image' ? IMAGE_TEMPERATURE : character.temperature, maxTokens: limit, sampler, stop: prompt.stop, reasoningEffort, onReasoning: () => emitText(false), signal: controller.signal },
           (delta) => {
             const now = Date.now();
             firstAt ??= now;
@@ -407,6 +409,7 @@ export class ChatService {
       responseModel: meta.model ?? null,
       temperature: (kind === 'image' ? IMAGE_TEMPERATURE : character.temperature) ?? null,
       maxTokens: limit ?? -1,
+      sampler: samplerBody(sampler),
       promptTokens: meta.promptTokens ?? null,
       completionTokens,
       tokensEstimated: meta.completionTokens === undefined,

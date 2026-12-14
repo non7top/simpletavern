@@ -327,6 +327,20 @@ describe('chat service', () => {
     expect(readGeneration(store.listMessages(1).at(-1)?.customData)?.maxTokens).toBe(-1);
   });
 
+  it('sends the global sampler, lets the character override single fields, and records what was sent', async () => {
+    const { store, chat, requests, settings } = setup(() => sseBody('Ok.'));
+    const character = store.getCharacter(1);
+    if (!character) throw new Error('fixture missing');
+    await chat.regenerate(1);
+    expect(['top_p', 'top_k', 'seed'].some((name) => name in requests[0])).toBe(false);
+
+    settings.save({ sampler: { topP: 0.9, topK: 40 } });
+    store.saveCharacter({ ...character, sampler: { topK: 10, seed: 7 } });
+    await chat.regenerate(1);
+    expect(requests[1]).toMatchObject({ top_p: 0.9, top_k: 10, seed: 7 });
+    expect(readGeneration(store.listMessages(1).at(-1)?.customData)?.sampler).toEqual({ top_p: 0.9, top_k: 10, seed: 7 });
+  });
+
   it('ignores the character limits unless Settings turn that off', async () => {
     expect(DEFAULT_SETTINGS.ignoreCharacterLimits).toBe(true);
     expect(new SettingsService(memoryStore()).get().ignoreCharacterLimits).toBe(true);

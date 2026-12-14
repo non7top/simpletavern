@@ -5,11 +5,13 @@ import {
   MAX_DESCRIPTION_MAX_TOKENS,
   MIN_DESCRIPTION_MAX_TOKENS,
 } from '../shared/characterDescriptionPrompt';
+import { cleanSampler, type Sampler } from '../shared/sampler';
 import type { Character } from '../shared/types';
 import Avatar from './Avatar';
 import { avatarDataUrl, firstImage } from './avatarPaste';
 import { type CharacterForm, WRITING_PRESETS, applyForm, toForm } from './characterForm';
 import Dialog from './Dialog';
+import SamplerEditor from './SamplerEditor';
 import { api, errorText } from './util';
 
 interface Props {
@@ -99,6 +101,7 @@ export default function CharacterDialog({ characterId, inline = false, onGoToCha
   const [imageError, setImageError] = useState('');
   const [imageNote, setImageNote] = useState('');
   const [error, setError] = useState('');
+  const [sampler, setSampler] = useState<Sampler>({});
 
   useEffect(() => {
     if (characterId === null) return;
@@ -106,6 +109,7 @@ export default function CharacterDialog({ characterId, inline = false, onGoToCha
       if (!loaded) return;
       setCharacter(loaded);
       setForm(toForm(loaded));
+      setSampler(cleanSampler(loaded.sampler));
     });
   }, [characterId]);
 
@@ -180,6 +184,7 @@ export default function CharacterDialog({ characterId, inline = false, onGoToCha
   const save = async () => {
     try {
       const fields = applyForm(character ?? {}, form);
+      if (Object.keys(sampler).length > 0 || character?.sampler !== undefined) fields.sampler = sampler;
       if (character) {
         await api.characters.save({ ...character, ...fields } as Character);
         onSaved(character.id);
@@ -350,6 +355,11 @@ export default function CharacterDialog({ characterId, inline = false, onGoToCha
             <input type="number" step="50" {...bind('maxTokens')} />
           </label>
         </div>
+        <details>
+          <summary>Sampling overrides for this character</summary>
+          <span className="hint">A filled box replaces the same field of the global sampler in Settings. An empty box uses the Settings value.</span>
+          <SamplerEditor key={characterId ?? 'new'} value={sampler} onChange={setSampler} />
+        </details>
 
         <h3>Chat window</h3>
         <label>
