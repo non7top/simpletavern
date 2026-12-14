@@ -219,6 +219,17 @@ export default function App() {
             openTab('characters');
           }}
           onImportLink={() => setDialog('link')}
+          onImportCard={() =>
+            void api.characters
+              .importCard()
+              .then(async (imported) => {
+                if (!imported) return;
+                say(`Imported ${imported.name}.`);
+                await loadCharacters();
+                selectCharacter(imported.id);
+              })
+              .catch((error) => say(errorText(error)))
+          }
           onEditCharacter={(id) => {
             setEditing(id);
             setDialog('character');

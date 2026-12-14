@@ -18,6 +18,7 @@ import type { AddonHost } from './addons/host';
 import type { ChatService } from './core/chat';
 import { generateCharacterDescription } from './core/characterDescription';
 import { generateCharacterImage } from './core/characterImage';
+import { characterFromCardFile, MAX_CARD_FILE_BYTES } from './core/characterCard';
 import { fetchSharedCharacter } from './core/perchanceLink';
 import type { ContextInfo } from './core/context';
 import { backupDb, backupDirFor, pruneBackups } from './core/db';
@@ -306,6 +307,22 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
   });
   handle('characters:import-link', async (link) => {
     const fields = await fetchSharedCharacter(str(link));
+    const created = write('character:new', 'Imported character', () => store.createCharacter(fields));
+    emit('library-changed', null);
+    return created;
+  });
+  handle('characters:import-card', async () => {
+    const win = deps.window();
+    const options = {
+      title: 'Import a character card',
+      properties: ['openFile' as const],
+      filters: [{ name: 'Character card', extensions: ['png', 'json'] }],
+    };
+    const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    const file = picked.filePaths[0];
+    if (picked.canceled || !file) return null;
+    if (fs.statSync(file).size > MAX_CARD_FILE_BYTES) throw new Error('That file is too large to import.');
+    const fields = characterFromCardFile(fs.readFileSync(file));
     const created = write('character:new', 'Imported character', () => store.createCharacter(fields));
     emit('library-changed', null);
     return created;
