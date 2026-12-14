@@ -352,6 +352,7 @@ export interface SimpletavernApi {
     create: (input: NewCharacter) => Promise<Character>;
     importLink: (link: string) => Promise<Character>;
     importCard: () => Promise<Character | null>;
+    exportCard: (id: number) => Promise<string | null>;
     save: (character: Character) => Promise<void>;
     delete: (id: number) => Promise<void>;
     generateDescription: (input: GenerateDescriptionInput) => Promise<string>;
