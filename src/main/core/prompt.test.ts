@@ -5,7 +5,7 @@ import type { HistoryMessage, PromptContext, PromptSection } from '../addons/api
 import { makeDumpJson, memoryStore } from '../../test/fixture';
 import { DEFAULT_SETTINGS } from './settings';
 import { importDump, parseDumpBuffer } from './dump';
-import { applyMacros, assemblePrompt, type PromptInput, stripSpeakerLabel, toHistory } from './prompt';
+import { applyMacros, assemblePrompt, insertNotes, type PromptInput, stripSpeakerLabel, toHistory } from './prompt';
 
 function host(extra: PromptSection[] = []): AddonHost {
   return {
@@ -311,6 +311,34 @@ describe('prompt assembly', () => {
     expect(system.content.endsWith('Extra facts.')).toBe(true);
     const reminderAt = rest.findIndex((message) => message.content === 'Stay in character.');
     expect(reminderAt).toBe(rest.length - 2);
+  });
+
+  it('places an atDepth note that many messages from the end of the chat', async () => {
+    const plain = (await assemblePrompt(host(), input())).messages;
+    const at = async (depth: number) => {
+      const prompt = await assemblePrompt(host([{ id: 'n', text: 'Depth note.', position: 'atDepth', depth, priority: 50 }]), input());
+      return prompt.messages.findIndex((message) => message.content === 'Depth note.');
+    };
+    const reminder = plain.findIndex((message) => message.content === 'Stay in character.');
+    expect(reminder).toBeGreaterThan(1);
+    // depth 1 sits with the reminder (after it, by priority), depth 3 is two messages earlier, a huge depth goes right after the system message
+    expect(await at(1)).toBe(reminder + 1);
+    expect(await at(3)).toBe(reminder - 2);
+    expect(await at(1000)).toBe(1);
+  });
+
+  it('keeps notes for the same depth in priority order, and puts depth 0 after the newest message', () => {
+    const body = [
+      { role: 'user' as const, content: 'one' },
+      { role: 'assistant' as const, content: 'two' },
+    ];
+    const notes = [
+      { text: 'a', depth: 1 },
+      { text: 'b', depth: 1 },
+      { text: 'z', depth: 0 },
+    ];
+    expect(insertNotes(body, notes).map((message) => message.content)).toEqual(['one', 'a', 'b', 'two', 'z']);
+    expect(insertNotes([], notes).map((message) => message.content)).toEqual(['a', 'b', 'z']);
   });
 
   it('maps speakers to roles and skips messages hidden from the AI', async () => {
