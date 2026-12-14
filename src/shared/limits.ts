@@ -15,7 +15,7 @@ export const SUMMARY_LIMIT_DEFAULTS = {
   mergedSummaryTokens: 4000,
 };
 
-export const LOREBOOK_LIMIT_DEFAULTS = { scanMessages: 6, maxTokens: 4000 };
+export const LOREBOOK_LIMIT_DEFAULTS = { scanMessages: 6, maxTokens: 4000, recursionDepth: 0 };
 
 export const LOOKUP_LIMIT_DEFAULTS = { sourceShownChars: 200000, sourceSentChars: 100000, entryTokens: 16000 };
 
@@ -45,6 +45,7 @@ export const SUMMARY_LIMIT_FIELDS: LimitField[] = [
 export const LOREBOOK_LIMIT_FIELDS: LimitField[] = [
   { key: 'scanMessages', label: 'Newest messages scanned for lore triggers', hint: 'Entries whose triggers appear in these messages are added to the prompt.', min: 1, max: 200, step: 1 },
   { key: 'maxTokens', label: 'Tokens of lore added to a prompt', hint: 'When more entries match, the ones with the most trigger hits in the newest messages are kept. Also limited to a quarter of the context size.', min: 100, max: 100000, step: 100 },
+  { key: 'recursionDepth', label: 'Rounds in which lore can trigger more lore', hint: 'With 1 or more, the text of an entry that matched is also searched for the triggers of other entries. 0 turns it off.', min: 0, max: 10, step: 1 },
 ];
 
 export const LOOKUP_LIMIT_FIELDS: LimitField[] = [
