@@ -46,6 +46,8 @@ export interface GenerationInfo {
   responseModel: string | null;
   temperature: number | null;
   maxTokens: number | null;
+  // Request body fields beyond temperature and max tokens (top_p, seed, ...); missing in replies written before samplers existed.
+  sampler?: Record<string, number>;
   promptTokens: number | null;
   completionTokens: number;
   // True when the server sent no token count and the number is a character-based guess.
@@ -81,6 +83,7 @@ export function describeGeneration(info: GenerationInfo): string[] {
     `Tokens in the prompt: ${info.promptTokens ?? 'not reported'}`,
     `Time to first token: ${info.firstTokenMs === null ? 'n/a' : seconds(info.firstTokenMs)}, total ${seconds(info.totalMs)}`,
     `Temperature: ${info.temperature ?? 'server default'}, max tokens: ${info.maxTokens === null ? 'server default' : info.maxTokens === -1 ? 'no limit' : info.maxTokens}`,
+    ...(info.sampler && Object.keys(info.sampler).length ? [`Sampler: ${Object.entries(info.sampler).map(([name, value]) => `${name} ${value}`).join(', ')}`] : []),
     `Finished: ${info.finishReason ?? 'unknown'}`,
   ];
 }

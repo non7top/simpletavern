@@ -1,3 +1,4 @@
+import { type Sampler, samplerBody } from '../../shared/sampler';
 import type { ModelInfo } from '../../shared/types';
 import { createSseParser } from './sse';
 
@@ -16,6 +17,7 @@ export interface ChatRequest {
   messages: ChatMsg[];
   temperature?: number;
   maxTokens?: number;
+  sampler?: Sampler;
   stop?: string[];
   // 'none' asks a reasoning model to skip its thinking so the reply fits the token budget.
   reasoningEffort?: 'none';
@@ -131,6 +133,7 @@ function chatBody(request: ChatRequest, messages: ChatMsg[], stream: boolean) {
     ...(stream ? { stream_options: { include_usage: true } } : {}),
     ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
     ...(request.maxTokens ? { max_tokens: request.maxTokens } : {}),
+    ...samplerBody(request.sampler),
     ...(request.stop?.length ? { stop: request.stop } : {}),
     ...(request.reasoningEffort ? { reasoning_effort: request.reasoningEffort } : {}),
   };
