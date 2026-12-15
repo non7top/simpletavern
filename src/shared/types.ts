@@ -174,6 +174,13 @@ export interface ThreadSummary {
   lastMessageTime: number;
   messageCount: number;
   isFav: boolean;
+  // The chat this one was branched from, when that chat still exists.
+  parentId?: number;
+}
+
+export interface Checkpoint {
+  messageId: number;
+  name: string;
 }
 
 export interface Settings {
@@ -377,6 +384,10 @@ export interface SimpletavernApi {
     get: (id: number) => Promise<Thread | null>;
     create: (characterId: number, name?: string) => Promise<Thread>;
     rename: (id: number, name: string) => Promise<void>;
+    // A copy of the chat up to and including the message.
+    branch: (id: number, messageId: number, name?: string) => Promise<Thread>;
+    // An empty name removes the checkpoint of that message.
+    setCheckpoint: (id: number, messageId: number, name: string) => Promise<void>;
     setShortcuts: (id: number, shortcuts: Shortcut[]) => Promise<void>;
     setPersona: (id: number, fields: ChatPersona) => Promise<void>;
     exportReplay: (id: number) => Promise<string | null>;

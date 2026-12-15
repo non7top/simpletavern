@@ -30,6 +30,40 @@ describe('store', () => {
     expect(store.createThread(plain.id, 'B').shortcutButtons.map((s) => s.name)).toContain('Narrator');
   });
 
+  it('branches a chat up to a message into an ordinary thread that remembers its parent', () => {
+    const store = memoryStore();
+    const character = store.createCharacter({ name: 'Ada' });
+    const parent = store.createThread(character.id, 'Story');
+    const one = store.insertMessage(parent.id, { characterId: -1, message: 'one' });
+    const two = store.insertMessage(parent.id, { characterId: character.id, message: 'two', variants: ['alt', null] });
+    two.messageIdsUsed = [one.id];
+    store.saveMessage(two);
+    store.insertMessage(parent.id, { characterId: -1, message: 'three' });
+    store.insertRawRow('lore', { id: 1, bookId: parent.loreBookId, bookUrl: '', text: 'Fact', triggers: [], embeddings: {} });
+    store.insertRawRow('lore', { id: 2, bookId: 99, bookUrl: '', text: 'Other book', triggers: [], embeddings: {} });
+
+    const branch = store.branchThread(parent.id, two.id);
+    expect(branch.id).not.toBe(parent.id);
+    expect(branch.name).toBe('Story (branch)');
+    expect(branch.branchedFrom).toEqual({ threadId: parent.id, messageId: two.id });
+    const copied = store.listMessages(branch.id);
+    expect(copied.map((message) => message.message)).toEqual(['one', 'two']);
+    expect(copied.map((message) => message.order)).toEqual([0, 1]);
+    expect(copied[1].variants).toEqual(['alt', null]);
+    expect(copied[1].messageIdsUsed).toEqual([copied[0].id]);
+    expect(store.listMessages(parent.id)).toHaveLength(3);
+
+    const lore = store.rawRows('lore').map(({ row }) => [row.bookId, row.text, row.id]);
+    expect(lore).toEqual([[parent.loreBookId, 'Fact', 1], [99, 'Other book', 2], [branch.loreBookId, 'Fact', 3]]);
+    expect(branch.loreBookId).toBe(branch.id);
+    expect(store.listThreads(character.id).find((summary) => summary.id === branch.id)?.parentId).toBe(parent.id);
+    expect(store.listThreads(character.id).find((summary) => summary.id === parent.id)?.parentId).toBeUndefined();
+
+    store.deleteThread(parent.id);
+    expect(store.listThreads(character.id).find((summary) => summary.id === branch.id)?.parentId).toBeUndefined();
+    expect(() => store.branchThread(branch.id, 99999)).toThrow(/not found/);
+  });
+
   it('numbers messages per thread and cascades deletes', () => {
     const store = memoryStore();
     const character = store.createCharacter({ name: 'Ada' });
