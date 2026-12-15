@@ -19,6 +19,7 @@ import ImportDialog from './ImportDialog';
 import LinkImportDialog from './LinkImportDialog';
 import SettingsDialog from './SettingsDialog';
 import Sidebar, { type Tab } from './Sidebar';
+import { bus } from './bus';
 import { AddonsContext, Slot } from './slots';
 import { api, errorText } from './util';
 
@@ -130,6 +131,10 @@ export default function App() {
     if (threadId === null) return setThread(null);
     void api.threads.get(threadId).then(setThread);
   }, [threadId, refreshKey]);
+
+  useEffect(() => api.on.addonEvent((event) => bus.emit(event.name, event.payload)), []);
+
+  useEffect(() => bus.emit('ui:thread-opened', { threadId }), [threadId]);
 
   useEffect(
     () =>

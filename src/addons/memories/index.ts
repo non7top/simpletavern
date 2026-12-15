@@ -77,6 +77,7 @@ export const memories: AddonModule = {
         db.prepare('INSERT INTO a_memories_notes (thread_id, message_id, model, text, vector) VALUES (?, ?, ?, ?, ?)').run(threadId, messageId, embeddings.model(), '', '[]');
       }
       context.notify.threadChanged(threadId);
+      context.events.emit('written', { threadId, notes: texts.length });
       return true;
     }
 

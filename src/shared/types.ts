@@ -425,6 +425,8 @@ export interface SimpletavernApi {
   on: {
     stream: (callback: (event: StreamEvent) => void) => () => void;
     addonProgress: (callback: (event: AddonProgress) => void) => () => void;
+    // Events addons emit (and 'core:reply' after a reply), named `<addon id>:<name>`.
+    addonEvent: (callback: (event: { name: string; payload: unknown }) => void) => () => void;
     threadChanged: (callback: (threadId: number) => void) => () => void;
     libraryChanged: (callback: () => void) => () => void;
     replayTurn: (callback: (event: ReplayProgress) => void) => () => void;

@@ -12,6 +12,7 @@ import { avatarDataUrl, firstImage } from './avatarPaste';
 import { type CharacterForm, WRITING_PRESETS, applyForm, toForm } from './characterForm';
 import Dialog from './Dialog';
 import SamplerEditor from './SamplerEditor';
+import { Slot } from './slots';
 import { api, errorText } from './util';
 
 interface Props {
@@ -360,6 +361,8 @@ export default function CharacterDialog({ characterId, inline = false, onGoToCha
           <span className="hint">A filled box replaces the same field of the global sampler in Settings. An empty box uses the Settings value.</span>
           <SamplerEditor key={characterId ?? 'new'} value={sampler} onChange={setSampler} />
         </details>
+
+        <Slot name="character.fields" props={{ characterId }} />
 
         <h3>Chat window</h3>
         <label>

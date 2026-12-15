@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { describeGeneration, formatRate, readGeneration, readReasoning } from '../shared/generation';
 import type { ListedMessage, Message } from '../shared/types';
 import Avatar from './Avatar';
+import { Slot } from './slots';
 import { formatText, macros } from './format';
 import { IMAGE_STATUS } from '../shared/imagePrompt';
 import { drawingImages, imageRequests, imageSource, keptImages, savedImages, splitImages } from './images';
@@ -210,6 +211,7 @@ export default function MessageItem(props: Props) {
             <button type="button" className="btn-plain" title="What the character used to write this message" onClick={() => props.onShowContext(message)}>
               {'\u{1F9E0}'}
             </button>
+            <Slot name="message.actions" props={{ message, text: props.text }} />
             <button type="button" className="btn-plain" disabled={busy} title="Start a new chat with the messages up to and including this one" onClick={() => props.onBranch(message.id)}>
               Branch
             </button>

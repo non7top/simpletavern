@@ -91,6 +91,8 @@ export interface AddonContext {
     model: (role: 'main' | 'background') => string;
     chat: (role: 'main' | 'background', messages: ChatMsg[], options?: ChatOptions) => Promise<string>;
     embed: (model: string, input: string[]) => Promise<number[][]>;
+    transcribe: (model: string, audio: Uint8Array, mime: string) => Promise<string>;
+    synthesize: (model: string, voice: string, input: string) => Promise<{ audio: Uint8Array; mime: string }>;
     contextTokens: () => Promise<number>;
   };
   services: {
@@ -98,6 +100,17 @@ export interface AddonContext {
     use: <T>(name: string) => T | undefined;
   };
   jobs: { enqueue: (job: JobSpec) => boolean };
+  // Other enabled addons: call one of their ipc handlers, listen to their events. Both fail or stay quiet when the addon is off.
+  addons: {
+    available: (id: string) => boolean;
+    call: (id: string, verb: string, args?: unknown) => Promise<unknown>;
+  };
+  events: {
+    // Reaches every addon's `on` and the renderer (ui.events.on) as `<addon id>:<name>`.
+    emit: (name: string, payload?: unknown) => void;
+    // `name` is the full name, for example 'core:reply' or 'memories:written'.
+    on: (name: string, listener: (payload: unknown) => void) => void;
+  };
   ipc: { handle: (verb: string, handler: (args: unknown) => unknown | Promise<unknown>) => void };
   notify: {
     threadChanged: (threadId: number) => void;

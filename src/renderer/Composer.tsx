@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Shortcut } from '../shared/types';
 import Icon from './Icon';
 import ShortcutDialog from './ShortcutDialog';
+import { Slot } from './slots';
 import { macros } from './format';
 import { isCommand } from '../shared/commands';
 import { type ComposerAction, actionForKey } from './keys';
@@ -187,6 +188,7 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
           }}
         />
         <div className="composer-actions">
+          <Slot name="composer.actions" props={{ threadId, insertText: (added) => setText((current) => (current && !/\s$/.test(current) ? `${current} ${added}` : current + added)) }} />
           {busy ? (
             <button type="button" className="btn-danger-solid" onClick={onStop}>
               Stop

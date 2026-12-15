@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { memoryStore, streamReply } from '../../test/fixture';
 import { ContextInfo } from '../core/context';
 import { SettingsService } from '../core/settings';
-import type { AddonModule } from './api';
+import type { AddonContext, AddonModule } from './api';
 import { AddonHost } from './host';
 
 function setup(modules: AddonModule[]) {
@@ -160,5 +160,68 @@ describe('addon host', () => {
     host.jobs.enqueue({ key: 'a:2', label: 'two', run: slow('2') });
     await host.jobs.idle();
     expect(order).toEqual(['start 1', 'end 1', 'start 2', 'end 2']);
+  });
+});
+
+describe('addons reaching each other', () => {
+  it('call another addon, and fail when it is off', async () => {
+    let caller: AddonContext | undefined;
+    const { host, settings } = setup([
+      mod('a', {}, (context) => {
+        context.ipc.handle('double', (args) => (args as number) * 2);
+        return undefined;
+      }),
+      mod('b', {}, (context) => {
+        caller = context;
+        return undefined;
+      }),
+    ]);
+    expect(caller?.addons.available('a')).toBe(true);
+    expect(await caller?.addons.call('a', 'double', 4)).toBe(8);
+    settings.save({ addonsEnabled: { a: false } });
+    host.start();
+    expect(caller?.addons.available('a')).toBe(false);
+    await expect(caller?.addons.call('a', 'double', 4)).rejects.toThrow('no handler');
+  });
+
+  it('deliver events to listening addons and the window, with the sender as prefix', async () => {
+    const seen: unknown[] = [];
+    let sender: AddonContext | undefined;
+    const { host, events } = setup([
+      mod('speaker', {}, (context) => {
+        sender = context;
+        return undefined;
+      }),
+      mod('listener', {}, (context) => {
+        context.events.on('speaker:said', (payload) => void seen.push(payload));
+        context.events.on('core:reply', (payload) => void seen.push(['reply', payload]));
+        return undefined;
+      }),
+    ]);
+    sender?.events.emit('said', { text: 'hi' });
+    await host.afterGenerate({ threadId: 1, messageId: 2, contextTokens: 3, responseTokens: 4 });
+    expect(seen).toEqual([{ text: 'hi' }, ['reply', { threadId: 1, messageId: 2, contextTokens: 3, responseTokens: 4 }]]);
+    expect(events).toContainEqual(['addon-event', { name: 'speaker:said', payload: { text: 'hi' } }]);
+  });
+
+  it('log a failing listener and still reach the others', () => {
+    const seen: string[] = [];
+    let sender: AddonContext | undefined;
+    const { host } = setup([
+      mod('first', {}, (context) => {
+        sender = context;
+        context.events.on('first:go', () => {
+          throw new Error('broken');
+        });
+        return undefined;
+      }),
+      mod('second', {}, (context) => {
+        context.events.on('first:go', () => void seen.push('second'));
+        return undefined;
+      }),
+    ]);
+    sender?.events.emit('go');
+    expect(seen).toEqual(['second']);
+    expect(host.errors()).toMatchObject([{ addonId: 'first', message: 'broken' }]);
   });
 });
