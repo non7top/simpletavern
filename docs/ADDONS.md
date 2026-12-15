@@ -32,8 +32,9 @@ Each hook call is wrapped. An addon that throws is reported in Settings and skip
 call; chat keeps working.
 
 - `promptSections(context)`: extra text for the prompt. `position` is `system` (joined into the
-  system message) or `beforeLast` (a system note before the newest message). Lower `priority`
-  comes first.
+  system message), `beforeLast` (a system note before the newest message) or `atDepth` (a system
+  note `depth` messages from the end of the chat: 1 is before the newest message, 0 after it).
+  Lower `priority` comes first.
 - `transformHistory(context, history)`: drop or rewrite messages before the fit. Runs in addon order.
 - `contextFit(context, history, budgetTokens)`: choose which messages fit. The first enabled addon
   that provides it decides.
