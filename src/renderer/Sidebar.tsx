@@ -18,6 +18,7 @@ interface Props {
   onSelectThread: (id: number, characterId: number) => void;
   onNewCharacter: () => void;
   onImportLink: () => void;
+  onImportCard: () => void;
   onEditCharacter: (id: number) => void;
   onNewThread: (characterId: number) => void;
   onRenameThread: (id: number, name: string) => void;
@@ -118,6 +119,9 @@ export default function Sidebar(props: Props) {
               </button>
               <button type="button" title="Import a character from a Perchance share link" onClick={props.onImportLink}>
                 Import link
+              </button>
+              <button type="button" title="Import a character card (PNG or JSON) from SillyTavern, Chub and similar sites" onClick={props.onImportCard}>
+                Import card
               </button>
             </div>
           </>

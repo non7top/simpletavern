@@ -2,7 +2,7 @@ import { inflateSync } from 'node:zlib';
 import type { NewCharacter } from '../../shared/types';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const MAX_FILE_BYTES = 30 * 1024 * 1024;
+export const MAX_CARD_FILE_BYTES = 30 * 1024 * 1024;
 const MAX_JSON_BYTES = 10 * 1024 * 1024;
 const CARD_KEYWORDS = ['ccv3', 'chara'];
 
@@ -140,7 +140,7 @@ export function characterFromCard(card: unknown): NewCharacter {
 
 // A character PNG (card JSON in a text chunk, the image becomes the avatar) or a card .json file.
 export function characterFromCardFile(file: Buffer): NewCharacter {
-  if (file.length > MAX_FILE_BYTES) throw new Error('That file is too large to import.');
+  if (file.length > MAX_CARD_FILE_BYTES) throw new Error('That file is too large to import.');
   if (isPng(file)) {
     const json = cardJsonFromPng(file);
     if (!json) throw new Error('That image has no character card in it.');
