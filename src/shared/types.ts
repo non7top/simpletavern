@@ -390,6 +390,7 @@ export interface SimpletavernApi {
     setCheckpoint: (id: number, messageId: number, name: string) => Promise<void>;
     setShortcuts: (id: number, shortcuts: Shortcut[]) => Promise<void>;
     setPersona: (id: number, fields: ChatPersona) => Promise<void>;
+    setVariables: (id: number, variables: Record<string, string>) => Promise<void>;
     exportReplay: (id: number) => Promise<string | null>;
     delete: (id: number) => Promise<void>;
   };

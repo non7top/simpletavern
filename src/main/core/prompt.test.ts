@@ -374,4 +374,22 @@ describe('prompt assembly', () => {
     expect(prompt.messages[0].content).toContain('Character 1 talks to Sam.');
     expect(applyMacros('{{CHAR}}/{{user}}', 'A', 'B')).toBe('A/B');
   });
+
+  it('expands the other macros and chat variables in prompt text but not in the chat messages', async () => {
+    const data = input();
+    const lastUser = data.messages.findLast((message) => message.characterId === -1);
+    if (!lastUser) throw new Error('fixture has no user message');
+    lastUser.message = 'I roll {{roll:1d6}} and say {{char}}';
+    data.character.roleInstruction = 'Mood: {{getvar::mood}}. Last: {{input}}. Pet: {{pet}}. {{setvar::seen::yes}}Seen: {{getvar::seen}}.';
+    data.thread.variables = { mood: 'calm' };
+    const prompt = await assemblePrompt(host(), data);
+    const system = prompt.messages[0].content;
+    expect(system).toContain('Mood: calm.');
+    expect(system).toContain('Last: I roll {{roll:1d6}} and say {{char}}.');
+    expect(system).toContain('Pet: {{pet}}.');
+    expect(system).toContain('Seen: yes.');
+    const chat = prompt.messages.slice(1).map((message) => message.content).find((text) => text.includes('I roll'));
+    expect(chat).toBe('I roll {{roll:1d6}} and say Character 1');
+    expect(data.thread.variables).toEqual({ mood: 'calm' });
+  });
 });

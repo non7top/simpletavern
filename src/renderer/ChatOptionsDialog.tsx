@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { addCharacterShortcut, mentionedCharacterId, removeCharacterShortcut } from '../shared/chatCharacters';
 import { readChatPersona } from '../shared/chatPersona';
+import { formatVariables, parseVariables, readVariables } from '../shared/macros';
 import type { Character, ChatPersona, Thread } from '../shared/types';
 import Dialog from './Dialog';
 import { api, errorText } from './util';
@@ -15,6 +16,7 @@ interface Props {
 
 export default function ChatOptionsDialog({ thread, character, characters, onClose, onNotice }: Props) {
   const [fields, setFields] = useState<ChatPersona>(() => readChatPersona(thread));
+  const [variables, setVariables] = useState(() => formatVariables(readVariables(thread)));
   const [pick, setPick] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -40,6 +42,7 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
     setError('');
     try {
       await api.threads.setPersona(thread.id, fields);
+      await api.threads.setVariables(thread.id, parseVariables(variables));
       onNotice('Chat options saved.');
       onClose();
     } catch (failure) {
@@ -79,6 +82,15 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
         <label>
           Reminder for {character?.name ?? 'the character'} in this chat
           <textarea rows={3} value={fields.characterReminder} onChange={(event) => set('characterReminder', event.target.value)} placeholder={character?.reminderMessage ?? ''} />
+        </label>
+
+        <label>
+          Chat variables (one name=value per line)
+          <textarea rows={3} value={variables} onChange={(event) => setVariables(event.target.value)} placeholder={'mood=calm'} />
+          <span className="hint">
+            Read them in any prompt text with {'{{getvar::name}}'}. Other macros: {'{{time}}'}, {'{{date}}'}, {'{{random:a,b,c}}'}, {'{{roll:2d6+1}}'}, {'{{lastMessage}}'}, {'{{input}}'} (your newest message),
+            {' {{setvar::name::value}}'}, {'{{incvar::name}}'}, {'{{decvar::name}}'}. A variable set inside a prompt lasts only for that prompt. Macros in chat messages are not expanded, except {'{{char}}'} and {'{{user}}'}.
+          </span>
         </label>
 
         <h3>More characters in this chat</h3>

@@ -31,6 +31,7 @@ import { exportDumpBuffer, importDump, type ParsedDump, parseDumpBuffer, preview
 import { buildImageRequest, imagePromptsIn, removeImageTag } from '../shared/imagePrompt';
 import { applyChatPersona } from '../shared/chatPersona';
 import { checkpointsOf } from '../shared/checkpoints';
+import { readVariables } from '../shared/macros';
 import { userNameFor } from '../shared/names';
 import { buildReplay } from '../shared/replayExport';
 import { type ReplayResult, type ReplayRun, replayReport } from '../shared/replayReport';
@@ -504,6 +505,15 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
       return shortcut;
     });
     write(`thread:${thread.id}`, 'Saving shortcuts', () => store.saveThread(thread));
+    emit('thread-changed', thread.id);
+  });
+  handle('threads:set-variables', (id, raw) => {
+    const thread = store.getThread(num(id));
+    if (!thread) throw new Error('Thread not found');
+    const cleaned = readVariables({ variables: raw });
+    const { variables: _old, ...rest } = thread;
+    const next = (Object.keys(cleaned).length ? { ...rest, variables: cleaned } : rest) as typeof thread;
+    write(`thread:${thread.id}`, 'Saving chat variables', () => store.saveThread(next));
     emit('thread-changed', thread.id);
   });
   handle('threads:set-persona', (id, raw) => {

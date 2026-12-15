@@ -4,6 +4,7 @@ import type { HistoryMessage, PromptContext, PromptSection } from '../addons/api
 import type { ChatMsg } from './llm';
 import { reminderFor, userDescriptionFor, userNameFor, userReminderFor, writingInstructionText } from '../../shared/names';
 import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
+import { expandMacros, readVariables } from '../../shared/macros';
 import { withoutThoughts } from '../../shared/thoughts';
 import { estimateTokens } from './tokens';
 
@@ -212,25 +213,41 @@ export async function assemblePrompt(host: AddonHost, input: PromptInput): Promi
   const speakerLabel = asUser ? userName : input.kind === 'narrator' ? 'Narrator' : crowded ? character.name : '';
   const prefill = speakerLabel ? `[[${speakerLabel}]]:` : '';
   const prefilled = prefill !== '' && (!input.allowThinking || continueText !== '');
+  // Prompt text gets every macro; the chat messages only get the names, so a dice roll or the time in an old message never changes.
+  // Variables set while building the prompt last for this prompt only.
+  const variables = readVariables(input.thread);
+  const shown = input.messages.filter((message) => !message.hiddenFrom?.includes('ai') && (message.message ?? '').trim() !== '');
+  const macroContext = {
+    char: character.name,
+    user: userName,
+    lastMessage: shown.at(-1)?.message.trim() ?? '',
+    input: shown.findLast((message) => message.characterId === -1)?.message.trim() ?? '',
+    variables,
+  };
+  const full = (text: string) => expandMacros(text, macroContext);
+  const names = (text: string) => applyMacros(text, character.name, userName);
+  const systemOut = full(systemText);
+  const notesOut = notes.map((note) => ({ ...note, text: full(note.text) }));
+  const taskOut = full(task);
+  const tailOut = transcript ? taskOut : full(tail);
   const messages: ChatMsg[] = [];
-  if (systemText) messages.push({ role: 'system', content: systemText });
+  if (systemOut) messages.push({ role: 'system', content: systemOut });
   if (transcript) {
-    const chat = history.map((message) => `[[${message.name}]]: ${message.content}`).join('\n\n');
-    messages.push({ role: 'user', content: ['Chat so far:', chat || '(nothing has been said yet)', '---', ...noteTexts, task].join('\n\n') });
-    if (prefilled) messages.push({ role: 'assistant', content: continueText ? `${prefill} ${continueText}` : prefill });
+    const chat = history.map((message) => `[[${message.name}]]: ${names(message.content)}`).join('\n\n');
+    messages.push({ role: 'user', content: ['Chat so far:', chat || '(nothing has been said yet)', '---', ...notesOut.map((note) => note.text), taskOut].join('\n\n') });
+    if (prefilled) messages.push({ role: 'assistant', content: names(continueText ? `${prefill} ${continueText}` : prefill) });
   } else {
-    const body: ChatMsg[] = history.map((message) => ({ role: message.role, content: message.content }));
-    messages.push(...insertNotes(body, notes));
-    if (continueText) messages.push({ role: 'assistant', content: continueText });
-    else if (tail) messages.push({ role: 'system', content: tail });
+    const body: ChatMsg[] = history.map((message) => ({ role: message.role, content: names(message.content) }));
+    messages.push(...insertNotes(body, notesOut));
+    if (continueText) messages.push({ role: 'assistant', content: names(continueText) });
+    else if (tailOut) messages.push({ role: 'system', content: tailOut });
   }
 
-  const macro = (text: string) => applyMacros(text, character.name, userName);
-  const brief = transcript ? macro(`System message:\n${systemText}\n\nTask, after the chat:\n${[...noteTexts, task].join('\n\n')}${prefilled ? `\n\nThe reply starts after: ${prefill}` : ''}`) : '';
+  const brief = transcript ? names(`System message:\n${systemOut}\n\nTask, after the chat:\n${[...notesOut.map((note) => note.text), taskOut].join('\n\n')}${prefilled ? `\n\nThe reply starts after: ${prefill}` : ''}`) : '';
   return {
     brief,
     stop: prefill ? STOP_AT_NEXT_SPEAKER : [],
-    messages: messages.map((message) => ({ ...message, content: macro(message.content) })),
+    messages,
     historyIds: history.map((message) => message.id),
     systemTokens: fixedTokens,
     historyTokens: history.reduce((sum, message) => sum + message.tokens, 0),

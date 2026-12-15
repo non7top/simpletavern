@@ -45,6 +45,7 @@ const api: SimpletavernApi = {
     setCheckpoint: call('threads:set-checkpoint'),
     setShortcuts: call('threads:set-shortcuts'),
     setPersona: call('threads:set-persona'),
+    setVariables: call('threads:set-variables'),
     exportReplay: call('threads:export-replay'),
     delete: call('threads:delete'),
   },
