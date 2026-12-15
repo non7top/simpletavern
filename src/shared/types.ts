@@ -1,4 +1,5 @@
 import type { ImagePromptStyle } from './imageStyles';
+import type { Sampler } from './sampler';
 import type { ReplayProgress, ReplayResult } from './replayReport';
 export interface Avatar {
   url?: string;
@@ -56,6 +57,8 @@ export interface Character {
   temperature: number;
   maxTokensPerMessage: number;
   aiGeneration?: AiGenerationNotes;
+  // Replaces the matching fields of the global sampler for this character's replies.
+  sampler?: Sampler;
   modelName: string;
   fitMessagesInContextMethod: string;
   autoGenerateMemories: string;
@@ -181,6 +184,9 @@ export interface Settings {
   userName: string;
   // 'off' asks reasoning models not to think (reasoning_effort none); 'default' leaves it to the model.
   thinking: 'default' | 'off';
+  // Sent with every chat request; a field that is not set is left to the server. A character's own sampler overrides single fields.
+  sampler: Sampler;
+  samplerPresets: Record<string, Sampler>;
   // SwarmUI address and checkpoint file for <image> prompts; an empty model uses the one SwarmUI has loaded, else the first it lists.
   imageUrl: string;
   imageModel: string;

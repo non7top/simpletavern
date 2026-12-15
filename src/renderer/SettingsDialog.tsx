@@ -10,10 +10,12 @@ import {
   SUMMARY_LIMIT_DEFAULTS,
   SUMMARY_LIMIT_FIELDS,
 } from '../shared/limits';
+import { cleanSampler, type Sampler } from '../shared/sampler';
 import type { AddonError, ConnectionTest, ModelInfo, Settings } from '../shared/types';
 import Dialog from './Dialog';
 import { formatSize } from './format';
 import LimitsSection, { limitValues, readLimits } from './LimitsSection';
+import SamplerEditor from './SamplerEditor';
 import { AddonsContext, hasSlot, Slot } from './slots';
 import { api, errorText } from './util';
 
@@ -39,7 +41,25 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
   const [summaryLimits, setSummaryLimits] = useState(() => limitValues(SUMMARY_LIMIT_FIELDS, SUMMARY_LIMIT_DEFAULTS, settings.addonSettings.summaries));
   const [loreLimits, setLoreLimits] = useState(() => limitValues(LOREBOOK_LIMIT_FIELDS, LOREBOOK_LIMIT_DEFAULTS, settings.addonSettings.lorebook));
   const [lookupLimits, setLookupLimits] = useState(() => limitValues(LOOKUP_LIMIT_FIELDS, LOOKUP_LIMIT_DEFAULTS, settings.addonSettings.lookup));
+  const [sampler, setSampler] = useState<Sampler>(() => cleanSampler(settings.sampler));
+  const [presets, setPresets] = useState<Record<string, Sampler>>(() => settings.samplerPresets ?? {});
+  const [samplerRevision, setSamplerRevision] = useState(0);
+  const [presetName, setPresetName] = useState('');
   const hasAddon = (id: string) => addons.some((addon) => addon.id === id);
+  const loadPreset = (name: string) => {
+    if (!presets[name]) return;
+    setSampler(cleanSampler(presets[name]));
+    setSamplerRevision((revision) => revision + 1);
+    setPresetName(name);
+  };
+  const savePreset = () => {
+    const name = presetName.trim();
+    if (name) setPresets((current) => ({ ...current, [name]: sampler }));
+  };
+  const deletePreset = () => {
+    const name = presetName.trim();
+    setPresets((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== name)));
+  };
 
   const loadModels = () => void api.settings.listModels().then(setModels).catch(() => setModels([]));
 
@@ -86,6 +106,8 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
         userName: draft.userName,
         ignoreCharacterLimits: draft.ignoreCharacterLimits,
         thinking: draft.thinking,
+        sampler,
+        samplerPresets: presets,
         imageUrl: draft.imageUrl,
         imageModel: draft.imageModel,
         imagePromptStyle: draft.imagePromptStyle,
@@ -138,6 +160,32 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
           </select>
           <span className="hint">Off sends reasoning_effort none. A server that ignores it keeps the model thinking.</span>
         </label>
+        <h3>Sampling</h3>
+        <span className="hint">Sent with every reply. An empty box is not sent, so the server keeps its own value. A character can override single fields in its editor. Temperature and max tokens are set per character.</span>
+        <SamplerEditor key={samplerRevision} value={sampler} onChange={setSampler} />
+        <div className="row row-end">
+          <label>
+            Preset
+            <select value="" onChange={(event) => loadPreset(event.target.value)}>
+              <option value="">Load a preset...</option>
+              {Object.keys(presets).map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Preset name
+            <input value={presetName} onChange={(event) => setPresetName(event.target.value)} placeholder="for example Creative" />
+          </label>
+          <button type="button" disabled={!presetName.trim()} onClick={savePreset}>
+            Save as preset
+          </button>
+          <button type="button" disabled={!presets[presetName.trim()]} onClick={deletePreset}>
+            Delete preset
+          </button>
+        </div>
         <label>
           Your name
           <input value={draft.userName} onChange={(event) => set('userName', event.target.value)} />
