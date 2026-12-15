@@ -37,6 +37,7 @@ describe('store', () => {
     const one = store.insertMessage(parent.id, { characterId: -1, message: 'one' });
     const two = store.insertMessage(parent.id, { characterId: character.id, message: 'two', variants: ['alt', null] });
     two.messageIdsUsed = [one.id];
+    two.summariesUsed = [{ messageId: one.id, level: 2 }];
     store.saveMessage(two);
     store.insertMessage(parent.id, { characterId: -1, message: 'three' });
     store.insertRawRow('lore', { id: 1, bookId: parent.loreBookId, bookUrl: '', text: 'Fact', triggers: [], embeddings: {} });
@@ -51,6 +52,7 @@ describe('store', () => {
     expect(copied.map((message) => message.order)).toEqual([0, 1]);
     expect(copied[1].variants).toEqual(['alt', null]);
     expect(copied[1].messageIdsUsed).toEqual([copied[0].id]);
+    expect(copied[1].summariesUsed).toEqual([{ messageId: copied[0].id, level: 2 }]);
     expect(store.listMessages(parent.id)).toHaveLength(3);
 
     const lore = store.rawRows('lore').map(({ row }) => [row.bookId, row.text, row.id]);

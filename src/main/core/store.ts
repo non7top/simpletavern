@@ -200,8 +200,8 @@ export class Store {
         this.insertMessageRow(copy);
       }
       for (const message of this.listMessages(id)) {
-        if (!Array.isArray(message.messageIdsUsed)) continue;
-        message.messageIdsUsed = message.messageIdsUsed.flatMap((used) => copies.get(used) ?? []);
+        if (Array.isArray(message.messageIdsUsed)) message.messageIdsUsed = message.messageIdsUsed.flatMap((used) => copies.get(used) ?? []);
+        if (Array.isArray(message.summariesUsed)) message.summariesUsed = message.summariesUsed.flatMap((use) => (copies.has(use.messageId) ? [{ ...use, messageId: copies.get(use.messageId) as number }] : []));
         this.saveMessage(message);
       }
       const lore = this.rawRows('lore');
