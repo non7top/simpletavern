@@ -105,6 +105,17 @@ function transcriptTask(kind: GenerationKind, userName: string, characterName: s
 
 const bySection = (a: PromptSection, b: PromptSection) => a.priority - b.priority;
 
+// Each note goes `depth` messages from the end of the body; notes for the same place keep their order. An empty body gets them all.
+export function insertNotes(body: ChatMsg[], notes: { text: string; depth: number }[]): ChatMsg[] {
+  const result: ChatMsg[] = [];
+  body.forEach((message, index) => {
+    for (const note of notes) if (Math.max(0, body.length - note.depth) === index) result.push({ role: 'system', content: note.text });
+    result.push(message);
+  });
+  for (const note of notes) if (body.length === 0 || note.depth === 0) result.push({ role: 'system', content: note.text });
+  return result;
+}
+
 export async function assemblePrompt(host: AddonHost, input: PromptInput): Promise<AssembledPrompt> {
   const { character, settings } = input;
   const userName = userNameFor(input.thread, character, settings.userName);
@@ -180,10 +191,11 @@ export async function assemblePrompt(host: AddonHost, input: PromptInput): Promi
     .sort(bySection)
     .map((section) => section.text.trim())
     .join('\n\n');
-  const noteTexts = sections
-    .filter((section) => section.position === 'beforeLast')
+  const notes = sections
+    .filter((section) => section.position === 'beforeLast' || section.position === 'atDepth')
     .sort(bySection)
-    .map((section) => section.text.trim());
+    .map((section) => ({ text: section.text.trim(), depth: section.position === 'atDepth' ? Math.max(0, Math.floor(section.depth ?? 1)) : 1 }));
+  const noteTexts = notes.map((note) => note.text);
   const transformed = await host.transformHistory(context, toHistory({ ...input, speakerId: character.id, transcript }, userName));
   // A prompt that ends on the character's own message makes some models stop at once with no text.
   const needsUserTurn = transformed.at(-1)?.role !== 'user';
@@ -208,10 +220,7 @@ export async function assemblePrompt(host: AddonHost, input: PromptInput): Promi
     if (prefilled) messages.push({ role: 'assistant', content: continueText ? `${prefill} ${continueText}` : prefill });
   } else {
     const body: ChatMsg[] = history.map((message) => ({ role: message.role, content: message.content }));
-    const notes: ChatMsg[] = noteTexts.map((text) => ({ role: 'system', content: text }));
-    if (body.length) body.splice(body.length - 1, 0, ...notes);
-    else body.push(...notes);
-    messages.push(...body);
+    messages.push(...insertNotes(body, notes));
     if (continueText) messages.push({ role: 'assistant', content: continueText });
     else if (tail) messages.push({ role: 'system', content: tail });
   }

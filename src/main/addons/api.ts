@@ -27,8 +27,10 @@ export interface HistoryMessage {
 export interface PromptSection {
   id: string;
   text: string;
-  // 'system' joins the system message; 'beforeLast' is a system note placed before the newest message.
-  position: 'system' | 'beforeLast';
+  // 'system' joins the system message; 'beforeLast' is a system note placed before the newest message;
+  // 'atDepth' is a system note placed `depth` messages from the end of the history (0 after the newest message, 1 as 'beforeLast').
+  position: 'system' | 'beforeLast' | 'atDepth';
+  depth?: number;
   // Lower comes first.
   priority: number;
 }
