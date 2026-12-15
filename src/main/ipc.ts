@@ -18,6 +18,7 @@ import type { AddonHost } from './addons/host';
 import type { ChatService } from './core/chat';
 import { generateCharacterDescription } from './core/characterDescription';
 import { generateCharacterImage } from './core/characterImage';
+import { exportCard, loreForCharacter } from './core/cardExport';
 import { createImportedCharacter } from './core/cardImport';
 import { characterFromCardFile, MAX_CARD_FILE_BYTES } from './core/characterCard';
 import { fetchSharedCharacter } from './core/perchanceLink';
@@ -60,6 +61,16 @@ const str = (value: unknown): string => {
   if (typeof value !== 'string') throw new Error('Expected text');
   return value;
 };
+
+// The avatar as PNG bytes (a card picture must be a PNG), or null when there is none or it is not an inline image.
+function avatarAsPng(character: Character): Buffer | null {
+  const match = /^data:image\/([a-z0-9.+-]+);base64,(.+)$/is.exec(character.avatar?.url ?? '');
+  if (!match) return null;
+  const bytes = Buffer.from(match[2], 'base64');
+  if (match[1].toLowerCase() === 'png') return bytes;
+  const image = nativeImage.createFromBuffer(bytes);
+  return image.isEmpty() ? null : image.toPNG();
+}
 
 export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) => void {
   const { store, settings, context, host, chat, failures } = deps;
@@ -327,6 +338,25 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     const created = write('character:new', 'Imported character', () => createImportedCharacter(store, fields));
     emit('library-changed', null);
     return created;
+  });
+  handle('characters:export-card', async (id): Promise<string | null> => {
+    const character = store.getCharacter(num(id));
+    if (!character) throw new Error('Character not found');
+    const slug = character.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'character';
+    const options = {
+      title: 'Export the character as a card',
+      defaultPath: `${slug}.png`,
+      filters: [
+        { name: 'PNG card', extensions: ['png'] },
+        { name: 'JSON card', extensions: ['json'] },
+      ],
+    };
+    const win = deps.window();
+    const chosen = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    if (chosen.canceled || !chosen.filePath) return null;
+    const format = chosen.filePath.toLowerCase().endsWith('.json') ? 'json' : 'png';
+    writeFileVerified(chosen.filePath, exportCard(character, loreForCharacter(store, character), format, format === 'png' ? avatarAsPng(character) : null));
+    return chosen.filePath;
   });
   handle('characters:save', (incoming) => {
     const next = incoming as Character;

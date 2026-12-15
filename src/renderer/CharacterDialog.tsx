@@ -442,6 +442,15 @@ export default function CharacterDialog({ characterId, inline = false, onGoToCha
           {character && (
             <button
               type="button"
+              title="Save this character as a PNG or JSON card that SillyTavern, Chub and similar tools open"
+              onClick={() => void api.characters.exportCard(character.id).catch((failure) => setError(errorText(failure)))}
+            >
+              Export card
+            </button>
+          )}
+          {character && (
+            <button
+              type="button"
               className="btn-danger-solid push-right"
               onClick={() => {
                 if (!window.confirm(`Delete ${character.name} and all of its chats?`)) return;
