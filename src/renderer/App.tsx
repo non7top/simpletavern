@@ -266,7 +266,7 @@ export default function App() {
               onGoToChats={editor === 'new' ? undefined : () => goToChats(editor)}
             />
           ) : thread ? (
-            <ChatView key={thread.id} thread={thread} character={character} characters={charactersById} settings={settings} refreshKey={refreshKey} onNotice={say} />
+            <ChatView key={thread.id} thread={thread} character={character} characters={charactersById} settings={settings} onSettings={setSettings} refreshKey={refreshKey} onNotice={say} />
           ) : (
             <div className="welcome">
               <h1>simpletavern</h1>

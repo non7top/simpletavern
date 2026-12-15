@@ -5,6 +5,7 @@ import ChatOptionsDialog from './ChatOptionsDialog';
 import ContextDialog from './ContextDialog';
 import ContextMeter from './ContextMeter';
 import MessageItem, { type Speaker } from './MessageItem';
+import ProfileSwitch from './ProfileSwitch';
 import ReplayDialog from './ReplayDialog';
 import { Slot } from './slots';
 import { userNameFor } from '../shared/names';
@@ -17,11 +18,12 @@ interface Props {
   character: Character | null;
   characters: Map<number, Character>;
   settings: Settings;
+  onSettings: (settings: Settings) => void;
   refreshKey: number;
   onNotice: (text: string) => void;
 }
 
-export default function ChatView({ thread, character, characters, settings, refreshKey, onNotice }: Props) {
+export default function ChatView({ thread, character, characters, settings, onSettings, refreshKey, onNotice }: Props) {
   const [messages, setMessages] = useState<ListedMessage[]>([]);
   const [busy, setBusy] = useState(false);
   const [stream, setStream] = useState<StreamEvent | null>(null);
@@ -126,6 +128,7 @@ export default function ChatView({ thread, character, characters, settings, refr
             {settings.model ? ` - ${settings.model}` : usage?.model ? ` - ${usage.model} (loaded in the server)` : ' - no model chosen or loaded'}
           </div>
           <ContextMeter usage={usage} />
+          <ProfileSwitch settings={settings} onSaved={onSettings} onError={onNotice} />
         </div>
         <div className="chat-head-buttons">
           <button

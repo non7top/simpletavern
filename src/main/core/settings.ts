@@ -1,4 +1,6 @@
 import { CORE_LIMIT_DEFAULTS } from '../../shared/limits';
+import { cleanTemplate, DEFAULT_INSTRUCT_PRESET, INSTRUCT_PRESETS } from '../../shared/instruct';
+import { cleanProfiles } from '../../shared/profiles';
 import { cleanSampler, type Sampler } from '../../shared/sampler';
 import type { Settings } from '../../shared/types';
 import type { Store } from './store';
@@ -8,6 +10,9 @@ export const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
   model: '',
   backgroundModel: '',
+  mode: 'chat',
+  instruct: INSTRUCT_PRESETS[DEFAULT_INSTRUCT_PRESET],
+  profiles: {},
   contextTokens: 0,
   userName: 'Anon',
   thinking: 'default',
@@ -57,6 +62,9 @@ export class SettingsService {
     const next: Settings = {
       ...current,
       ...patch,
+      mode: patch.mode === undefined ? current.mode : patch.mode === 'text' ? 'text' : 'chat',
+      instruct: patch.instruct === undefined ? current.instruct : cleanTemplate(patch.instruct),
+      profiles: patch.profiles === undefined ? current.profiles : cleanProfiles(patch.profiles),
       sampler: patch.sampler === undefined ? current.sampler : cleanSampler(patch.sampler),
       samplerPresets: patch.samplerPresets === undefined ? current.samplerPresets : cleanPresets(patch.samplerPresets),
       addonsEnabled: { ...current.addonsEnabled, ...patch.addonsEnabled },

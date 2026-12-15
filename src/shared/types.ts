@@ -1,4 +1,6 @@
 import type { ImagePromptStyle } from './imageStyles';
+import type { InstructTemplate } from './instruct';
+import type { ConnectionProfile } from './profiles';
 import type { Sampler } from './sampler';
 import type { ReplayProgress, ReplayResult } from './replayReport';
 export interface Avatar {
@@ -179,6 +181,11 @@ export interface Settings {
   apiKey: string;
   model: string;
   backgroundModel: string;
+  // 'text' uses the text-completion endpoint and writes the chat with `instruct`.
+  mode: 'chat' | 'text';
+  instruct: InstructTemplate;
+  // Saved sets of the connection fields above (address, key, models, context size, mode, template).
+  profiles: Record<string, ConnectionProfile>;
   // 0 means ask the server.
   contextTokens: number;
   userName: string;

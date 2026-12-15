@@ -22,6 +22,19 @@ describe('SettingsService', () => {
     expect(settings.get().sampler).toEqual({ topP: 0.9 });
   });
 
+  it('cleans the mode, the instruct template and the connection profiles', () => {
+    const settings = new SettingsService(memoryStore());
+    expect(settings.get().mode).toBe('chat');
+    settings.save({ mode: 'text', instruct: { userPrefix: '<U>', stop: ['<E>'] } as never, profiles: { Local: { baseUrl: 'http://x/v1', mode: 'text' } as never, ' ': {} as never } });
+    expect(settings.get().mode).toBe('text');
+    expect(settings.get().instruct.userPrefix).toBe('<U>');
+    expect(settings.get().instruct.stop).toEqual(['<E>']);
+    expect(Object.keys(settings.get().profiles)).toEqual(['Local']);
+    expect(settings.get().profiles.Local).toMatchObject({ baseUrl: 'http://x/v1', mode: 'text', model: '' });
+    settings.save({ mode: 'bogus' as never });
+    expect(settings.get().mode).toBe('chat');
+  });
+
   it('stops on unreadable settings in a normal library', () => {
     expect(() => new SettingsService(unreadable).get()).toThrow(/malformed/);
   });

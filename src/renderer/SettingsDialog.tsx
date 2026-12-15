@@ -10,10 +10,12 @@ import {
   SUMMARY_LIMIT_DEFAULTS,
   SUMMARY_LIMIT_FIELDS,
 } from '../shared/limits';
+import { profileOf } from '../shared/profiles';
 import { cleanSampler, type Sampler } from '../shared/sampler';
 import type { AddonError, ConnectionTest, ModelInfo, Settings } from '../shared/types';
 import Dialog from './Dialog';
 import { formatSize } from './format';
+import InstructEditor from './InstructEditor';
 import LimitsSection, { limitValues, readLimits } from './LimitsSection';
 import SamplerEditor from './SamplerEditor';
 import { AddonsContext, hasSlot, Slot } from './slots';
@@ -45,6 +47,23 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
   const [presets, setPresets] = useState<Record<string, Sampler>>(() => settings.samplerPresets ?? {});
   const [samplerRevision, setSamplerRevision] = useState(0);
   const [presetName, setPresetName] = useState('');
+  const [profileName, setProfileName] = useState('');
+  const loadProfile = (name: string) => {
+    const profile = draft.profiles[name];
+    if (!profile) return;
+    setDraft((current) => ({ ...current, ...profile }));
+    setProfileName(name);
+    setModels([]);
+    setTest(null);
+  };
+  const saveProfile = () => {
+    const name = profileName.trim();
+    if (name) setDraft((current) => ({ ...current, profiles: { ...current.profiles, [name]: profileOf(current) } }));
+  };
+  const deleteProfile = () => {
+    const name = profileName.trim();
+    setDraft((current) => ({ ...current, profiles: Object.fromEntries(Object.entries(current.profiles).filter(([key]) => key !== name)) }));
+  };
   const hasAddon = (id: string) => addons.some((addon) => addon.id === id);
   const loadPreset = (name: string) => {
     if (!presets[name]) return;
@@ -103,6 +122,9 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
         model: draft.model,
         backgroundModel: draft.backgroundModel,
         contextTokens: draft.contextTokens,
+        mode: draft.mode,
+        instruct: draft.instruct,
+        profiles: draft.profiles,
         userName: draft.userName,
         ignoreCharacterLimits: draft.ignoreCharacterLimits,
         thinking: draft.thinking,
@@ -125,6 +147,30 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
     <Dialog title="Settings" onClose={onClose} wide>
       <div className="form">
         <h3>Model server</h3>
+        <div className="row row-end">
+          <label>
+            Profile
+            <select value="" onChange={(event) => loadProfile(event.target.value)}>
+              <option value="">Load a profile...</option>
+              {Object.keys(draft.profiles).map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Profile name
+            <input value={profileName} onChange={(event) => setProfileName(event.target.value)} placeholder="for example Local or Cloud" />
+          </label>
+          <button type="button" disabled={!profileName.trim()} onClick={saveProfile}>
+            Save as profile
+          </button>
+          <button type="button" disabled={!draft.profiles[profileName.trim()]} onClick={deleteProfile}>
+            Delete profile
+          </button>
+        </div>
+        <span className="hint">A profile keeps the address, key, models, context size and request type below, so one click in the chat header switches them. Save the settings to keep a new profile.</span>
         <label>
           Base URL (OpenAI compatible)
           <input value={draft.baseUrl} onChange={(event) => set('baseUrl', event.target.value)} placeholder="http://localhost:1234/v1" />
@@ -152,6 +198,14 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
           Context size in tokens (0 asks the server)
           <input type="number" min="0" step="1024" value={draft.contextTokens} onChange={(event) => set('contextTokens', Number(event.target.value))} />
         </label>
+        <label>
+          Request type
+          <select value={draft.mode} onChange={(event) => set('mode', event.target.value === 'text' ? 'text' : 'chat')}>
+            <option value="chat">Chat (the server applies the model's chat template)</option>
+            <option value="text">Text completion (this app writes the prompt with the template below)</option>
+          </select>
+        </label>
+        {draft.mode === 'text' && <InstructEditor value={draft.instruct} onChange={(next) => set('instruct', next)} />}
         <label>
           Model thinking
           <select value={draft.thinking} onChange={(event) => set('thinking', event.target.value as Settings['thinking'])}>
