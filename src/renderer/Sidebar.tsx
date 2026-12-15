@@ -161,6 +161,7 @@ export default function Sidebar(props: Props) {
                     )}
                     <span className="card-sub">
                       {owner?.name ?? 'Unknown'} <span className="card-id">#{thread.characterId}</span>
+                      {thread.parentId !== undefined && <span title="This chat was branched from another chat"> - branch of {props.threads.find((other) => other.id === thread.parentId)?.name ?? `#${thread.parentId}`}</span>}
                     </span>
                     <span className="card-foot">
                       <span>

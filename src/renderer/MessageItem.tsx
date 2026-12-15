@@ -31,6 +31,10 @@ interface Props {
   onRetry: (mode: 'retry' | 'reply') => void;
   onContinue: () => void;
   onSwipe: (id: number, direction: -1 | 1) => void;
+  checkpoint: string | undefined;
+  onBranch: (id: number) => void;
+  // An empty name removes the checkpoint.
+  onCheckpoint: (id: number, name: string) => void;
   onShowContext: (message: Message) => void;
   onGenerateImage: (messageId: number, prompt: string) => Promise<void>;
   onKeepImage: (messageId: number, prompt: string, kept: boolean) => void;
@@ -107,6 +111,7 @@ function richText(text: string, customData: unknown, actions: ImageActions) {
 export default function MessageItem(props: Props) {
   const { message, speaker, isLast, busy, streaming } = props;
   const [editing, setEditing] = useState<string | null>(null);
+  const [naming, setNaming] = useState<string | null>(null);
   const [drawing, setDrawing] = useState<Set<string>>(new Set());
   const draw = (prompt: string) => {
     setDrawing((current) => new Set(current).add(prompt));
@@ -141,6 +146,11 @@ export default function MessageItem(props: Props) {
           {!streaming && generation && (
             <span className="hint rate" title={describeGeneration(generation).join('\n')}>
               {formatRate(generation.tokensPerSecond) || `${generation.completionTokens} tokens`}
+            </span>
+          )}
+          {props.checkpoint && (
+            <span className="checkpoint-badge" title="A checkpoint: start a new chat from here with Branch, or from the Checkpoints list in the chat header">
+              Checkpoint: {props.checkpoint}
             </span>
           )}
           {message.unsaved && (
@@ -200,6 +210,44 @@ export default function MessageItem(props: Props) {
             <button type="button" className="btn-plain" title="What the character used to write this message" onClick={() => props.onShowContext(message)}>
               {'\u{1F9E0}'}
             </button>
+            <button type="button" className="btn-plain" disabled={busy} title="Start a new chat with the messages up to and including this one" onClick={() => props.onBranch(message.id)}>
+              Branch
+            </button>
+            {naming === null ? (
+              <button
+                type="button"
+                className="btn-plain"
+                disabled={busy}
+                title={props.checkpoint ? 'Rename or remove the checkpoint on this message' : 'Name this point of the chat, so you can start a new chat from it later'}
+                onClick={() => setNaming(props.checkpoint ?? '')}
+              >
+                {props.checkpoint ? 'Checkpoint...' : 'Checkpoint'}
+              </button>
+            ) : (
+              <span className="row">
+                <input
+                  autoFocus
+                  value={naming}
+                  placeholder="Checkpoint name (empty removes it)"
+                  onChange={(event) => setNaming(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      props.onCheckpoint(message.id, naming);
+                      setNaming(null);
+                    } else if (event.key === 'Escape') setNaming(null);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    props.onCheckpoint(message.id, naming);
+                    setNaming(null);
+                  }}
+                >
+                  Save
+                </button>
+              </span>
+            )}
             {isLast && speaker.kind === 'user' && (
               <button type="button" className="btn-plain" disabled={busy} onClick={() => props.onRetry('reply')}>
                 Reply
