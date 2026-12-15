@@ -7,6 +7,8 @@ import {
   LOREBOOK_LIMIT_FIELDS,
   LOOKUP_LIMIT_DEFAULTS,
   LOOKUP_LIMIT_FIELDS,
+  MEMORIES_LIMIT_DEFAULTS,
+  MEMORIES_LIMIT_FIELDS,
   SUMMARY_LIMIT_DEFAULTS,
   SUMMARY_LIMIT_FIELDS,
 } from '../shared/limits';
@@ -42,6 +44,7 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
   const [coreLimits, setCoreLimits] = useState(() => limitValues(CORE_LIMIT_FIELDS, CORE_LIMIT_DEFAULTS, settings as unknown as Record<string, unknown>));
   const [summaryLimits, setSummaryLimits] = useState(() => limitValues(SUMMARY_LIMIT_FIELDS, SUMMARY_LIMIT_DEFAULTS, settings.addonSettings.summaries));
   const [loreLimits, setLoreLimits] = useState(() => limitValues(LOREBOOK_LIMIT_FIELDS, LOREBOOK_LIMIT_DEFAULTS, settings.addonSettings.lorebook));
+  const [memoryLimits, setMemoryLimits] = useState(() => limitValues(MEMORIES_LIMIT_FIELDS, MEMORIES_LIMIT_DEFAULTS, settings.addonSettings.memories));
   const [lookupLimits, setLookupLimits] = useState(() => limitValues(LOOKUP_LIMIT_FIELDS, LOOKUP_LIMIT_DEFAULTS, settings.addonSettings.lookup));
   const [sampler, setSampler] = useState<Sampler>(() => cleanSampler(settings.sampler));
   const [presets, setPresets] = useState<Record<string, Sampler>>(() => settings.samplerPresets ?? {});
@@ -113,6 +116,7 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
       const addonSettings: Settings['addonSettings'] = {};
       if (hasAddon('summaries')) addonSettings.summaries = { ...settings.addonSettings.summaries, ...readLimits(SUMMARY_LIMIT_FIELDS, summaryLimits) };
       if (hasAddon('lorebook')) addonSettings.lorebook = { ...settings.addonSettings.lorebook, ...readLimits(LOREBOOK_LIMIT_FIELDS, loreLimits) };
+      if (hasAddon('memories')) addonSettings.memories = { ...settings.addonSettings.memories, ...readLimits(MEMORIES_LIMIT_FIELDS, memoryLimits) };
       if (hasAddon('lookup')) addonSettings.lookup = { ...settings.addonSettings.lookup, ...readLimits(LOOKUP_LIMIT_FIELDS, lookupLimits) };
       const saved = await api.settings.save({
         ...core,
@@ -325,6 +329,7 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
         <LimitsSection title="Replies and pictures" fields={CORE_LIMIT_FIELDS} values={coreLimits} onChange={(key, value) => setCoreLimits((current) => ({ ...current, [key]: value }))} />
         {hasAddon('summaries') && <LimitsSection title="Summaries" fields={SUMMARY_LIMIT_FIELDS} values={summaryLimits} onChange={(key, value) => setSummaryLimits((current) => ({ ...current, [key]: value }))} />}
         {hasAddon('lorebook') && <LimitsSection title="Lorebook" fields={LOREBOOK_LIMIT_FIELDS} values={loreLimits} onChange={(key, value) => setLoreLimits((current) => ({ ...current, [key]: value }))} />}
+        {hasAddon('memories') && <LimitsSection title="Memories" fields={MEMORIES_LIMIT_FIELDS} values={memoryLimits} onChange={(key, value) => setMemoryLimits((current) => ({ ...current, [key]: value }))} />}
         {hasAddon('lookup') && <LimitsSection title="Lore lookup" fields={LOOKUP_LIMIT_FIELDS} values={lookupLimits} onChange={(key, value) => setLookupLimits((current) => ({ ...current, [key]: value }))} />}
 
         <h3>Library</h3>

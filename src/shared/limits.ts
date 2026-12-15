@@ -17,6 +17,8 @@ export const SUMMARY_LIMIT_DEFAULTS = {
 
 export const LOREBOOK_LIMIT_DEFAULTS = { scanMessages: 6, maxTokens: 4000, recursionDepth: 0 };
 
+export const MEMORIES_LIMIT_DEFAULTS = { everyMessages: 8, skipRecent: 10, maxNotes: 5, maxTokens: 600, minSimilarity: 0.3, noteTokens: 1500 };
+
 export const LOOKUP_LIMIT_DEFAULTS = { sourceShownChars: 200000, sourceSentChars: 100000, entryTokens: 16000 };
 
 export interface LimitField {
@@ -46,6 +48,15 @@ export const LOREBOOK_LIMIT_FIELDS: LimitField[] = [
   { key: 'scanMessages', label: 'Newest messages scanned for lore triggers', hint: 'Entries whose triggers appear in these messages are added to the prompt.', min: 1, max: 200, step: 1 },
   { key: 'maxTokens', label: 'Tokens of lore added to a prompt', hint: 'When more entries match, the ones with the most trigger hits in the newest messages are kept. Also limited to a quarter of the context size.', min: 100, max: 100000, step: 100 },
   { key: 'recursionDepth', label: 'Rounds in which lore can trigger more lore', hint: 'With 1 or more, the text of an entry that matched is also searched for the triggers of other entries. 0 turns it off.', min: 0, max: 10, step: 1 },
+];
+
+export const MEMORIES_LIMIT_FIELDS: LimitField[] = [
+  { key: 'everyMessages', label: 'New messages before notes are written', hint: 'Notes are written in the background once this many messages have none.', min: 1, max: 200, step: 1 },
+  { key: 'skipRecent', label: 'Newest messages left out of memory', hint: 'These are still in the prompt as they are, so they are not noted or recalled.', min: 0, max: 200, step: 1 },
+  { key: 'maxNotes', label: 'Notes added to a prompt', hint: 'The notes closest in meaning to the latest messages.', min: 1, max: 50, step: 1 },
+  { key: 'maxTokens', label: 'Tokens of notes added to a prompt', hint: 'Also limited to an eighth of the context size.', min: 50, max: 20000, step: 50 },
+  { key: 'minSimilarity', label: 'Least similarity for a note to be added', hint: 'From 0 to 1. Higher adds only close matches.', min: 0, max: 1, step: 0.05 },
+  { key: 'noteTokens', label: 'Tokens for writing notes', hint: 'Thinking counts too.', min: 64, max: 100000, step: 64 },
 ];
 
 export const LOOKUP_LIMIT_FIELDS: LimitField[] = [

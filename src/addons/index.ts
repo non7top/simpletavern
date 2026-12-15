@@ -3,7 +3,8 @@ import { contextWindow } from './context-window';
 import { embeddings } from './embeddings';
 import { lookup } from './lookup';
 import { lorebook } from './lorebook';
+import { memories } from './memories';
 import { summaries } from './summaries';
 
 // Base addons shipped with the app, in registration order.
-export const ADDONS: AddonModule[] = [contextWindow, embeddings, summaries, lorebook, lookup];
+export const ADDONS: AddonModule[] = [contextWindow, embeddings, summaries, memories, lorebook, lookup];
