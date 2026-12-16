@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { addCharacterShortcut, mentionedCharacterId, removeCharacterShortcut } from '../shared/chatCharacters';
 import { type AuthorsNote, NOTE_DEPTH_MAX, NOTE_EVERY_MAX, readAuthorsNote } from '../shared/authorsNote';
 import { readChatPersona } from '../shared/chatPersona';
+import { type LibraryPersona, NO_PERSONA } from '../shared/personas';
 import { formatVariables, parseVariables, readVariables } from '../shared/macros';
 import type { Character, ChatPersona, Thread } from '../shared/types';
 import Dialog from './Dialog';
@@ -22,8 +23,14 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
   const [presetNames, setPresetNames] = useState<string[]>([]);
   const [preset, setPreset] = useState(() => (typeof thread.promptPreset === 'string' ? thread.promptPreset : ''));
 
+  const [personas, setPersonas] = useState<LibraryPersona[]>([]);
+  const [personaId, setPersonaId] = useState(() => (typeof thread.personaId === 'string' ? thread.personaId : ''));
+
   useEffect(() => {
-    void api.settings.get().then((settings) => setPresetNames(Object.keys(settings.promptPresets ?? {})));
+    void api.settings.get().then((settings) => {
+      setPresetNames(Object.keys(settings.promptPresets ?? {}));
+      setPersonas(settings.personas ?? []);
+    });
   }, []);
   const [pick, setPick] = useState('');
   const [error, setError] = useState('');
@@ -49,6 +56,7 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
     setBusy(true);
     setError('');
     try {
+      await api.threads.setPersonaId(thread.id, personaId);
       await api.threads.setPersona(thread.id, fields);
       await api.threads.setVariables(thread.id, parseVariables(variables));
       await api.threads.setAuthorsNote(thread.id, note);
@@ -71,6 +79,19 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
             No user in this chat
             <span className="hint block">For scenes between characters. The prompt never names or mentions you, and the characters are told nobody else takes part. Use the character buttons or /ai @Name instructions to steer the scene.</span>
           </span>
+        </label>
+        <label>
+          Persona from the library
+          <select value={personaId} onChange={(event) => setPersonaId(event.target.value)}>
+            <option value="">Automatic: the character's, else the default</option>
+            <option value={NO_PERSONA}>None</option>
+            {personas.map((persona) => (
+              <option key={persona.id} value={persona.id}>
+                {persona.name}
+              </option>
+            ))}
+          </select>
+          <span className="hint">Manage personas in Settings. The name, description and reminder below win over the persona's.</span>
         </label>
         <label>
           Your name

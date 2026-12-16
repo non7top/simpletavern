@@ -558,3 +558,34 @@ describe('chat service', () => {
     await expect(chat.send(1, 'Hi!')).rejects.toThrow(/No model selected/);
   });
 });
+
+describe('persona library in the prompt', () => {
+  const library = { personas: [{ id: 'p', name: 'Ada Pilot', description: 'A sky pilot from the north.', reminder: '', avatarUrl: '', avatarSize: 1, avatarShape: '' }], defaultPersonaId: 'p', personaByCharacter: {} };
+
+  it('uses the default persona name and description, and the chat own text first', async () => {
+    const { chat, requests, settings, store } = setup(() => sseBody('Hello.'));
+    settings.save(library);
+    await chat.send(1, 'Hi');
+    const sent = JSON.stringify(requests[0].messages);
+    expect(sent).toContain('Ada Pilot');
+    expect(sent).toContain('A sky pilot from the north.');
+    const thread = store.getThread(1);
+    if (!thread) throw new Error('missing');
+    store.saveThread({ ...thread, userCharacter: { name: 'Mine' } });
+    await chat.send(1, 'Again');
+    const second = JSON.stringify(requests[1].messages);
+    expect(second).toContain('Mine');
+    expect(second).not.toContain('Ada Pilot');
+    expect(second).toContain('A sky pilot from the north.');
+  });
+
+  it('uses no library persona when the chat says none', async () => {
+    const { chat, requests, settings, store } = setup(() => sseBody('Hello.'));
+    settings.save(library);
+    const thread = store.getThread(1);
+    if (!thread) throw new Error('missing');
+    store.saveThread({ ...thread, personaId: 'none' });
+    await chat.send(1, 'Hi');
+    expect(JSON.stringify(requests[0].messages)).not.toContain('Ada Pilot');
+  });
+});

@@ -34,6 +34,7 @@ import { applyChatPersona } from '../shared/chatPersona';
 import { checkpointsOf } from '../shared/checkpoints';
 import { readVariables } from '../shared/macros';
 import { userNameFor } from '../shared/names';
+import { NO_PERSONA, withLibraryPersona } from '../shared/personas';
 import { buildReplay } from '../shared/replayExport';
 import { type ReplayResult, type ReplayRun, replayReport } from '../shared/replayReport';
 import { runReplay } from './core/replay';
@@ -156,7 +157,7 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     const config = settings.get();
     const request = buildImageRequest(tagPrompt, {
       characterName: chatCharacter.name,
-      userName: userNameFor(thread, chatCharacter, config.userName),
+      userName: userNameFor(withLibraryPersona(thread, config), chatCharacter, config.userName),
       prefix: speaker.imagePromptPrefix ?? '',
       suffix: speaker.imagePromptSuffix ?? '',
       triggers: speaker.imagePromptTriggers ?? '',
@@ -532,6 +533,15 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     const thread = store.getThread(num(id));
     if (!thread) throw new Error('Thread not found');
     write(`thread:${thread.id}`, "Saving the author's note", () => store.saveThread(applyAuthorsNote(thread, cleanNote(raw))));
+    emit('thread-changed', thread.id);
+  });
+  handle('threads:set-persona-id', (id, raw) => {
+    const thread = store.getThread(num(id));
+    if (!thread) throw new Error('Thread not found');
+    const wanted = str(raw);
+    const { personaId: _old, ...rest } = thread;
+    const known = wanted === NO_PERSONA || settings.get().personas.some((persona) => persona.id === wanted);
+    write(`thread:${thread.id}`, 'Saving the persona of the chat', () => store.saveThread((wanted && known ? { ...rest, personaId: wanted } : rest) as typeof thread));
     emit('thread-changed', thread.id);
   });
   handle('threads:set-persona', (id, raw) => {

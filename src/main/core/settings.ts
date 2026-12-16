@@ -1,5 +1,6 @@
 import { CORE_LIMIT_DEFAULTS } from '../../shared/limits';
 import { cleanTemplate, DEFAULT_INSTRUCT_PRESET, INSTRUCT_PRESETS } from '../../shared/instruct';
+import { cleanLibrary } from '../../shared/personas';
 import { cleanProfiles } from '../../shared/profiles';
 import { cleanLayout, cleanLayouts, EMPTY_LAYOUT } from '../../shared/promptLayout';
 import { cleanSampler, type Sampler } from '../../shared/sampler';
@@ -21,6 +22,9 @@ export const DEFAULT_SETTINGS: Settings = {
   samplerPresets: {},
   promptLayout: EMPTY_LAYOUT,
   promptPresets: {},
+  personas: [],
+  defaultPersonaId: '',
+  personaByCharacter: {},
   imageUrl: 'http://localhost:7801',
   imageModel: '',
   imagePromptStyle: 'auto',
@@ -72,6 +76,9 @@ export class SettingsService {
       samplerPresets: patch.samplerPresets === undefined ? current.samplerPresets : cleanPresets(patch.samplerPresets),
       promptLayout: patch.promptLayout === undefined ? current.promptLayout : cleanLayout(patch.promptLayout),
       promptPresets: patch.promptPresets === undefined ? current.promptPresets : cleanLayouts(patch.promptPresets),
+      ...(patch.personas === undefined && patch.defaultPersonaId === undefined && patch.personaByCharacter === undefined
+        ? {}
+        : cleanLibrary({ personas: patch.personas ?? current.personas, defaultPersonaId: patch.defaultPersonaId ?? current.defaultPersonaId, personaByCharacter: patch.personaByCharacter ?? current.personaByCharacter })),
       addonsEnabled: { ...current.addonsEnabled, ...patch.addonsEnabled },
       addonSettings: { ...current.addonSettings, ...patch.addonSettings },
     };
