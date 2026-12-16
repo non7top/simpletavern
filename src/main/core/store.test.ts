@@ -108,3 +108,36 @@ describe('store', () => {
     expect(store.getMessage(message.id)?.$types?.summariesUsed).toBe('arrayNonindexKeys');
   });
 });
+
+describe('character library', () => {
+  it('adds and removes tags and the favorite flag for several characters, and lists them', () => {
+    const store = memoryStore();
+    const a = store.createCharacter({ name: 'A', tags: ['elf'] });
+    const b = store.createCharacter({ name: 'B' });
+    store.updateCharacters([a.id, b.id], { addTags: ['mage'], favorite: true });
+    store.updateCharacters([a.id], { removeTags: ['ELF'] });
+    const listed = new Map(store.listCharacters().map((item) => [item.id, item]));
+    expect(listed.get(a.id)).toMatchObject({ tags: ['mage'], favorite: true });
+    expect(listed.get(b.id)).toMatchObject({ tags: ['mage'], favorite: true });
+    expect(listed.get(a.id)?.creationTime).toBeGreaterThan(0);
+  });
+
+  it('leaves no key behind when the tags and the flag are cleared', () => {
+    const store = memoryStore();
+    const a = store.createCharacter({ name: 'A', tags: ['elf'], favorite: true });
+    store.updateCharacters([a.id], { removeTags: ['elf'], favorite: false });
+    const saved = store.getCharacter(a.id) as unknown as Record<string, unknown>;
+    expect('tags' in saved).toBe(false);
+    expect('favorite' in saved).toBe(false);
+  });
+
+  it('starts a chat with the alternate greetings of a card as swipes of the first greeting', () => {
+    const store = memoryStore();
+    const card = store.createCharacter({ name: 'A', initialMessages: [{ author: 'ai', content: 'Hello.' }], importedCard: { alternateGreetings: ['Hi there.', 'Yo.'] } });
+    const first = store.listMessages(store.createThread(card.id).id)[0];
+    expect(first.message).toBe('Hello.');
+    expect(first.variants).toEqual([null, 'Hi there.', 'Yo.']);
+    const plain = store.createCharacter({ name: 'B', initialMessages: [{ author: 'ai', content: 'Hello.' }] });
+    expect(store.listMessages(store.createThread(plain.id).id)[0].variants).toEqual([null]);
+  });
+});

@@ -1,4 +1,5 @@
 import { inflateSync } from 'node:zlib';
+import { cleanTags } from '../../shared/characterLibrary';
 import type { NewCharacter } from '../../shared/types';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -134,6 +135,8 @@ export function characterFromCard(card: unknown): NewCharacter {
   const writing = normalize(asText(source.system_prompt));
   if (writing) character.generalWritingInstructions = writing;
   const extra = leftovers(top, source);
+  const tags = cleanTags(source.tags);
+  if (tags.length) character.tags = tags;
   if (extra) character.importedCard = extra;
   return character;
 }

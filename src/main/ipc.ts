@@ -33,6 +33,7 @@ import { applyAuthorsNote, cleanNote } from '../shared/authorsNote';
 import { applyGroup, cleanGroup } from '../shared/group';
 import { applyChatPersona } from '../shared/chatPersona';
 import { checkpointsOf } from '../shared/checkpoints';
+import { cleanTags } from '../shared/characterLibrary';
 import { readVariables } from '../shared/macros';
 import { userNameFor } from '../shared/names';
 import { NO_PERSONA, withLibraryPersona } from '../shared/personas';
@@ -366,11 +367,49 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     writeFileVerified(chosen.filePath, exportCard(character, loreForCharacter(store, character), format, format === 'png' ? avatarAsPng(character) : null));
     return chosen.filePath;
   });
+  const idList = (raw: unknown): number[] => (Array.isArray(raw) ? [...new Set(raw.map((item) => num(item)))].slice(0, 5000) : []);
+  handle('characters:update', (ids, raw) => {
+    const change = (raw && typeof raw === 'object' ? raw : {}) as { addTags?: unknown; removeTags?: unknown; favorite?: unknown };
+    write('characters:update', 'Updating characters', () =>
+      store.updateCharacters(idList(ids), {
+        addTags: cleanTags(change.addTags),
+        removeTags: cleanTags(change.removeTags),
+        ...(typeof change.favorite === 'boolean' ? { favorite: change.favorite } : {}),
+      }),
+    );
+    emit('library-changed', null);
+  });
+  handle('characters:delete-many', (ids) => {
+    const list = idList(ids);
+    write('characters:delete-many', 'Deleting characters', () => {
+      for (const id of list) store.deleteCharacter(id);
+    });
+    emit('library-changed', null);
+    return list.length;
+  });
+  handle('characters:export-many', async (ids): Promise<{ folder: string; count: number } | null> => {
+    const characters = idList(ids).flatMap((id) => store.getCharacter(id) ?? []);
+    if (characters.length === 0) return null;
+    const options = { title: 'Export the characters as cards into a folder', properties: ['openDirectory' as const, 'createDirectory' as const] };
+    const win = deps.window();
+    const chosen = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    const folder = chosen.filePaths[0];
+    if (chosen.canceled || !folder) return null;
+    for (const character of characters) {
+      const slug = character.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'character';
+      writeFileVerified(path.join(folder, `${slug}-${character.id}.png`), exportCard(character, loreForCharacter(store, character), 'png', avatarAsPng(character)));
+    }
+    return { folder, count: characters.length };
+  });
   handle('characters:save', (incoming) => {
     const next = incoming as Character;
     const existing = store.getCharacter(num(next.id));
     if (!existing) throw new Error('Character not found');
-    write(`character:${existing.id}`, `Character "${existing.name}"`, () => store.saveCharacter({ ...existing, ...next, id: existing.id }));
+    const merged: Character = { ...existing, ...next, id: existing.id };
+    const tags = cleanTags(merged.tags);
+    if (tags.length) merged.tags = tags;
+    else delete merged.tags;
+    write(`character:${existing.id}`, `Character "${existing.name}"`, () => store.saveCharacter(merged));
     emit('library-changed', null);
   });
   handle('characters:delete', (id) => {

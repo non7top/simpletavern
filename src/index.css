@@ -236,3 +236,17 @@ details.prompt-part[open] > summary { margin-bottom: 6px; }
 
 .toast { position: fixed; right: 16px; bottom: 16px; max-width: 420px; background: var(--text); color: #fff; padding: 10px 14px; border-radius: 8px; display: flex; gap: 10px; align-items: center; z-index: 20; overflow-wrap: anywhere; }
 .toast .btn-plain { color: #c9d4ee; }
+
+.library-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 0; }
+.library-bar select { flex: 1; min-width: 0; }
+.tag-row { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0; max-height: 84px; overflow: auto; }
+.tag-chip { padding: 1px 8px; border-radius: 10px; font-size: 12px; }
+.tag-chip.on { background: var(--accent, #4a7cff); color: #fff; border-color: transparent; }
+.bulk-bar { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-bottom: 1px solid var(--border); }
+.card-pick { display: flex; align-items: center; padding: 0 4px; }
+.card-tags { display: block; font-size: 11px; opacity: 0.7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.star-on { color: #e0a800; }
+.card-info-box { margin: 4px 0; }
+.card-info-box summary { cursor: pointer; }
+.card-info-box .pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow: auto; margin: 4px 0; }
+.star-on svg { fill: currentColor; }

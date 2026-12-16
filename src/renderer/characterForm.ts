@@ -5,6 +5,7 @@ import {
   MAX_DESCRIPTION_MAX_TOKENS,
   MIN_DESCRIPTION_MAX_TOKENS,
 } from '../shared/characterDescriptionPrompt';
+import { formatTags, parseTags } from '../shared/characterLibrary';
 import { formatInitialMessages, parseInitialMessages } from '../shared/initialMessages';
 import type { AiGenerationNotes, Avatar, Character, Persona, Shortcut } from '../shared/types';
 import { sceneUrl } from './scene';
@@ -39,6 +40,7 @@ export interface CharacterForm {
   systemName: string;
   systemAvatarUrl: string;
   placeholder: string;
+  tags: string;
   metaTitle: string;
   metaDescription: string;
   metaImage: string;
@@ -89,6 +91,7 @@ export function toForm(character: Partial<Character> | null): CharacterForm {
     systemName: text(c.systemCharacter?.name),
     systemAvatarUrl: text(c.systemCharacter?.avatar?.url),
     placeholder: text(c.messageInputPlaceholder),
+    tags: formatTags(c.tags),
     metaTitle: text(c.metaTitle),
     metaDescription: text(c.metaDescription),
     metaImage: text(c.metaImage),
@@ -163,6 +166,7 @@ export function applyForm(base: Partial<Character>, form: CharacterForm): Partia
   return {
     ...base,
     name: form.name.trim(),
+    tags: parseTags(form.tags),
     roleInstruction: form.role,
     avatar: avatarKept,
     maxParagraphCountPerMessage: maxParagraphs,

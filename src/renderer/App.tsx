@@ -227,6 +227,13 @@ export default function App() {
             setCharacterId(owner);
             setThreadId(id);
           }}
+          onCharactersDeleted={(ids) => {
+            if (characterId !== null && ids.includes(characterId)) {
+              setCharacterId(null);
+              setThreadId(null);
+            }
+            if (typeof editor === 'number' && ids.includes(editor)) setEditor(null);
+          }}
           onNewCharacter={() => {
             setEditor('new');
             openTab('characters');

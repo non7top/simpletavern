@@ -119,6 +119,7 @@ export default function CharacterDialog({ characterId, inline = false, onGoToCha
     value: form[key],
     onChange: (event: { target: { value: string } }) => set(key, event.target.value),
   });
+  const card = character?.importedCard as { creator?: string; creatorNotes?: string; characterVersion?: string } | undefined;
   const preset = WRITING_PRESETS.includes(form.writing) ? form.writing : '@custom';
 
   const customInstruction = form.descriptionInstruction.trim() !== '' && form.descriptionInstruction.trim() !== DEFAULT_DESCRIPTION_INSTRUCTION;
@@ -203,6 +204,19 @@ export default function CharacterDialog({ characterId, inline = false, onGoToCha
           Name
           <input {...bind('name')} />
         </label>
+        <label>
+          Tags (separated by commas)
+          <input {...bind('tags')} placeholder="fantasy, elf, romance" />
+        </label>
+        {card && (card.creator || card.characterVersion || card.creatorNotes) && (
+          <details className="card-info-box">
+            <summary>
+              Card info{card.creator ? ` - by ${card.creator}` : ''}
+              {card.characterVersion ? ` (version ${card.characterVersion})` : ''}
+            </summary>
+            {card.creatorNotes && <div className="hint pre">{card.creatorNotes}</div>}
+          </details>
+        )}
         <AiPromptField
           label="Generate description with AI (optional idea or edits)"
           placeholder="Concept, traits, or changes to apply to the description below..."

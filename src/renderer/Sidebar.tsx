@@ -1,9 +1,10 @@
 import { useContext, useMemo, useRef, useState } from 'react';
+import { type CharacterSort, matchesFilter, parseTags, sortLibrary, tagCounts } from '../shared/characterLibrary';
 import type { CharacterSummary, JobInfo, ThreadSummary } from '../shared/types';
 import Avatar from './Avatar';
 import Icon from './Icon';
 import { AddonsContext, Slot } from './slots';
-import { timeAgo } from './util';
+import { api, errorText, timeAgo } from './util';
 
 interface Props {
   characters: CharacterSummary[];
@@ -23,6 +24,7 @@ interface Props {
   onNewThread: (characterId: number) => void;
   onRenameThread: (id: number, name: string) => void;
   onDeleteThread: (id: number) => void;
+  onCharactersDeleted: (ids: number[]) => void;
 }
 
 export type Tab = 'characters' | 'chats' | 'lore';
@@ -36,6 +38,20 @@ export default function Sidebar(props: Props) {
   const [renamingId, setRenamingId] = useState<number | null>(null);
   const [draft, setDraft] = useState('');
   const renameSettled = useRef(false);
+  const [sort, setSortState] = useState<CharacterSort>(() => {
+    const saved = localStorage.getItem('simpletavern.characterSort');
+    return saved === 'name' || saved === 'created' ? saved : 'recent';
+  });
+  const [activeTags, setActiveTags] = useState<string[]>([]);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [pickedIds, setPickedIds] = useState<Set<number>>(new Set());
+  const [tagText, setTagText] = useState('');
+  const [note, setNote] = useState('');
+  const setSort = (next: CharacterSort) => {
+    setSortState(next);
+    localStorage.setItem('simpletavern.characterSort', next);
+  };
 
   const startRename = (thread: ThreadSummary) => {
     renameSettled.current = false;
@@ -52,7 +68,17 @@ export default function Sidebar(props: Props) {
     if (save && name && name !== thread.name) props.onRenameThread(thread.id, name);
   };
   const needle = filter.trim().toLowerCase();
-  const shown = useMemo(() => props.characters.filter((character) => character.name.toLowerCase().includes(needle)), [props.characters, needle]);
+  const shown = useMemo(
+    () => sortLibrary(props.characters.filter((character) => matchesFilter(character, { needle, tags: activeTags, favoritesOnly })), sort),
+    [props.characters, needle, activeTags, favoritesOnly, sort],
+  );
+  const tags = useMemo(() => tagCounts(props.characters), [props.characters]);
+  const picked = shown.filter((character) => pickedIds.has(character.id));
+  const failed = (error: unknown) => setNote(errorText(error));
+  const bulk = (run: () => Promise<unknown>) => {
+    setNote('');
+    run().catch(failed);
+  };
   const characterById = useMemo(() => new Map(props.characters.map((character) => [character.id, character])), [props.characters]);
   const shownThreads = useMemo(
     () => props.threads.filter((thread) => thread.name.toLowerCase().includes(needle) || (characterById.get(thread.characterId)?.name ?? '').toLowerCase().includes(needle)),
@@ -85,8 +111,134 @@ export default function Sidebar(props: Props) {
       <div className="sidebar-list">
         {tab === 'characters' && (
           <>
+            <div className="pad">
+              <div className="library-bar">
+                <select value={sort} onChange={(event) => setSort(event.target.value as CharacterSort)} title="Sort the list (favorites always come first)">
+                  <option value="recent">Recent chat</option>
+                  <option value="name">Name</option>
+                  <option value="created">Newest</option>
+                </select>
+                <button type="button" className={favoritesOnly ? 'tag-chip on' : 'tag-chip'} title="Show favorites only" onClick={() => setFavoritesOnly((on) => !on)}>
+                  Favorites
+                </button>
+                <button
+                  type="button"
+                  className={selecting ? 'tag-chip on' : 'tag-chip'}
+                  title="Select several characters to tag, export or delete them"
+                  onClick={() => {
+                    setSelecting((on) => !on);
+                    setPickedIds(new Set());
+                    setNote('');
+                  }}
+                >
+                  Select
+                </button>
+              </div>
+              {tags.length > 0 && (
+                <div className="tag-row">
+                  {tags.map(({ tag, count }) => {
+                    const on = activeTags.some((active) => active.toLowerCase() === tag.toLowerCase());
+                    return (
+                      <button
+                        key={tag.toLowerCase()}
+                        type="button"
+                        className={on ? 'tag-chip on' : 'tag-chip'}
+                        onClick={() => setActiveTags((old) => (on ? old.filter((active) => active.toLowerCase() !== tag.toLowerCase()) : [...old, tag]))}
+                      >
+                        {tag} {count}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            {selecting && (
+              <div className="bulk-bar">
+                <div className="row">
+                  <span>{picked.length} selected</span>
+                  <button type="button" className="btn-plain" onClick={() => setPickedIds(new Set(shown.map((character) => character.id)))}>
+                    All shown
+                  </button>
+                  <button type="button" className="btn-plain" onClick={() => setPickedIds(new Set())}>
+                    None
+                  </button>
+                </div>
+                <div className="row">
+                  <input value={tagText} onChange={(event) => setTagText(event.target.value)} placeholder="tags, separated by commas" />
+                </div>
+                <div className="row">
+                  <button
+                    type="button"
+                    disabled={picked.length === 0 || parseTags(tagText).length === 0}
+                    onClick={() => bulk(() => api.characters.update(picked.map((character) => character.id), { addTags: parseTags(tagText) }))}
+                  >
+                    Add tags
+                  </button>
+                  <button
+                    type="button"
+                    disabled={picked.length === 0 || parseTags(tagText).length === 0}
+                    onClick={() => bulk(() => api.characters.update(picked.map((character) => character.id), { removeTags: parseTags(tagText) }))}
+                  >
+                    Remove tags
+                  </button>
+                  <button type="button" disabled={picked.length === 0} onClick={() => bulk(() => api.characters.update(picked.map((character) => character.id), { favorite: true }))}>
+                    Favorite
+                  </button>
+                  <button type="button" disabled={picked.length === 0} onClick={() => bulk(() => api.characters.update(picked.map((character) => character.id), { favorite: false }))}>
+                    Unfavorite
+                  </button>
+                </div>
+                <div className="row">
+                  <button
+                    type="button"
+                    disabled={picked.length === 0}
+                    onClick={() =>
+                      bulk(async () => {
+                        const done = await api.characters.exportMany(picked.map((character) => character.id));
+                        if (done) setNote(`Wrote ${done.count} card${done.count === 1 ? '' : 's'} to ${done.folder}`);
+                      })
+                    }
+                  >
+                    Export cards
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-danger"
+                    disabled={picked.length === 0}
+                    onClick={() => {
+                      if (!window.confirm(`Delete ${picked.length} character${picked.length === 1 ? '' : 's'} and all their chats?`)) return;
+                      const ids = picked.map((character) => character.id);
+                      bulk(async () => {
+                        await api.characters.deleteMany(ids);
+                        setPickedIds(new Set());
+                        props.onCharactersDeleted(ids);
+                      });
+                    }}
+                  >
+                    Delete
+                  </button>
+                </div>
+                {note && <div className="hint">{note}</div>}
+              </div>
+            )}
             {shown.map((character) => (
               <div key={character.id} className={character.id === (props.editingId ?? props.characterId) ? 'card selected' : 'card'}>
+                {selecting && (
+                  <label className="card-pick">
+                    <input
+                      type="checkbox"
+                      checked={pickedIds.has(character.id)}
+                      onChange={(event) =>
+                        setPickedIds((old) => {
+                          const next = new Set(old);
+                          if (event.target.checked) next.add(character.id);
+                          else next.delete(character.id);
+                          return next;
+                        })
+                      }
+                    />
+                  </label>
+                )}
                 <button type="button" className="card-main" onClick={() => props.onOpenCharacter(character.id)}>
                   <Avatar name={character.name} url={character.avatarUrl} {...thumb(character)} />
                   <span className="card-info">
@@ -96,6 +248,11 @@ export default function Sidebar(props: Props) {
                     <span className="card-sub">
                       {character.threadCount} {character.threadCount === 1 ? 'chat' : 'chats'}
                     </span>
+                    {character.tags.length > 0 && (
+                      <span className="card-tags" title={character.tags.join(', ')}>
+                        {character.tags.join(', ')}
+                      </span>
+                    )}
                     <span className="card-foot">
                       <span>{timeAgo(character.lastMessageTime)}</span>
                       <span title="Character ID">#{character.id}</span>
@@ -103,6 +260,14 @@ export default function Sidebar(props: Props) {
                   </span>
                 </button>
                 <span className="card-tools">
+                  <button
+                    type="button"
+                    className={character.favorite ? 'icon-btn star-on' : 'icon-btn'}
+                    title={character.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                    onClick={() => bulk(() => api.characters.update([character.id], { favorite: !character.favorite }))}
+                  >
+                    <Icon name="star" />
+                  </button>
                   <button type="button" className="icon-btn" title="Edit this character" onClick={() => props.onOpenCharacter(character.id)}>
                     <Icon name="pencil" />
                   </button>
