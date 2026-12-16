@@ -68,7 +68,7 @@ describe('lorebook prompt section', () => {
 describe('lorebook search by meaning', () => {
   const rows = [row(1, 'The dragon sleeps under the mountain.', ['dragon']), row(2, 'Wyrm lore: fire breath.', ['wyrm']), row(3, 'Bread is baked at dawn.', ['bread']), row(4, 'A turned off wyrm note.', ['zzz'], { disabled: true })];
   const embed = vi.fn(async (texts: string[]) => texts.map((text) => [text.includes('wyrm') || text.includes('Wyrm') || text.includes('fire') ? 1 : 0, text.includes('bread') || text.includes('Bread') ? 1 : 0, 0.01]));
-  const service = (available = true) => ({ available: () => available, model: () => 'm', embed }) as unknown as EmbeddingService;
+  const service = (available = true, extra: object = {}) => ({ available: () => available, model: () => 'm', embed, registerSource: vi.fn(), requestSync: vi.fn(), indexed: () => 0, ...extra }) as unknown as EmbeddingService;
   const on = { semanticEntries: 2, semanticMin: 0.5 };
 
   it('adds entries close in meaning after the ones whose trigger words matched', async () => {
@@ -90,5 +90,20 @@ describe('lorebook search by meaning', () => {
     const [section] = await sections(rows, messages, 262144, on, service(), log);
     expect(section.text).toBe('Relevant background information:\n- The dragon sleeps under the mountain.');
     expect(log).toHaveBeenCalledWith(expect.stringContaining('server down'));
+  });
+
+  it('reads the entries back from the index when it holds them, limited to the entries of this chat', async () => {
+    const search = vi.fn(async () => [{ source: 'lore', itemId: '2', chunk: 0, chatId: null, title: '', text: '', score: 0.9 }]);
+    const [section] = await sections(rows, ['I look for a dragon'], 262144, on, service(true, { indexed: () => 4, search }));
+    expect(section.text).toBe('Relevant background information:\n- The dragon sleeps under the mountain.\n- Wyrm lore: fire breath.');
+    expect(search).toHaveBeenCalledWith(expect.stringContaining('dragon'), { sources: ['lore'], itemIds: ['2', '3'], limit: 2, min: 0.5 });
+    expect(embed).not.toHaveBeenCalled();
+  });
+
+  it('offers its entries to the index and asks for a sync, and tolerates a missing embeddings addon', async () => {
+    const fake = service();
+    await sections(rows, ['x'], 262144, on, fake);
+    expect(fake.registerSource).toHaveBeenCalledWith(expect.objectContaining({ id: 'lore' }));
+    await expect(sections(rows, ['x'], 262144, on, undefined)).resolves.toBeDefined();
   });
 });

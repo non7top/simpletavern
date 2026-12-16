@@ -48,6 +48,7 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const [loreLookup, setLoreLookup] = useState(false);
+  const [indexOpen, setIndexOpen] = useState(false);
 
   const [tab, setTab] = useState<Tab>(() => {
     const saved = localStorage.getItem('sidebarTab');
@@ -106,6 +107,7 @@ export default function App() {
       else if (command === 'export') void startExport();
       else if (command === 'settings') setDialog('settings');
       else if (command === 'hide-images') void api.settings.get().then(setSettings);
+      else if (command === 'index') setIndexOpen(true);
       else setLoreLookup(true);
     });
     return () => {
@@ -196,6 +198,12 @@ export default function App() {
     setLoreLookup(false);
     say('Turn on the Lore lookup addon in Settings first.');
   }, [loreLookup, addons, say]);
+
+  useEffect(() => {
+    if (!indexOpen || addons.length === 0 || addons.some((addon) => addon.id === 'embeddings' && addon.enabled && addon.available)) return;
+    setIndexOpen(false);
+    say('Turn on the Embeddings addon in Settings first.');
+  }, [indexOpen, addons, say]);
 
   if (!settings) return <div className="splash">Loading...</div>;
 
@@ -295,6 +303,7 @@ export default function App() {
           </div>
         )}
         {loreLookup && <Slot name="tools.dialog" addonId="lookup" props={{ threadId, onClose: () => setLoreLookup(false) }} />}
+        {indexOpen && <Slot name="tools.dialog" addonId="embeddings" props={{ threadId, onClose: () => setIndexOpen(false) }} />}
         {preview && <ImportDialog preview={preview} onClose={() => setPreview(null)} onDone={finishImport} />}
         {dialog === 'settings' && (
           <SettingsDialog

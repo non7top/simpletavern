@@ -96,6 +96,7 @@ as characters divided by four and is replaced by the server's tokenizer if one i
   these will be our own.
 - Lorebooks: keyword triggers first, plus optional retrieval by meaning (off by default).
 - Memories: generated notes, retrieved by similarity to the latest messages.
+- One shared index (the `embeddings` addon) holds vectors for messages, summaries, characters and lore, and other addons can add sources. It records what is indexed, stale or missing, and a sync job fills it in the background once a model is named. Backends are pluggable (server `/embeddings` first, a built-in model later).
 - Embeddings are made by a model on the configured server (`POST /v1/embeddings`), not in
   process. The vectors in a dump (`Xenova/bge-base-en-v1.5`) come from a different model, so
   they are not comparable with ours and are kept as raw rows, unused.

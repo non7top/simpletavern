@@ -37,18 +37,35 @@ export const lorebook: AddonModule = {
     const cleanTriggers = (value: unknown): string[] =>
       (Array.isArray(value) ? value : []).flatMap((item) => (typeof item === 'string' && item.trim() ? [item.trim().slice(0, MAX_TRIGGER)] : [])).slice(0, MAX_TRIGGERS);
 
-    // Entries close in meaning to the latest messages. A failing embedding server never costs the keyword entries.
+    const embeddings = () => context.services.use<EmbeddingService>('embeddings');
+    // The lorebook keeps its entries in its own rows; the index reads them back through this source.
+    const loreItems = (rows: LoreEntry[]) => rows.map((entry) => ({ id: String(entry.id), chatId: null, title: entry.text.slice(0, 60), text: entry.text }));
+    embeddings()?.registerSource({
+      id: 'lore',
+      label: 'Lore entries',
+      items: () => loreItems(entries()),
+      read: (ids) => loreItems(entries().filter((entry) => ids.includes(String(entry.id)))),
+    });
+    const lorePassed = () => embeddings()?.requestSync();
+
+    // Entries close in meaning to the latest messages: from the index when it holds these entries, else by embedding them now.
+    // A failing embedding server never costs the keyword entries.
     const similarEntries = async (candidates: LoreEntry[], messages: string[], limit: number, min: number): Promise<LoreEntry[]> => {
-      const service = context.services.use<EmbeddingService>('embeddings');
+      const service = embeddings();
       if (limit < 1 || !service?.available()) return [];
       const query = messages
         .filter((message) => (message ?? '').trim() !== '')
         .slice(-SEMANTIC_MESSAGES)
         .join('\n')
         .slice(-SEMANTIC_QUERY_CHARS);
-      const pool = candidates.slice(0, SEMANTIC_POOL);
-      if (!query || !pool.length) return [];
+      if (!query || !candidates.length) return [];
       try {
+        if (service.indexed('lore') > 0) {
+          const byId = new Map(candidates.map((entry) => [String(entry.id), entry]));
+          const hits = await service.search(query, { sources: ['lore'], itemIds: [...byId.keys()], limit, min });
+          return hits.flatMap((hit) => byId.get(hit.itemId) ?? []);
+        }
+        const pool = candidates.slice(0, SEMANTIC_POOL);
         const [queryVector, ...vectors] = await service.embed([query, ...pool.map((entry) => entry.text)]);
         return semanticEntries(pool, vectors, queryVector, { limit, min });
       } catch (failure) {
@@ -93,15 +110,19 @@ export const lorebook: AddonModule = {
         if (!found) throw new Error('The entry no longer exists');
         const { tavern: _old, ...rest } = found.row;
         context.store.updateRawRow('lore', seq, { ...rest, ...(hasOptions ? { tavern: cleaned } : {}), text: body, triggers: words, $types: { ...(found.row.$types as Record<string, string> | undefined), triggers: 'arrayNonindexKeys' } });
+        lorePassed();
         return { seq };
       }
       const next = context.store.rawRows('lore').reduce((max, { row }) => Math.max(max, Number(row.id) || 0), 0) + 1;
-      return { seq: context.store.insertRawRow('lore', { id: next, bookId: Number(bookId) || 0, bookUrl: '', text: body, triggers: words, ...(hasOptions ? { tavern: cleaned } : {}), embeddings: {}, $types: { triggers: 'arrayNonindexKeys' } }) };
+      const created = context.store.insertRawRow('lore', { id: next, bookId: Number(bookId) || 0, bookUrl: '', text: body, triggers: words, ...(hasOptions ? { tavern: cleaned } : {}), embeddings: {}, $types: { triggers: 'arrayNonindexKeys' } });
+      lorePassed();
+      return { seq: created };
     });
     context.ipc.handle('delete', (args) => {
       const { seq } = args as { seq?: unknown };
       if (typeof seq !== 'number') throw new Error('Expected an entry');
       context.store.deleteRawRow('lore', seq);
+      lorePassed();
     });
     context.ipc.handle('linked', (args) => {
       const thread = context.store.getThread(Number((args as { threadId?: unknown }).threadId));

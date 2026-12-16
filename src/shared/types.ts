@@ -430,7 +430,7 @@ export interface SimpletavernApi {
     threadChanged: (callback: (threadId: number) => void) => () => void;
     libraryChanged: (callback: () => void) => () => void;
     replayTurn: (callback: (event: ReplayProgress) => void) => () => void;
-    menu: (callback: (command: 'import' | 'export' | 'settings' | 'lore-lookup' | 'hide-images') => void) => () => void;
+    menu: (callback: (command: 'import' | 'export' | 'settings' | 'lore-lookup' | 'index' | 'hide-images') => void) => () => void;
     jobs: (callback: (jobs: JobInfo[]) => void) => () => void;
     failures: (callback: (list: WriteFailure[]) => void) => () => void;
   };

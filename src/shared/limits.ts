@@ -19,6 +19,8 @@ export const LOREBOOK_LIMIT_DEFAULTS = { scanMessages: 6, maxTokens: 4000, recur
 
 export const MEMORIES_LIMIT_DEFAULTS = { everyMessages: 8, skipRecent: 10, maxNotes: 5, maxTokens: 600, minSimilarity: 0.3, noteTokens: 1500 };
 
+export const RECALL_LIMIT_DEFAULTS = { maxMessages: 4, skipRecent: 20, maxTokens: 500, minSimilarity: 0.4 };
+
 export const LOOKUP_LIMIT_DEFAULTS = { sourceShownChars: 200000, sourceSentChars: 100000, entryTokens: 16000 };
 
 export interface LimitField {
@@ -59,6 +61,13 @@ export const MEMORIES_LIMIT_FIELDS: LimitField[] = [
   { key: 'maxTokens', label: 'Tokens of notes added to a prompt', hint: 'Also limited to an eighth of the context size.', min: 50, max: 20000, step: 50 },
   { key: 'minSimilarity', label: 'Least similarity for a note to be added', hint: 'From 0 to 1. Higher adds only close matches.', min: 0, max: 1, step: 0.05 },
   { key: 'noteTokens', label: 'Tokens for writing notes', hint: 'Thinking counts too.', min: 64, max: 100000, step: 64 },
+];
+
+export const RECALL_LIMIT_FIELDS: LimitField[] = [
+  { key: 'maxMessages', label: 'Old messages recalled', hint: 'The earlier messages of this chat closest in meaning to the latest ones.', min: 1, max: 30, step: 1 },
+  { key: 'skipRecent', label: 'Newest messages never recalled', hint: 'These are normally still in the prompt, so they are not repeated.', min: 0, max: 500, step: 1 },
+  { key: 'maxTokens', label: 'Tokens of recalled messages', hint: 'Also limited to an eighth of the context size.', min: 50, max: 20000, step: 50 },
+  { key: 'minSimilarity', label: 'Least similarity for a message to be recalled', hint: 'From 0 to 1. Higher recalls only close matches.', min: 0, max: 1, step: 0.05 },
 ];
 
 export const LOOKUP_LIMIT_FIELDS: LimitField[] = [

@@ -149,6 +149,7 @@ async function boot(): Promise<void> {
         label: 'Tools',
         submenu: [
           { label: 'Lore lookup...', click: () => emit('menu', 'lore-lookup') },
+          { label: 'Search index...', click: () => emit('menu', 'index') },
           { label: 'Perchance page (reference)', click: openPerchanceWindow },
         ],
       },

@@ -43,6 +43,8 @@ export interface SearchOptions {
   chatId?: number;
   limit: number;
   min: number;
+  // Only these items, by id (for a search in one source).
+  itemIds?: string[];
   // Words to match as well as the meaning (hybrid search).
   keywords?: string[];
 }
@@ -59,6 +61,8 @@ export interface EmbeddingService {
   registerSource: (source: IndexSource) => void;
   // Asks for a background sync of what changed. With a chat, only that chat's items.
   requestSync: (scope?: { chatId: number }) => void;
+  // How many chunks of a source are in the index for the current model.
+  indexed: (source: string) => number;
   // The indexed chunks closest in meaning to the query, with the text read back from the source.
   search: (query: string, options: SearchOptions) => Promise<SearchHit[]>;
 }
@@ -257,7 +261,8 @@ export const embeddings: AddonModule = {
           : db.prepare('SELECT source, item_id, chunk, chat_id, vector FROM a_embeddings_index WHERE source = ? AND model = ? AND chat_id = ?').all(source, modelKey(), options.chatId)) as unknown as IndexRow[];
         rows.push(...found);
       }
-      return rows;
+      const only = options.itemIds ? new Set(options.itemIds) : null;
+      return only ? rows.filter((row) => only.has(row.item_id)) : rows;
     };
 
     const search = async (query: string, options: SearchOptions): Promise<SearchHit[]> => {
@@ -295,6 +300,7 @@ export const embeddings: AddonModule = {
         sources.set(added.id, added);
       },
       requestSync,
+      indexed: (source) => (db.prepare('SELECT COUNT(*) AS count FROM a_embeddings_index WHERE source = ? AND model = ?').get(source, modelKey()) as { count: number }).count,
       search,
     };
     context.services.provide('embeddings', service);
