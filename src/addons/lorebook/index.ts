@@ -1,7 +1,7 @@
 import { LOREBOOK_LIMIT_DEFAULTS } from '../../shared/limits';
-import type { AddonModule } from '../../main/addons/api';
+import type { AddonModule, PromptSection } from '../../main/addons/api';
 import { estimateTokens } from '../../main/core/tokens';
-import { bookKey, entriesForThread, linkedBooks, parseLore, rankEntries } from './logic';
+import { bookKey, cleanOptions, entriesForThread, linkedBooks, type LoreEntry, parseLore, rankEntries } from './logic';
 
 export const DEFAULTS = LOREBOOK_LIMIT_DEFAULTS;
 const MAX_TEXT = 4000;
@@ -53,22 +53,25 @@ export const lorebook: AddonModule = {
         const entry = parseLore(row);
         if (!entry || (url ? entry.bookUrl !== url : entry.bookUrl !== '' || entry.bookId !== Number(bookId))) return [];
         const cover = (row.cover as { dataUrl?: unknown } | undefined)?.dataUrl;
-        return [{ seq, id: entry.id, text: entry.text, triggers: entry.triggers, cover: typeof cover === 'string' ? cover : null }];
+        return [{ seq, id: entry.id, text: entry.text, triggers: entry.triggers, options: entry.options, cover: typeof cover === 'string' ? cover : null }];
       });
     });
     context.ipc.handle('save', (args) => {
-      const { bookId, seq, text, triggers } = args as { bookId?: unknown; seq?: unknown; text?: unknown; triggers?: unknown };
+      const { bookId, seq, text, triggers, options } = args as { bookId?: unknown; seq?: unknown; text?: unknown; triggers?: unknown; options?: unknown };
       const body = typeof text === 'string' ? text.trim().slice(0, MAX_TEXT) : '';
       if (!body) throw new Error('An entry needs some text');
       const words = cleanTriggers(triggers);
+      const cleaned = cleanOptions(options && typeof options === 'object' ? { ...options, secondary: cleanTriggers((options as { secondary?: unknown }).secondary) } : {});
+      const hasOptions = Object.keys(cleaned).length > 0;
       if (typeof seq === 'number') {
         const found = context.store.rawRows('lore').find((candidate) => candidate.seq === seq);
         if (!found) throw new Error('The entry no longer exists');
-        context.store.updateRawRow('lore', seq, { ...found.row, text: body, triggers: words, $types: { ...(found.row.$types as Record<string, string> | undefined), triggers: 'arrayNonindexKeys' } });
+        const { tavern: _old, ...rest } = found.row;
+        context.store.updateRawRow('lore', seq, { ...rest, ...(hasOptions ? { tavern: cleaned } : {}), text: body, triggers: words, $types: { ...(found.row.$types as Record<string, string> | undefined), triggers: 'arrayNonindexKeys' } });
         return { seq };
       }
       const next = context.store.rawRows('lore').reduce((max, { row }) => Math.max(max, Number(row.id) || 0), 0) + 1;
-      return { seq: context.store.insertRawRow('lore', { id: next, bookId: Number(bookId) || 0, bookUrl: '', text: body, triggers: words, embeddings: {}, $types: { triggers: 'arrayNonindexKeys' } }) };
+      return { seq: context.store.insertRawRow('lore', { id: next, bookId: Number(bookId) || 0, bookUrl: '', text: body, triggers: words, ...(hasOptions ? { tavern: cleaned } : {}), embeddings: {}, $types: { triggers: 'arrayNonindexKeys' } }) };
     });
     context.ipc.handle('delete', (args) => {
       const { seq } = args as { seq?: unknown };
@@ -103,26 +106,33 @@ export const lorebook: AddonModule = {
       promptSections: (prompt) => {
         const settings = context.settings.get(DEFAULTS);
         const available = entriesForThread(entries(), prompt.thread, prompt.character);
-        const recent = prompt.messages.slice(-settings.scanMessages).map((message) => message.message);
+        const usedAgo = new Map<number, number>();
+        prompt.messages.forEach((message, index) => {
+          for (const id of message.loreIdsUsed ?? []) usedAgo.set(id, prompt.messages.length - index);
+        });
         const budget = Math.min(settings.maxTokens, Math.floor(prompt.contextTokens / 4));
-        const chosen: typeof available = [];
+        const chosen: LoreEntry[] = [];
         let tokens = 0;
-        for (const entry of rankEntries(available, recent)) {
+        const ranked = rankEntries(
+          available,
+          prompt.messages.map((message) => message.message),
+          { scan: settings.scanMessages, recursionDepth: settings.recursionDepth, usedAgo },
+        );
+        for (const entry of ranked) {
           const cost = estimateTokens(entry.text);
           if (tokens + cost > budget) continue;
           tokens += cost;
           chosen.push(entry);
         }
         used.set(prompt.thread.id, chosen.map((entry) => entry.id));
-        if (!chosen.length) return [];
-        return [
-          {
-            id: 'lorebook:entries',
-            text: `Relevant background information:\n${chosen.map((entry) => `- ${entry.text}`).join('\n')}`,
-            position: 'system',
-            priority: 40,
-          },
-        ];
+        const sections: PromptSection[] = [];
+        const inSystem = chosen.filter((entry) => entry.options.depth === undefined);
+        if (inSystem.length) sections.push({ id: 'lorebook:entries', text: `Relevant background information:\n${inSystem.map((entry) => `- ${entry.text}`).join('\n')}`, position: 'system', priority: 40 });
+        for (const depth of [...new Set(chosen.flatMap((entry) => entry.options.depth ?? []))].sort((a, b) => a - b)) {
+          const group = chosen.filter((entry) => entry.options.depth === depth);
+          sections.push({ id: `lorebook:depth-${depth}`, text: `Relevant background information:\n${group.map((entry) => `- ${entry.text}`).join('\n')}`, position: 'atDepth', depth, priority: 40 });
+        }
+        return sections;
       },
       afterGenerate: (event) => {
         const ids = used.get(event.threadId);
