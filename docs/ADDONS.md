@@ -84,7 +84,7 @@ call; chat keeps working.
 
 `ui.slot(name, Component)` inside `registerUi`:
 
-- `settings.section`: controls inside the addon's block in the Settings dialog.
+- `settings.section`: controls on the addon's own page in the Settings dialog (a page appears while the addon is on). Numbers go in `src/renderer/settings/addonLimits.ts` instead, one line per addon, and appear under "Limits" on the same page.
 - `thread.panel`: a panel beside the open chat. Props: `threadId`, `refreshKey` (changes after every chat update).
 
 - `message.actions`: buttons on each message. Props: `message`, `text` (as shown).

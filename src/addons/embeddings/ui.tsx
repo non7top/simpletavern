@@ -8,7 +8,9 @@ type Progress = { state: 'running' | 'paused' | 'idle' | 'error'; done?: number;
 
 const call = (verb: string, args?: unknown) => api.addons.call('embeddings', verb, args);
 
-function Section() {
+function Section({ events }: { events: UiRegistry['events'] }) {
+  const [indexOpen, setIndexOpen] = useState(false);
+  const [summary, setSummary] = useState('');
   const [model, setModel] = useState('');
   const [backend, setBackend] = useState('server');
   const [auto, setAuto] = useState(true);
@@ -28,7 +30,13 @@ function Section() {
       setBackend(String(current.backend ?? 'server'));
       setAuto(current.auto !== false);
     });
-    void call('status').then((status) => setBackends((status as IndexStatus).backends));
+    void call('status').then((result) => {
+      const status = result as IndexStatus;
+      setBackends(status.backends);
+      const total = status.sources.reduce((sum, source) => sum + source.counts.chunks, 0);
+      const done = status.sources.reduce((sum, source) => sum + source.counts.ok, 0);
+      setSummary(status.model ? `${done} of ${total} chunks are indexed (${status.vectors} vectors stored).` : 'Nothing is indexed until a model is named.');
+    });
     loadCount();
   }, [loadCount]);
 
@@ -100,6 +108,14 @@ function Section() {
         </button>
       </div>
       <span className="hint">{vectors === null ? '' : `${vectors} cached query vectors.`}</span>
+      <h4>Search index</h4>
+      <span className="hint">{summary}</span>
+      <div className="row">
+        <button type="button" onClick={() => setIndexOpen(true)}>
+          Open the search index
+        </button>
+      </div>
+      {indexOpen && <IndexDialog threadId={null} onClose={() => setIndexOpen(false)} events={events} />}
       {note && <span className="hint">{note}</span>}
       {error && <div className="error">{error}</div>}
     </div>
@@ -236,6 +252,6 @@ function IndexDialog({ onClose, events }: SlotProps['tools.dialog'] & { events: 
 }
 
 export function registerUi(ui: UiRegistry): void {
-  ui.slot('settings.section', Section);
+  ui.slot('settings.section', () => <Section events={ui.events} />);
   ui.slot('tools.dialog', (props) => <IndexDialog {...props} events={ui.events} />);
 }
