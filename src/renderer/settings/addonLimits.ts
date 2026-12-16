@@ -1,0 +1,30 @@
+import {
+  LOOKUP_LIMIT_DEFAULTS,
+  LOOKUP_LIMIT_FIELDS,
+  LOREBOOK_LIMIT_DEFAULTS,
+  LOREBOOK_LIMIT_FIELDS,
+  type LimitField,
+  MEMORIES_LIMIT_DEFAULTS,
+  MEMORIES_LIMIT_FIELDS,
+  RECALL_LIMIT_DEFAULTS,
+  RECALL_LIMIT_FIELDS,
+  SUMMARY_LIMIT_DEFAULTS,
+  SUMMARY_LIMIT_FIELDS,
+} from '../../shared/limits';
+
+export interface AddonLimits {
+  addonId: string;
+  fields: LimitField[];
+  defaults: Record<string, number>;
+}
+
+// The numbers each addon lets the user change. A new addon with limits adds one line here.
+export const ADDON_LIMITS: AddonLimits[] = [
+  { addonId: 'summaries', fields: SUMMARY_LIMIT_FIELDS, defaults: SUMMARY_LIMIT_DEFAULTS },
+  { addonId: 'lorebook', fields: LOREBOOK_LIMIT_FIELDS, defaults: LOREBOOK_LIMIT_DEFAULTS },
+  { addonId: 'recall', fields: RECALL_LIMIT_FIELDS, defaults: RECALL_LIMIT_DEFAULTS },
+  { addonId: 'memories', fields: MEMORIES_LIMIT_FIELDS, defaults: MEMORIES_LIMIT_DEFAULTS },
+  { addonId: 'lookup', fields: LOOKUP_LIMIT_FIELDS, defaults: LOOKUP_LIMIT_DEFAULTS },
+];
+
+export const limitsOf = (addonId: string): AddonLimits | undefined => ADDON_LIMITS.find((entry) => entry.addonId === addonId);
