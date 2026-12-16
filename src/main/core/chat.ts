@@ -2,7 +2,7 @@ import { COMMAND_PATTERN } from '../../shared/commands';
 import { IMAGE_STATUS, imagePromptsIn, imageTagsFrom, parseImageCommand } from '../../shared/imagePrompt';
 import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
 import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS, limitOr } from '../../shared/limits';
-import { mergeSamplers, samplerBody } from '../../shared/sampler';
+import { mergeSamplers, samplerInfo } from '../../shared/sampler';
 import { GENERATION_KEY, type GenerationInfo, readGeneration, tokensPerSecond, withPrompt, withReasoning } from '../../shared/generation';
 import type { Character, ContextUsage, Message, Settings, StreamEvent } from '../../shared/types';
 import { fixTypes } from './rows';
@@ -409,7 +409,7 @@ export class ChatService {
       responseModel: meta.model ?? null,
       temperature: (kind === 'image' ? IMAGE_TEMPERATURE : character.temperature) ?? null,
       maxTokens: limit ?? -1,
-      sampler: samplerBody(sampler),
+      sampler: samplerInfo(sampler),
       promptTokens: meta.promptTokens ?? null,
       completionTokens,
       tokensEstimated: meta.completionTokens === undefined,
