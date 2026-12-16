@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { type Note, parseNotes, pendingSegment, pickNotes } from './logic';
+import { fitTokens, parseNotes, pendingSegment, pickNotes, type VectorNote } from './logic';
 
-const note = (id: number, text: string, vector: number[]): Note => ({ id, messageId: id, text, vector });
+const note = (id: number, text: string, vector: number[]): VectorNote => ({ id, messageId: id, text, vector });
 
 describe('memories logic', () => {
   it('reads one note per line and removes list marks, blanks and repeats', () => {
@@ -22,6 +22,11 @@ describe('memories logic', () => {
     expect(ids({ limit: 10, min: 0.5, tokens: 1000 })).toEqual([1, 2]);
     expect(ids({ limit: 1, min: 0, tokens: 1000 })).toEqual([1]);
     expect(ids({ limit: 10, min: 0.5, tokens: 5000 })).toEqual([1, 4, 2]);
+  });
+
+  it('keeps the order and skips a note that does not fit, so a shorter later one can still go in', () => {
+    const notes = [{ text: 'short' }, { text: 'x'.repeat(4000) }, { text: 'also short' }];
+    expect(fitTokens(notes, 100).map((picked) => picked.text)).toEqual(['short', 'also short']);
   });
 
   it('waits until enough messages are unnoted, then takes the oldest ones', () => {

@@ -6,6 +6,9 @@ export interface Note {
   id: number;
   messageId: number;
   text: string;
+}
+
+export interface VectorNote extends Note {
   vector: number[];
 }
 
@@ -38,17 +41,23 @@ export function parseNotes(reply: string): string[] {
   return notes;
 }
 
-// The notes closest in meaning to the query that fit the token budget, best first.
-export function pickNotes(notes: Note[], query: number[], options: { limit: number; min: number; tokens: number }): Note[] {
-  const picked: Note[] = [];
+// The notes, in order, that fit the token budget; one that does not fit is skipped and a shorter later one can still go in.
+export function fitTokens<T extends { text: string }>(notes: T[], tokens: number): T[] {
+  const picked: T[] = [];
   let used = 0;
-  for (const { item } of rankBySimilarity(query, notes.map((note) => ({ item: note, vector: note.vector })), { limit: options.limit, min: options.min })) {
-    const cost = estimateTokens(item.text);
-    if (used + cost > options.tokens) continue;
+  for (const note of notes) {
+    const cost = estimateTokens(note.text);
+    if (used + cost > tokens) continue;
     used += cost;
-    picked.push(item);
+    picked.push(note);
   }
   return picked;
+}
+
+// The notes closest in meaning to the query that fit the token budget, best first.
+export function pickNotes(notes: VectorNote[], query: number[], options: { limit: number; min: number; tokens: number }): VectorNote[] {
+  const ranked = rankBySimilarity(query, notes.map((note) => ({ item: note, vector: note.vector })), { limit: options.limit, min: options.min });
+  return fitTokens(ranked.map(({ item }) => item), options.tokens);
 }
 
 // The unnoted messages to write notes for, or none while fewer than `every` are waiting.
