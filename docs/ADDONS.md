@@ -14,6 +14,7 @@ JSON-friendly so that could be added later.
 | `lorebook` | Reads the dump's `lore` rows. Adds an entry when one of its triggers appears in the last few messages; an entry without triggers is always added. |
 | `embeddings` | Embeds text with a model on the configured server (`POST /v1/embeddings`) and caches the vectors in `a_embeddings_cache`. Offers the `embeddings` service (`available()`, `model()`, `embed(texts)`). Does nothing until a model name is set in Settings. |
 | `memories` | Requires `embeddings`. Writes short notes about the chat in the background with the background model (table `a_memories_notes`), and adds the ones closest in meaning to the latest messages to the prompt, within a token budget. Panel: list, write now, remove. |
+| `speech` | Off by default. Reads replies aloud (button on each message, or every new reply) with the system voices or a text-to-speech server, with a voice per character and a narrator voice, skipping actions, thoughts, image prompts and HTML. A microphone button in the message box records speech and turns it into text with a speech-to-text server. Servers are used only when a model name is set. |
 | `lookup` | Requires `lorebook`. A panel that searches Wikipedia and AniList for a title and writes lore entries from the chosen result into the chat's lorebook, using the model. Nothing is sent to those sites until you press Search. |
 
 The lorebook also uses the `embeddings` service, when it is available and "Entries added by
@@ -55,7 +56,14 @@ call; chat keeps working.
 - `jobs.enqueue({ key, label, run })`: a serial queue shared by all addons. A job whose key is
   already queued or running is not added again.
 - `ipc.handle(verb, fn)`: reachable from the UI as `api.addons.call(id, verb, args)`.
-- `services.provide(name, impl)` and `services.use(name)`: how one addon serves another.
+- `services.provide(name, impl)` and `services.use(name)`: how one addon serves another with objects and methods.
+  Look a service up when it is used, not at register time, because the providing addon may start later.
+- `addons.available(id)` and `addons.call(id, verb, args)`: run another enabled addon's `ipc.handle` handler.
+- `events.emit(name, payload)` and `events.on(fullName, listener)`: events between addons. `emit` prefixes the
+  sender, so `memories` emitting `written` is heard as `memories:written`. The core emits `core:reply` (a
+  `GenerationEvent`) after every saved reply. Every event also reaches the UI. A throwing listener is logged
+  and does not stop the others.
+- `llm.transcribe(model, audio, mime)` and `llm.synthesize(model, voice, text)`: `/audio/transcriptions` and `/audio/speech` of the configured server.
 - `migrate(statements)`: SQL for addon-owned tables named `a_<id>_*`, applied once per list position.
 - `notify.threadChanged(threadId)`: tells the open chat to reload.
 
@@ -71,6 +79,18 @@ call; chat keeps working.
 
 - `settings.section`: controls inside the addon's block in the Settings dialog.
 - `thread.panel`: a panel beside the open chat. Props: `threadId`, `refreshKey` (changes after every chat update).
+
+- `message.actions`: buttons on each message. Props: `message`, `text` (as shown).
+- `character.fields`: fields in the character dialog. Prop: `characterId` (null until saved). Keep the value in the addon's own settings, keyed by id.
+- `composer.actions`: buttons by the send buttons. Props: `threadId`, `insertText(text)`.
+
+`registerUi(ui)` also gives the UI side the same two ways to reach others:
+
+- `ui.call(addonId, verb, args)`: the main-side handlers of any addon.
+- `ui.events.on(name, listener)` returns an unsubscribe function; `ui.events.emit(name, payload)` sends `<addon id>:<name>`.
+  Events from the main side arrive with their full name, including `core:reply`. The app emits `ui:thread-opened` with `{ threadId }`.
+- `ui.services.provide(name, impl)` and `ui.services.use(name)`: objects one UI part offers to another
+  (for example `speech` offers `say(text, characterId)` and `stop()`). The registry is in `src/renderer/bus.ts`.
 
 Components render only while their addon is enabled. They share the app's CSS variables (`--accent`,
 `--border`, `--muted`) and the `.hint`, `.row`, `.error` classes.
