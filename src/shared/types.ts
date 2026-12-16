@@ -1,3 +1,4 @@
+import type { AuthorsNote } from './authorsNote';
 import type { ImagePromptStyle } from './imageStyles';
 import type { InstructTemplate } from './instruct';
 import type { ConnectionProfile } from './profiles';
@@ -391,6 +392,7 @@ export interface SimpletavernApi {
     setShortcuts: (id: number, shortcuts: Shortcut[]) => Promise<void>;
     setPersona: (id: number, fields: ChatPersona) => Promise<void>;
     setVariables: (id: number, variables: Record<string, string>) => Promise<void>;
+    setAuthorsNote: (id: number, note: AuthorsNote) => Promise<void>;
     exportReplay: (id: number) => Promise<string | null>;
     delete: (id: number) => Promise<void>;
   };

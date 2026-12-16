@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { addCharacterShortcut, mentionedCharacterId, removeCharacterShortcut } from '../shared/chatCharacters';
+import { type AuthorsNote, NOTE_DEPTH_MAX, NOTE_EVERY_MAX, readAuthorsNote } from '../shared/authorsNote';
 import { readChatPersona } from '../shared/chatPersona';
 import { formatVariables, parseVariables, readVariables } from '../shared/macros';
 import type { Character, ChatPersona, Thread } from '../shared/types';
@@ -17,6 +18,7 @@ interface Props {
 export default function ChatOptionsDialog({ thread, character, characters, onClose, onNotice }: Props) {
   const [fields, setFields] = useState<ChatPersona>(() => readChatPersona(thread));
   const [variables, setVariables] = useState(() => formatVariables(readVariables(thread)));
+  const [note, setNote] = useState<AuthorsNote>(() => readAuthorsNote(thread));
   const [pick, setPick] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -43,6 +45,7 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
     try {
       await api.threads.setPersona(thread.id, fields);
       await api.threads.setVariables(thread.id, parseVariables(variables));
+      await api.threads.setAuthorsNote(thread.id, note);
       onNotice('Chat options saved.');
       onClose();
     } catch (failure) {
@@ -83,6 +86,29 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
           Reminder for {character?.name ?? 'the character'} in this chat
           <textarea rows={3} value={fields.characterReminder} onChange={(event) => set('characterReminder', event.target.value)} placeholder={character?.reminderMessage ?? ''} />
         </label>
+
+        <label>
+          Author's note
+          <textarea rows={3} value={note.text} onChange={(event) => setNote((old) => ({ ...old, text: event.target.value }))} placeholder="A note to the model for this chat, such as the tone or what should happen next." />
+          <span className="hint">Sent with the chat at the place below. Macros such as {'{{char}}'} and {'{{getvar::name}}'} are expanded in it.</span>
+        </label>
+        <div className="row">
+          <label>
+            Where
+            <select value={note.place} onChange={(event) => setNote((old) => ({ ...old, place: event.target.value === 'system' ? 'system' : 'depth' }))}>
+              <option value="depth">Among the messages</option>
+              <option value="system">In the system message</option>
+            </select>
+          </label>
+          <label>
+            Messages from the end
+            <input type="number" min={0} max={NOTE_DEPTH_MAX} disabled={note.place === 'system'} value={note.depth} onChange={(event) => setNote((old) => ({ ...old, depth: Number(event.target.value) }))} />
+          </label>
+          <label>
+            With every Nth message of yours
+            <input type="number" min={1} max={NOTE_EVERY_MAX} value={note.every} onChange={(event) => setNote((old) => ({ ...old, every: Number(event.target.value) }))} />
+          </label>
+        </div>
 
         <label>
           Chat variables (one name=value per line)
