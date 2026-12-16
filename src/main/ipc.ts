@@ -297,6 +297,7 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     const result = write('import', 'Import', () => importDump(store, picked, mode as ImportMode));
     pending = null;
     emit('library-changed', null);
+    host.publish('core:imported', { mode });
     return result;
   });
   handle('dump:export', async (): Promise<string | null> => {
@@ -421,6 +422,7 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
   handle('threads:branch', (id, messageId, name) => {
     const thread = write('thread:new', 'Branching a chat', () => store.branchThread(num(id), num(messageId), typeof name === 'string' ? name : undefined));
     emit('library-changed', null);
+    host.publish('core:imported', { threadId: thread.id });
     return thread;
   });
   handle('threads:set-checkpoint', (id, messageId, name) => {

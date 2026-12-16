@@ -13,11 +13,11 @@ function setup(overrides: Record<string, unknown> = {}, reply = '- Ada hid the k
   const pending: Promise<void>[] = [];
   const chat = vi.fn(async () => reply);
   const available = { value: true };
-  const service: EmbeddingService = {
+  const service = {
     available: () => available.value,
     model: () => 'm',
-    embed: async (texts) => texts.map((text) => [text.includes('key') ? 1 : 0, text.includes('owes') ? 1 : 0, 0.01]),
-  };
+    embed: async (texts: string[]) => texts.map((text) => [text.includes('key') ? 1 : 0, text.includes('owes') ? 1 : 0, 0.01]),
+  } as unknown as EmbeddingService;
   const context = {
     store,
     settings: { get: (defaults: object) => ({ ...defaults, everyMessages: 1, skipRecent: 0, minSimilarity: 0.5, ...overrides }), all: () => DEFAULT_SETTINGS },

@@ -12,7 +12,8 @@ JSON-friendly so that could be added later.
 | `context-window` | Keeps the newest messages that fit the context budget. Required, cannot be disabled. |
 | `summaries` | Uses the summaries stored in a chat (`summariesEndingHere`, levels 1 and up) instead of old messages. Writes new ones in the background with the background model when the history outgrows the context. Panel: list, summarize now, remove. |
 | `lorebook` | Reads the dump's `lore` rows. Adds an entry when one of its triggers appears in the last few messages; an entry without triggers is always added. |
-| `embeddings` | Embeds text with a model on the configured server (`POST /v1/embeddings`) and caches the vectors in `a_embeddings_cache`. Offers the `embeddings` service (`available()`, `model()`, `embed(texts)`). Does nothing until a model name is set in Settings. |
+| `embeddings` | Makes vectors with a backend (the server's `/embeddings` by default) and keeps an index of messages, summaries, characters and whatever other addons offer (the lorebook offers its entries). Tracks per item whether it is up to date, stale or missing, indexes in the background, and answers searches by meaning, also mixed with keywords. Does nothing until a model name is set. Page: Tools, Search index. |
+| `recall` | Off by default. Requires `embeddings`. Adds earlier messages of the chat that are close in meaning to the latest ones, from the index. |
 | `memories` | Requires `embeddings`. Writes short notes about the chat in the background with the background model (table `a_memories_notes`), and adds the ones closest in meaning to the latest messages to the prompt, within a token budget. Panel: list, write now, remove. |
 | `speech` | Off by default. Reads replies aloud (button on each message, or every new reply) with the system voices or a text-to-speech server, with a voice per character and a narrator voice, skipping actions, thoughts, image prompts and HTML. A microphone button in the message box records speech and turns it into text with a speech-to-text server. Servers are used only when a model name is set. |
 | `lookup` | Requires `lorebook`. A panel that searches Wikipedia and AniList for a title and writes lore entries from the chosen result into the chat's lorebook, using the model. Nothing is sent to those sites until you press Search. |
@@ -63,6 +64,12 @@ call; chat keeps working.
   sender, so `memories` emitting `written` is heard as `memories:written`. The core emits `core:reply` (a
   `GenerationEvent`) after every saved reply. Every event also reaches the UI. A throwing listener is logged
   and does not stop the others.
+- The `embeddings` service (`services.use('embeddings')`): `available()`, `model()`, `embed(texts)`, `search(query, { sources, chatId, itemIds, limit, min, keywords })`,
+  `indexed(source)` and `requestSync(scope?)`. It is pluggable in two ways:
+  `registerBackend({ id, label, model, available, embed })` offers another way to make vectors (selected in Settings), and
+  `registerSource({ id, label, perChat?, items(scope?), read(ids) })` offers text to index in the source's own format. The index keeps
+  the hash of each chunk and the backend and model that made its vector, so a changed text or model shows as stale.
+  The core emits `core:imported` after an import or a branch, which starts a sync.
 - `llm.transcribe(model, audio, mime)` and `llm.synthesize(model, voice, text)`: `/audio/transcriptions` and `/audio/speech` of the configured server.
 - `migrate(statements)`: SQL for addon-owned tables named `a_<id>_*`, applied once per list position.
 - `notify.threadChanged(threadId)`: tells the open chat to reload.
