@@ -3,7 +3,9 @@ import type { AddonContext, PromptContext } from '../../main/addons/api';
 import { importDump, parseDumpBuffer } from '../../main/core/dump';
 import { DEFAULT_SETTINGS } from '../../main/core/settings';
 import { makeDumpJson, memoryStore } from '../../test/fixture';
-import type { EmbeddingService } from '../embeddings';
+import type { EmbeddingService, IndexSource } from '../embeddings';
+import { cosine } from '../embeddings/logic';
+import type { IndexItem } from '../embeddings/indexLogic';
 import { memories } from './index';
 
 function setup(overrides: Record<string, unknown> = {}, reply = '- Ada hid the key.\n- Sam owes Ada.') {
@@ -13,16 +15,37 @@ function setup(overrides: Record<string, unknown> = {}, reply = '- Ada hid the k
   const pending: Promise<void>[] = [];
   const chat = vi.fn(async () => reply);
   const available = { value: true };
+  const embed = async (texts: string[]) => texts.map((text) => [text.includes('key') ? 1 : 0, text.includes('owes') ? 1 : 0, 0.01]);
+  const sources = new Map<string, IndexSource>();
+  // The fake index holds whatever the sources offered at the last requested sync.
+  const synced = { items: [] as IndexItem[] };
+  const searches: string[] = [];
   const service = {
     available: () => available.value,
     model: () => 'm',
-    embed: async (texts: string[]) => texts.map((text) => [text.includes('key') ? 1 : 0, text.includes('owes') ? 1 : 0, 0.01]),
-  } as unknown as EmbeddingService;
+    embed: vi.fn(embed),
+    registerSource: (source: IndexSource) => void sources.set(source.id, source),
+    requestSync: vi.fn((scope?: { chatId: number }) => {
+      synced.items = sources.get('memory')?.items(scope) ?? [];
+    }),
+    indexed: () => synced.items.length,
+    search: async (query: string, options: { itemIds?: string[]; min: number; limit: number }) => {
+      searches.push(query);
+      const [q] = await embed([query]);
+      const hits = [];
+      for (const item of synced.items.filter((candidate) => !options.itemIds || options.itemIds.includes(candidate.id))) {
+        const [v] = await embed([item.text]);
+        const score = cosine(q, v);
+        if (score >= options.min) hits.push({ source: 'memory', itemId: item.id, chunk: 0, chatId: item.chatId ?? null, title: item.title, text: item.text, score });
+      }
+      return hits.sort((a, b) => b.score - a.score).slice(0, options.limit);
+    },
+  };
   const context = {
     store,
     settings: { get: (defaults: object) => ({ ...defaults, everyMessages: 1, skipRecent: 0, minSimilarity: 0.5, ...overrides }), all: () => DEFAULT_SETTINGS },
     llm: { chat },
-    services: { use: () => service },
+    services: { use: () => service as unknown as EmbeddingService },
     jobs: {
       enqueue: (job: { run: () => Promise<void> }) => {
         pending.push(job.run());
@@ -41,7 +64,7 @@ function setup(overrides: Record<string, unknown> = {}, reply = '- Ada hid the k
     if (!handler) throw new Error(`no handler ${verb}`);
     return handler(args);
   };
-  return { store, hooks, call, pending, chat, available, prompt };
+  return { store, hooks, call, pending, chat, available, prompt, service, sources, synced, searches };
 }
 
 describe('memories addon', () => {
@@ -81,6 +104,41 @@ describe('memories addon', () => {
     expect(none.pending).toHaveLength(0);
     expect(await none.hooks.promptSections?.(none.prompt('key'))).toEqual([]);
     expect(await none.call('writeNow', { threadId: 1 })).toMatchObject({ started: false });
+  });
+
+  it('offers its notes to the shared index as the memory source and asks for a sync after writing and after a removal', async () => {
+    const { hooks, call, pending, sources, service } = setup();
+    hooks.afterGenerate?.({ threadId: 1, messageId: 1, contextTokens: 8192, responseTokens: 200 });
+    await Promise.all(pending);
+    const source = sources.get('memory');
+    expect(source).toMatchObject({ id: 'memory', perChat: true });
+    const items = source?.items() ?? [];
+    expect(items.map((item) => [item.text, item.chatId])).toEqual([['Ada hid the key.', 1], ['Sam owes Ada.', 1]]);
+    expect(source?.items({ chatId: 2 })).toEqual([]);
+    expect(source?.read([items[1].id]).map((item) => item.text)).toEqual(['Sam owes Ada.']);
+    expect(source?.read([])).toEqual([]);
+    expect(service.requestSync).toHaveBeenLastCalledWith({ chatId: 1 });
+
+    call('remove', { id: Number(items[0].id) });
+    expect(service.requestSync).toHaveBeenCalledTimes(2);
+    expect(source?.items().map((item) => item.text)).toEqual(['Sam owes Ada.']);
+  });
+
+  it('searches the index when it holds notes, and embeds the notes now before its first sync', async () => {
+    const { hooks, pending, prompt, service, synced, searches } = setup();
+    hooks.afterGenerate?.({ threadId: 1, messageId: 1, contextTokens: 8192, responseTokens: 200 });
+    await Promise.all(pending);
+    expect(service.embed).not.toHaveBeenCalled();
+    const indexed = await hooks.promptSections?.(prompt('Where is the key?'));
+    expect(searches).toEqual(['Where is the key?']);
+    expect((indexed as { text: string }[])[0].text).toContain('Ada hid the key.');
+    expect(service.embed).not.toHaveBeenCalled();
+
+    synced.items = [];
+    const before = await hooks.promptSections?.(prompt('Where is the key?'));
+    expect(searches).toHaveLength(1);
+    expect(service.embed).toHaveBeenCalledTimes(1);
+    expect((before as { text: string }[])[0].text).toContain('Ada hid the key.');
   });
 
   it('leaves out notes about messages that are still in the prompt', async () => {

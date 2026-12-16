@@ -368,6 +368,8 @@ export const embeddings: AddonModule = {
       requestSync();
     });
     context.ipc.handle('status', () => status());
+    // Whether a sync would start by itself now, without the cost of a full status.
+    context.ipc.handle('willIndex', () => settings().auto === true && available());
     context.ipc.handle('syncNow', async () => {
       paused = false;
       await pickModel();

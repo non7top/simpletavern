@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import type { DumpPreview, ImportMode, ImportResult } from '../shared/types';
 import Dialog from './Dialog';
+import { AddonsContext } from './slots';
 import { api, errorText } from './util';
 
 interface Props {
@@ -12,6 +13,13 @@ interface Props {
 export default function ImportDialog({ preview, onClose, onDone }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [indexing, setIndexing] = useState(false);
+  const embeddingsOn = useContext(AddonsContext).some((addon) => addon.id === 'embeddings' && addon.enabled && addon.available);
+
+  useEffect(() => {
+    if (!embeddingsOn) return;
+    void api.addons.call('embeddings', 'willIndex').then((on) => setIndexing(on === true), () => setIndexing(false));
+  }, [embeddingsOn]);
 
   const apply = async (mode: ImportMode) => {
     if (mode === 'replace' && preview.libraryHasData && !window.confirm('Replace everything in the library with this file?')) return;
@@ -38,6 +46,7 @@ export default function ImportDialog({ preview, onClose, onDone }: Props) {
       {others.length > 0 && (
         <p className="hint">Also contains: {others.map(([name, count]) => `${name} (${count})`).join(', ')}. These are kept and exported unchanged.</p>
       )}
+      {indexing && <p className="hint">These characters and chats will be indexed in the background by the embedding model, which sends their text to its server.</p>}
       {error && <div className="error">{error}</div>}
       <div className="row">
         {preview.libraryHasData && (
