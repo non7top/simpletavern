@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { addCharacterShortcut, mentionedCharacterId, removeCharacterShortcut } from '../shared/chatCharacters';
 import { type AuthorsNote, NOTE_DEPTH_MAX, NOTE_EVERY_MAX, readAuthorsNote } from '../shared/authorsNote';
 import { readChatPersona } from '../shared/chatPersona';
@@ -19,6 +19,12 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
   const [fields, setFields] = useState<ChatPersona>(() => readChatPersona(thread));
   const [variables, setVariables] = useState(() => formatVariables(readVariables(thread)));
   const [note, setNote] = useState<AuthorsNote>(() => readAuthorsNote(thread));
+  const [presetNames, setPresetNames] = useState<string[]>([]);
+  const [preset, setPreset] = useState(() => (typeof thread.promptPreset === 'string' ? thread.promptPreset : ''));
+
+  useEffect(() => {
+    void api.settings.get().then((settings) => setPresetNames(Object.keys(settings.promptPresets ?? {})));
+  }, []);
   const [pick, setPick] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -46,6 +52,7 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
       await api.threads.setPersona(thread.id, fields);
       await api.threads.setVariables(thread.id, parseVariables(variables));
       await api.threads.setAuthorsNote(thread.id, note);
+      await api.threads.setPromptPreset(thread.id, preset);
       onNotice('Chat options saved.');
       onClose();
     } catch (failure) {
@@ -109,6 +116,19 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
             <input type="number" min={1} max={NOTE_EVERY_MAX} value={note.every} onChange={(event) => setNote((old) => ({ ...old, every: Number(event.target.value) }))} />
           </label>
         </div>
+
+        <label>
+          Prompt preset for this chat
+          <select value={preset} onChange={(event) => setPreset(event.target.value)}>
+            <option value="">The prompt set in Settings</option>
+            {presetNames.map((entry) => (
+              <option key={entry} value={entry}>
+                {entry}
+              </option>
+            ))}
+          </select>
+          <span className="hint">Presets are made in Settings, under Prompt.</span>
+        </label>
 
         <label>
           Chat variables (one name=value per line)

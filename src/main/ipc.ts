@@ -519,6 +519,15 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     write(`thread:${thread.id}`, 'Saving chat variables', () => store.saveThread(next));
     emit('thread-changed', thread.id);
   });
+  handle('threads:set-prompt-preset', (id, raw) => {
+    const thread = store.getThread(num(id));
+    if (!thread) throw new Error('Thread not found');
+    const asked = typeof raw === 'string' ? raw : '';
+    const name = settings.get().promptPresets[asked] ? asked : '';
+    const { promptPreset: _old, ...rest } = thread;
+    write(`thread:${thread.id}`, 'Saving the prompt preset of a chat', () => store.saveThread((name ? { ...rest, promptPreset: name } : rest) as typeof thread));
+    emit('thread-changed', thread.id);
+  });
   handle('threads:set-authors-note', (id, raw) => {
     const thread = store.getThread(num(id));
     if (!thread) throw new Error('Thread not found');

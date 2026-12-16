@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState } from 'react';
 import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS } from '../shared/limits';
+import { EMPTY_LAYOUT } from '../shared/promptLayout';
 import { cleanSampler, type Sampler } from '../shared/sampler';
 import type { ConnectionTest, ModelInfo, Settings } from '../shared/types';
 import Dialog from './Dialog';
@@ -11,6 +12,7 @@ import ConnectionPage from './settings/ConnectionPage';
 import GeneralPage from './settings/GeneralPage';
 import ImagesPage from './settings/ImagesPage';
 import LimitsPage from './settings/LimitsPage';
+import PromptPage from './settings/PromptPage';
 import SamplingPage from './settings/SamplingPage';
 import { AddonsContext } from './slots';
 import { api, errorText } from './util';
@@ -26,6 +28,7 @@ const CORE_PAGES = [
   { id: 'general', label: 'General' },
   { id: 'connection', label: 'Model server' },
   { id: 'sampling', label: 'Sampling' },
+  { id: 'prompt', label: 'Prompt' },
   { id: 'images', label: 'Images' },
   { id: 'limits', label: 'Limits' },
   { id: 'addons', label: 'Addons' },
@@ -79,6 +82,8 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
         thinking: draft.thinking,
         sampler,
         samplerPresets: presets,
+        promptLayout: draft.promptLayout,
+        promptPresets: draft.promptPresets,
         imageUrl: draft.imageUrl,
         imageModel: draft.imageModel,
         imagePromptStyle: draft.imagePromptStyle,
@@ -133,6 +138,7 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
               />
             )}
             {current === 'sampling' && <SamplingPage sampler={sampler} onSampler={setSampler} presets={presets} onPresets={setPresets} />}
+            {current === 'prompt' && <PromptPage layout={draft.promptLayout ?? EMPTY_LAYOUT} presets={draft.promptPresets ?? {}} onLayout={(next) => set('promptLayout', next)} onPresets={(next) => set('promptPresets', next)} />}
             {current === 'images' && <ImagesPage draft={draft} set={set} setDraft={setDraft} persist={persist} />}
             {current === 'limits' && <LimitsPage draft={draft} set={set} values={coreLimits} onChange={(key, value) => setCoreLimits((all) => ({ ...all, [key]: value }))} />}
             {current === 'addons' && <AddonsPage onChanged={onAddonsChanged} onOpen={(id) => setPage(`addon:${id}`)} />}

@@ -2,6 +2,7 @@ import type { AuthorsNote } from './authorsNote';
 import type { ImagePromptStyle } from './imageStyles';
 import type { InstructTemplate } from './instruct';
 import type { ConnectionProfile } from './profiles';
+import type { PromptLayout } from './promptLayout';
 import type { Sampler } from './sampler';
 import type { ReplayProgress, ReplayResult } from './replayReport';
 export interface Avatar {
@@ -202,6 +203,9 @@ export interface Settings {
   // Sent with every chat request; a field that is not set is left to the server. A character's own sampler overrides single fields.
   sampler: Sampler;
   samplerPresets: Record<string, Sampler>;
+  // Which prompt parts are sent and in what order; a chat can pick one of the saved presets instead (thread.promptPreset).
+  promptLayout: PromptLayout;
+  promptPresets: Record<string, PromptLayout>;
   // SwarmUI address and checkpoint file for <image> prompts; an empty model uses the one SwarmUI has loaded, else the first it lists.
   imageUrl: string;
   imageModel: string;
@@ -393,6 +397,8 @@ export interface SimpletavernApi {
     setPersona: (id: number, fields: ChatPersona) => Promise<void>;
     setVariables: (id: number, variables: Record<string, string>) => Promise<void>;
     setAuthorsNote: (id: number, note: AuthorsNote) => Promise<void>;
+    // An empty name goes back to the layout in Settings.
+    setPromptPreset: (id: number, name: string) => Promise<void>;
     exportReplay: (id: number) => Promise<string | null>;
     delete: (id: number) => Promise<void>;
   };

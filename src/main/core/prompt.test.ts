@@ -393,6 +393,44 @@ describe('prompt assembly', () => {
     expect(data.thread.variables).toEqual({ mood: 'calm' });
   });
 
+  describe('prompt layout', () => {
+    const withLayout = async (layout: Record<string, unknown>, change?: (data: PromptInput) => void) => {
+      const data = input();
+      data.settings = { ...data.settings, promptLayout: layout as never };
+      change?.(data);
+      return assemblePrompt(host(), data);
+    };
+
+    it('gives today\'s prompt when the layout is empty', async () => {
+      const plain = await assemblePrompt(host(), input());
+      expect((await withLayout({})).messages).toEqual(plain.messages);
+    });
+
+    it('leaves a part out when it is turned off and sends a custom part where it was put', async () => {
+      const plain = (await assemblePrompt(host(), input())).messages[0].content;
+      expect(plain).toContain('The user is called Sam.');
+      const off = (await withLayout({ off: ['core:user'] })).messages[0].content;
+      expect(off).not.toContain('The user is called');
+      const added = await withLayout({ custom: [{ id: 'tone', text: 'Tone for {{char}}: dry.', place: 'system', depth: 4 }] });
+      expect(added.messages[0].content.endsWith('Tone for Character 1: dry.')).toBe(true);
+    });
+
+    it('reorders the parts of the system message', async () => {
+      const first = (await withLayout({ order: ['core:user'] })).messages[0].content;
+      expect(first.startsWith('The user is called Sam.')).toBe(true);
+    });
+
+    it('uses the preset a chat picked instead of the layout in Settings, and ignores a preset that is gone', async () => {
+      const preset = { off: ['core:user'] };
+      const data = input();
+      data.settings = { ...data.settings, promptLayout: {} as never, promptPresets: { Plain: preset as never } };
+      data.thread.promptPreset = 'Plain';
+      expect((await assemblePrompt(host(), data)).messages[0].content).not.toContain('The user is called');
+      data.thread.promptPreset = 'Deleted';
+      expect((await assemblePrompt(host(), data)).messages[0].content).toContain('The user is called Sam.');
+    });
+  });
+
   describe("author's note", () => {
     const withNote = async (note: Record<string, unknown>, change?: (data: PromptInput) => void) => {
       const data = input();

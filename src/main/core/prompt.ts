@@ -5,6 +5,7 @@ import type { ChatMsg } from './llm';
 import { reminderFor, userDescriptionFor, userNameFor, userReminderFor, writingInstructionText } from '../../shared/names';
 import { noteIsDue, readAuthorsNote } from '../../shared/authorsNote';
 import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
+import { applyLayout, cleanLayout, type PromptLayout, sectionOrder } from '../../shared/promptLayout';
 import { expandMacros, readVariables } from '../../shared/macros';
 import { withoutThoughts } from '../../shared/thoughts';
 import { estimateTokens } from './tokens';
@@ -105,7 +106,11 @@ function transcriptTask(kind: GenerationKind, userName: string, characterName: s
   return `Write the next narrator message: what happens or what the surroundings look like${instruction ? `, following this instruction: ${instruction}` : ''}. Do not speak as ${userName} or ${characterName}. ${reply}`;
 }
 
-const bySection = (a: PromptSection, b: PromptSection) => a.priority - b.priority;
+// The chat's own preset when it has one that still exists, else the layout set in Settings.
+function layoutFor(settings: Settings, thread: Thread): PromptLayout {
+  const preset = typeof thread.promptPreset === 'string' ? settings.promptPresets?.[thread.promptPreset] : undefined;
+  return cleanLayout(preset ?? settings.promptLayout);
+}
 
 // Each note goes `depth` messages from the end of the body; notes for the same place keep their order. An empty body gets them all.
 export function insertNotes(body: ChatMsg[], notes: { text: string; depth: number }[]): ChatMsg[] {
@@ -192,15 +197,17 @@ export async function assemblePrompt(host: AddonHost, input: PromptInput): Promi
       priority: 30,
     });
   }
-  const sections = [...base, ...(await host.sections(context))].filter((section) => section.text.trim());
+  const layout = layoutFor(settings, input.thread);
+  const sections = applyLayout([...base, ...(await host.sections(context))].filter((section) => section.text.trim()), layout);
+  const bySectionOrder = sectionOrder<PromptSection>(layout);
   const systemText = sections
     .filter((section) => section.position === 'system')
-    .sort(bySection)
+    .sort(bySectionOrder)
     .map((section) => section.text.trim())
     .join('\n\n');
   const notes = sections
     .filter((section) => section.position === 'beforeLast' || section.position === 'atDepth')
-    .sort(bySection)
+    .sort(bySectionOrder)
     .map((section) => ({ text: section.text.trim(), depth: section.position === 'atDepth' ? Math.max(0, Math.floor(section.depth ?? 1)) : 1 }));
   const noteTexts = notes.map((note) => note.text);
   const transformed = await host.transformHistory(context, toHistory({ ...input, speakerId: character.id, transcript }, userName));
