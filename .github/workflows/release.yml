@@ -130,3 +130,87 @@ jobs:
             exit 1
           fi
           gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" "${files[@]}"
+
+  release-linux:
+    needs: check-release-tag
+    if: needs.check-release-tag.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      SERVICE: win
+      COMPOSE_FILE: docker-compose.yml:docker-compose.ci.yml
+      RUN_FLAGS: -T
+      TAG: ${{ needs.check-release-tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || github.event.workflow_run.head_sha }}
+
+      - name: Build cross-build image
+        run: make image-win
+
+      - name: Install dependencies
+        run: make install
+
+      - name: Lint, type-check and test
+        run: make check
+
+      - name: Publish (build AppImage and deb + upload to the GitHub release)
+        run: make publish-linux
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check the packages carry the tag version
+        run: |
+          for f in "dist/simpletavern-${TAG#v}.AppImage" "dist/simpletavern-${TAG#v}.deb"; do
+            if [ ! -f "$f" ]; then
+              echo "expected $f, found: $(ls dist)" >&2
+              exit 1
+            fi
+          done
+
+      # Not SHA256SUMS: the Windows job uploads that name to the same release.
+      - name: Write SHA256SUMS-linux
+        working-directory: dist
+        run: sha256sum "simpletavern-${TAG#v}.AppImage" "simpletavern-${TAG#v}.deb" > SHA256SUMS-linux
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4.2.2
+        with:
+          subject-path: |
+            dist/simpletavern-*.AppImage
+            dist/simpletavern-*.deb
+            dist/SHA256SUMS-linux
+
+      - uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Sign release artifacts (cosign, keyless)
+        shell: bash
+        run: |
+          shopt -s nullglob
+          signed=0
+          for f in dist/simpletavern-*.AppImage dist/simpletavern-*.deb dist/SHA256SUMS-linux; do
+            cosign sign-blob --yes --bundle "$f.cosign.bundle" "$f"
+            signed=$((signed + 1))
+          done
+          if [ "$signed" -ne 3 ]; then
+            echo "expected to sign 3 files, signed $signed" >&2
+            exit 1
+          fi
+
+      - name: Upload SHA256SUMS-linux and signature bundles to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          shopt -s nullglob
+          files=(dist/SHA256SUMS-linux dist/*.cosign.bundle)
+          if [ "${#files[@]}" -ne 4 ]; then
+            echo "expected SHA256SUMS-linux and three bundles, found: ${files[*]}" >&2
+            exit 1
+          fi
+          gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" "${files[@]}"
