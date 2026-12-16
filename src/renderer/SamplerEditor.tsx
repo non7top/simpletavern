@@ -49,7 +49,7 @@ export default function SamplerEditor({ value, onChange }: Props) {
           emit(texts, event.target.value);
         }}
       />
-      <span className="hint">Sent as logit_bias. -100 bans a token, a positive number favours it. Only token ids work: get them from your model's tokenizer, for example the /tokenize call of a llama.cpp server. Lines that do not fit are not sent.</span>
+      <span className="hint">Sent as logit_bias, which llama.cpp servers and LM Studio list. -100 bans a token, a positive number favours it. Only token ids work: get them from your model's tokenizer, for example the /tokenize call of a llama.cpp server. Lines that do not fit are not sent.</span>
     </label>
     </>
   );

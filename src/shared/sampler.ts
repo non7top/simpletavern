@@ -39,8 +39,8 @@ export const SAMPLER_FIELDS: SamplerField[] = [
   { key: 'frequencyPenalty', body: 'frequency_penalty', label: 'Frequency penalty', hint: 'Lowers the chance of words in proportion to how often they appeared.', min: -2, max: 2, step: 0.01, integer: false },
   { key: 'presencePenalty', body: 'presence_penalty', label: 'Presence penalty', hint: 'Lowers the chance of any word that appeared at all.', min: -2, max: 2, step: 0.01, integer: false },
   { key: 'seed', body: 'seed', label: 'Seed', hint: 'The same seed and prompt give the same reply on servers that support it.', min: 0, max: 2147483647, step: 1, integer: true },
-  { key: 'typicalP', body: 'typical_p', label: 'Typical P', hint: 'Locally typical sampling. 1 turns it off. Documented by llama.cpp servers; others may ignore it.', min: 0, max: 1, step: 0.01, integer: false },
-  { key: 'mirostat', body: 'mirostat', label: 'Mirostat mode', hint: '0 off, 1 or 2 keeps the surprise of the text steady. Documented by llama.cpp servers; others may ignore it.', min: 0, max: 2, step: 1, integer: true },
+  { key: 'typicalP', body: 'typical_p', label: 'Typical P', hint: 'Locally typical sampling. 1 turns it off. Documented by llama.cpp servers; LM Studio does not list it for chat requests.', min: 0, max: 1, step: 0.01, integer: false },
+  { key: 'mirostat', body: 'mirostat', label: 'Mirostat mode', hint: '0 off, 1 or 2 keeps the surprise of the text steady. Documented by llama.cpp servers; LM Studio does not list it for chat requests.', min: 0, max: 2, step: 1, integer: true },
   { key: 'mirostatTau', body: 'mirostat_tau', label: 'Mirostat tau', hint: 'The target surprise. llama.cpp defaults to 5.', min: 0, max: 20, step: 0.1, integer: false },
   { key: 'mirostatEta', body: 'mirostat_eta', label: 'Mirostat eta', hint: 'How fast Mirostat adjusts. llama.cpp defaults to 0.1.', min: 0, max: 1, step: 0.01, integer: false },
 ];
