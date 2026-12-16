@@ -30,6 +30,7 @@ import { stamp, writeFileVerified } from './core/storage';
 import { exportDumpBuffer, importDump, type ParsedDump, parseDumpBuffer, previewDump } from './core/dump';
 import { buildImageRequest, imagePromptsIn, removeImageTag } from '../shared/imagePrompt';
 import { applyChatPersona } from '../shared/chatPersona';
+import { checkpointsOf } from '../shared/checkpoints';
 import { userNameFor } from '../shared/names';
 import { buildReplay } from '../shared/replayExport';
 import { type ReplayResult, type ReplayRun, replayReport } from '../shared/replayReport';
@@ -415,6 +416,22 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     thread.name = str(name).trim() || thread.name;
     write(`thread:${thread.id}`, `Renaming a chat`, () => store.saveThread(thread));
     emit('library-changed', null);
+  });
+  handle('threads:branch', (id, messageId, name) => {
+    const thread = write('thread:new', 'Branching a chat', () => store.branchThread(num(id), num(messageId), typeof name === 'string' ? name : undefined));
+    emit('library-changed', null);
+    return thread;
+  });
+  handle('threads:set-checkpoint', (id, messageId, name) => {
+    const thread = store.getThread(num(id));
+    if (!thread) throw new Error('Thread not found');
+    const target = num(messageId);
+    if (!store.listMessages(thread.id).some((message) => message.id === target)) throw new Error('Message not found in this chat');
+    const label = str(name).trim().slice(0, 100);
+    const others = checkpointsOf(thread).filter((checkpoint) => checkpoint.messageId !== target);
+    thread.checkpoints = label ? [...others, { messageId: target, name: label }] : others;
+    write(`thread:${thread.id}`, 'Saving a checkpoint', () => store.saveThread(thread));
+    emit('thread-changed', thread.id);
   });
   handle('threads:export-replay', async (id): Promise<string | null> => {
     const thread = store.getThread(num(id));

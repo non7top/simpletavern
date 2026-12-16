@@ -8,6 +8,7 @@ import MessageItem, { type Speaker } from './MessageItem';
 import ProfileSwitch from './ProfileSwitch';
 import ReplayDialog from './ReplayDialog';
 import { Slot } from './slots';
+import { checkpointsOf } from '../shared/checkpoints';
 import { userNameFor } from '../shared/names';
 import { imageStatus } from './images';
 import { backgroundImageStyle } from './scene';
@@ -21,9 +22,10 @@ interface Props {
   onSettings: (settings: Settings) => void;
   refreshKey: number;
   onNotice: (text: string) => void;
+  onBranched: (thread: Thread) => void;
 }
 
-export default function ChatView({ thread, character, characters, settings, onSettings, refreshKey, onNotice }: Props) {
+export default function ChatView({ thread, character, characters, settings, onSettings, refreshKey, onNotice, onBranched }: Props) {
   const [messages, setMessages] = useState<ListedMessage[]>([]);
   const [busy, setBusy] = useState(false);
   const [stream, setStream] = useState<StreamEvent | null>(null);
@@ -114,6 +116,9 @@ export default function ChatView({ thread, character, characters, settings, onSe
     };
   };
 
+  const checkpoints = useMemo(() => checkpointsOf(thread).filter((item) => messages.some((message) => message.id === item.messageId)), [thread, messages]);
+  const branchFrom = (messageId: number) => void api.threads.branch(thread.id, messageId).then(onBranched, (error) => onNotice(errorText(error)));
+
   const shortcuts = useMemo(() => thread.shortcutButtons ?? [], [thread.shortcutButtons]);
   const lastId = messages.at(-1)?.id;
   const status = imageStatus(messages, busy && stream ? { messageId: stream.messageId, text: stream.text } : null);
@@ -129,6 +134,22 @@ export default function ChatView({ thread, character, characters, settings, onSe
           </div>
           <ContextMeter usage={usage} />
           <ProfileSwitch settings={settings} onSaved={onSettings} onError={onNotice} />
+          {checkpoints.length > 0 && (
+            <select
+              className="profile-switch"
+              title="Start a new chat from a checkpoint"
+              value=""
+              disabled={busy}
+              onChange={(event) => event.target.value && branchFrom(Number(event.target.value))}
+            >
+              <option value="">Checkpoints...</option>
+              {checkpoints.map((item) => (
+                <option key={item.messageId} value={item.messageId}>
+                  Branch from: {item.name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         <div className="chat-head-buttons">
           <button
@@ -184,6 +205,9 @@ export default function ChatView({ thread, character, characters, settings, onSe
                 onRetry={(mode) => void run(() => api.chat.regenerate(thread.id, mode))}
                 onContinue={() => void run(() => api.chat.continueMessage(thread.id))}
                 onSwipe={(id, direction) => void api.messages.swipe(id, direction)}
+                checkpoint={checkpoints.find((item) => item.messageId === message.id)?.name}
+                onBranch={branchFrom}
+                onCheckpoint={(id, name) => void api.threads.setCheckpoint(thread.id, id, name).catch((error) => onNotice(errorText(error)))}
                 onShowContext={setContextFor}
                 onGenerateImage={(id, prompt) => api.images.generate(id, prompt).catch((error) => onNotice(errorText(error)))}
                 onKeepImage={(id, prompt, kept) => void api.images.keep(id, prompt, kept).catch((error) => onNotice(errorText(error)))}

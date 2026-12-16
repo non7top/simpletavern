@@ -116,14 +116,20 @@ export class Store {
          FROM threads t WHERE (?1 IS NULL OR t.character_id = ?1) ORDER BY t.last_message_time DESC, t.id DESC`,
       )
       .all(characterId) as { id: number; characterId: number; name: string; lastMessageTime: number; raw: string; messageCount: number }[];
-    return rows.map((row) => ({
-      id: row.id,
-      characterId: row.characterId,
-      name: row.name,
-      lastMessageTime: row.lastMessageTime,
-      messageCount: row.messageCount,
-      isFav: (JSON.parse(row.raw) as Thread).isFav === true,
-    }));
+    const ids = new Set((this.db.prepare('SELECT id FROM threads').all() as { id: number }[]).map((row) => row.id));
+    return rows.map((row) => {
+      const thread = JSON.parse(row.raw) as Thread;
+      const parentId = (thread.branchedFrom as { threadId?: unknown } | undefined)?.threadId;
+      return {
+        id: row.id,
+        characterId: row.characterId,
+        name: row.name,
+        lastMessageTime: row.lastMessageTime,
+        messageCount: row.messageCount,
+        isFav: thread.isFav === true,
+        ...(typeof parentId === 'number' && ids.has(parentId) ? { parentId } : {}),
+      };
+    });
   }
 
   getThread(id: number): Thread | undefined {
@@ -169,6 +175,39 @@ export class Store {
           message: initial.content,
           name: speaker === -2 ? 'Narrator' : null,
         }, now);
+      }
+      return thread;
+    });
+  }
+
+  // A copy of the chat up to and including one message, as an ordinary thread that remembers where it came from.
+  // Its own lore entries are copied too, so editing them does not change the parent.
+  branchThread(threadId: number, messageId: number, name?: string, now = Date.now()): Thread {
+    const parent = this.getThread(threadId);
+    if (!parent) throw new Error('Thread not found');
+    const messages = this.listMessages(threadId);
+    const cut = messages.findIndex((message) => message.id === messageId);
+    if (cut < 0) throw new Error('Message not found in this chat');
+    return inTransaction(this.db, () => {
+      const id = this.nextId('threads');
+      const { branchedFrom: _old, checkpoints: _checkpoints, ...rest } = structuredClone(parent);
+      const thread = newThreadRow({ ...rest, name: name?.trim() || `${parent.name} (branch)`, loreBookId: id, creationTime: now, lastMessageTime: now, lastViewTime: now, branchedFrom: { threadId, messageId } }, id, now);
+      this.insertThreadRow(thread);
+      const copies = new Map<number, number>();
+      for (const message of messages.slice(0, cut + 1)) {
+        const copy = { ...structuredClone(message), id: this.nextId('messages'), threadId: id };
+        copies.set(message.id, copy.id);
+        this.insertMessageRow(copy);
+      }
+      for (const message of this.listMessages(id)) {
+        if (Array.isArray(message.messageIdsUsed)) message.messageIdsUsed = message.messageIdsUsed.flatMap((used) => copies.get(used) ?? []);
+        if (Array.isArray(message.summariesUsed)) message.summariesUsed = message.summariesUsed.flatMap((use) => (copies.has(use.messageId) ? [{ ...use, messageId: copies.get(use.messageId) as number }] : []));
+        this.saveMessage(message);
+      }
+      const lore = this.rawRows('lore');
+      let nextLoreId = lore.reduce((max, { row }) => Math.max(max, Number(row.id) || 0), 0);
+      for (const { row } of lore) {
+        if (row.bookUrl === '' && Number(row.bookId) === parent.loreBookId) this.insertRawRow('lore', { ...structuredClone(row), id: ++nextLoreId, bookId: id });
       }
       return thread;
     });
