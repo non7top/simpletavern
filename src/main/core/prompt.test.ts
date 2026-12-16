@@ -392,4 +392,43 @@ describe('prompt assembly', () => {
     expect(chat).toBe('I roll {{roll:1d6}} and say Character 1');
     expect(data.thread.variables).toEqual({ mood: 'calm' });
   });
+
+  describe("author's note", () => {
+    const withNote = async (note: Record<string, unknown>, change?: (data: PromptInput) => void) => {
+      const data = input();
+      data.thread.authorsNote = note;
+      change?.(data);
+      return assemblePrompt(host(), data);
+    };
+    const userMessages = (data: PromptInput) => data.messages.filter((message) => message.characterId === -1).length;
+
+    it('goes among the messages at the chosen depth with macros expanded', async () => {
+      const prompt = await withNote({ text: 'Keep {{char}} calm.', place: 'depth', depth: 2, every: 1 });
+      const at = prompt.messages.findIndex((message) => message.content === 'Keep Character 1 calm.');
+      expect(at).toBeGreaterThan(0);
+      expect(prompt.messages[at].role).toBe('system');
+      expect(prompt.messages.length - at).toBeGreaterThanOrEqual(2);
+    });
+
+    it('can join the system message instead', async () => {
+      const prompt = await withNote({ text: 'Stay on topic.', place: 'system', depth: 4, every: 1 });
+      expect(prompt.messages[0].content).toContain('Stay on topic.');
+      expect(prompt.messages.slice(1).some((message) => message.content === 'Stay on topic.')).toBe(false);
+    });
+
+    it('is sent only with every Nth message of the user', async () => {
+      const count = userMessages(input());
+      const due = await withNote({ text: 'Due note.', place: 'system', every: count });
+      expect(due.messages[0].content).toContain('Due note.');
+      const notDue = await withNote({ text: 'Due note.', place: 'system', every: count + 1 });
+      expect(notDue.messages[0].content).not.toContain('Due note.');
+    });
+
+    it('is left out when empty and when an image prompt is built', async () => {
+      const plain = await assemblePrompt(host(), input());
+      expect((await withNote({ text: '  ', place: 'system', every: 1 })).messages).toEqual(plain.messages);
+      const image = await withNote({ text: 'Only text.', place: 'system', every: 1 }, (data) => { data.kind = 'image'; });
+      expect(image.messages.map((message) => message.content).join('\n')).not.toContain('Only text.');
+    });
+  });
 });

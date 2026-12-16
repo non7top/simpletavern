@@ -3,6 +3,7 @@ import type { AddonHost } from '../addons/host';
 import type { HistoryMessage, PromptContext, PromptSection } from '../addons/api';
 import type { ChatMsg } from './llm';
 import { reminderFor, userDescriptionFor, userNameFor, userReminderFor, writingInstructionText } from '../../shared/names';
+import { noteIsDue, readAuthorsNote } from '../../shared/authorsNote';
 import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
 import { expandMacros, readVariables } from '../../shared/macros';
 import { withoutThoughts } from '../../shared/thoughts';
@@ -178,6 +179,11 @@ export async function assemblePrompt(host: AddonHost, input: PromptInput): Promi
     { id: 'core:reminder', text: transcript && !crowded ? '' : reminderFor(input.thread, character), position: 'beforeLast', priority: 0 },
     { id: 'core:user-reminder', text: asUser && userReminder ? `Reminder for writing ${userName}'s messages: ${userReminder}` : '', position: 'beforeLast', priority: 5 },
   ];
+  const note = readAuthorsNote(input.thread);
+  const userCount = input.messages.filter((message) => message.characterId === -1 && !message.hiddenFrom?.includes('ai')).length;
+  if (!asImage && noteIsDue(note, userCount)) {
+    base.push({ id: 'core:authors-note', text: note.text, position: note.place === 'system' ? 'system' : 'atDepth', depth: note.depth, priority: 40 });
+  }
   if (maxParagraphs > 0 && !asImage) {
     base.push({
       id: 'core:paragraphs',
