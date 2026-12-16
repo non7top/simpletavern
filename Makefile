@@ -11,7 +11,7 @@ RUN := $(COMPOSE) run --rm $(RUN_FLAGS)
 # CI sets SERVICE=win so one image does install, checks, bundle and packaging.
 SERVICE ?= dev
 
-.PHONY: help volumes image-dev image-win install lock npm lint typecheck test check build win linux publish-win publish-linux start smoke storage e2e replay stop destroy
+.PHONY: help volumes image-dev image-win install lock npm lint typecheck test check build win linux publish-win publish-linux start smoke ui storage e2e replay stop destroy
 
 help: ## Show this help
 	@grep -hE '^[a-z][a-z-]*:.*?## ' $(MAKEFILE_LIST) \
@@ -70,6 +70,9 @@ start: volumes ## Run the app (needs an X server on $$DISPLAY)
 
 smoke: build ## Start the built app under Xvfb and list its web targets
 	$(RUN) dev xvfb-run -a -s '-screen 0 1400x1000x24' sh scripts/smoke.sh
+
+ui: build ## Open Settings in the built app and save a screenshot of each page in PAGES (one word each) to out/ui/
+	$(RUN) dev xvfb-run -a -s '-screen 0 1400x1000x24' sh scripts/ui.sh $(PAGES)
 
 storage: build ## Start the built app on unusable libraries (read-only, damaged, missing)
 	$(RUN) dev xvfb-run -a -s '-screen 0 1400x1000x24' sh scripts/storage.sh
