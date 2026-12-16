@@ -1,4 +1,5 @@
 import type { AuthorsNote } from './authorsNote';
+import type { GroupConfig } from './group';
 import type { ImagePromptStyle } from './imageStyles';
 import type { InstructTemplate } from './instruct';
 import type { ConnectionProfile } from './profiles';
@@ -406,6 +407,7 @@ export interface SimpletavernApi {
     setPersonaId: (id: number, personaId: string) => Promise<void>;
     // An empty name goes back to the layout in Settings.
     setPromptPreset: (id: number, name: string) => Promise<void>;
+    setGroup: (id: number, group: GroupConfig) => Promise<void>;
     exportReplay: (id: number) => Promise<string | null>;
     delete: (id: number) => Promise<void>;
   };
@@ -419,6 +421,7 @@ export interface SimpletavernApi {
     send: (threadId: number, text: string) => Promise<void>;
     regenerate: (threadId: number, mode?: 'retry' | 'reply') => Promise<void>;
     continueMessage: (threadId: number) => Promise<void>;
+    autoRun: (threadId: number) => Promise<void>;
     stop: (threadId: number) => Promise<void>;
     isGenerating: (threadId: number) => Promise<boolean>;
     contextUsage: (threadId: number) => Promise<ContextUsage>;

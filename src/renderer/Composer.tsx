@@ -18,6 +18,8 @@ interface Props {
   // Resolves to false when nothing could be written.
   onSend: (text: string) => Promise<boolean> | void;
   onStop: () => void;
+  // Set when the chat has a turn order and auto turns; the button lets the characters write on without a message from you.
+  onAuto?: () => void;
   onSaveShortcuts: (shortcuts: Shortcut[]) => Promise<void>;
 }
 
@@ -34,7 +36,7 @@ function loadDefault(): ComposerAction {
   return localStorage.getItem('composerDefault') === 'impersonate' ? 'impersonate' : 'send';
 }
 
-export default function Composer({ threadId, shortcuts, characterName, userName, placeholder, busy, onSend, onStop, onSaveShortcuts }: Props) {
+export default function Composer({ threadId, shortcuts, characterName, userName, placeholder, busy, onSend, onStop, onAuto, onSaveShortcuts }: Props) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const [defaultAction, setDefaultAction] = useState<ComposerAction>(loadDefault);
@@ -194,7 +196,14 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
               Stop
             </button>
           ) : (
-            (['send', 'impersonate'] as const).map(actionButton)
+            <>
+              {(['send', 'impersonate'] as const).map(actionButton)}
+              {onAuto && (
+                <button type="button" title="Let the characters write the next messages without a message from you. Stop ends it." onClick={onAuto}>
+                  Auto
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>

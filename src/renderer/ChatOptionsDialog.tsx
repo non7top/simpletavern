@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { addCharacterShortcut, mentionedCharacterId, removeCharacterShortcut } from '../shared/chatCharacters';
 import { type AuthorsNote, NOTE_DEPTH_MAX, NOTE_EVERY_MAX, readAuthorsNote } from '../shared/authorsNote';
 import { readChatPersona } from '../shared/chatPersona';
+import { cleanGroup, type GroupConfig, MAX_TURNS, memberIds, readGroup, talkOf } from '../shared/group';
 import { characterPersonaId, type LibraryPersona, NO_PERSONA } from '../shared/personas';
 import { formatVariables, parseVariables, readVariables } from '../shared/macros';
 import type { Character, ChatPersona, Thread } from '../shared/types';
@@ -32,6 +33,7 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
       setPersonas(settings.personas ?? []);
     });
   }, []);
+  const [group, setGroup] = useState<GroupConfig>(() => readGroup(thread));
   const [pick, setPick] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -61,6 +63,7 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
       await api.threads.setVariables(thread.id, parseVariables(variables));
       await api.threads.setAuthorsNote(thread.id, note);
       await api.threads.setPromptPreset(thread.id, preset);
+      await api.threads.setGroup(thread.id, group);
       onNotice('Chat options saved.');
       onClose();
     } catch (failure) {
@@ -180,6 +183,48 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
             </button>
           </div>
         ))}
+        {joined.length > 0 && (
+          <>
+            <h3>Who speaks next</h3>
+            <label>
+              Turn order
+              <select value={group.order} onChange={(event) => setGroup((old) => ({ ...old, order: cleanGroup({ order: event.target.value }).order }))}>
+                <option value="manual">Manual: only the chat's character answers, the others when you press their button</option>
+                <option value="natural">Natural: whoever is named in the last message, else by chance to speak</option>
+                <option value="list">List: one after the other, in the order below</option>
+              </select>
+            </label>
+            <span className="hint">The order picks the character who answers your message, and who writes the extra turns below. Muting only affects this choice: a muted character still writes when you press its button.</span>
+            {memberIds(thread).map((id) => (
+              <div className="row" key={id}>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={!group.muted.includes(id)}
+                    onChange={(event) => setGroup((old) => ({ ...old, muted: event.target.checked ? old.muted.filter((other) => other !== id) : [...old.muted, id] }))}
+                  />
+                  <span>{characters.get(id)?.name ?? `Character #${id}`}</span>
+                </label>
+                <label className="push-right">
+                  Chance to speak (%)
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    disabled={group.order !== 'natural'}
+                    value={talkOf(group, id)}
+                    onChange={(event) => setGroup((old) => ({ ...old, talk: { ...old.talk, [String(id)]: Number(event.target.value) } }))}
+                  />
+                </label>
+              </div>
+            ))}
+            <label>
+              Auto turns
+              <input type="number" min={0} max={MAX_TURNS} value={group.turns} onChange={(event) => setGroup((old) => ({ ...old, turns: Number(event.target.value) }))} />
+              <span className="hint">After your message and the first reply, this many more messages are written by the characters. The Auto button next to Send starts the same run without a message from you. 0 turns it off. Stop ends it. With the manual order there are no automatic turns.</span>
+            </label>
+          </>
+        )}
         <div className="row">
           <select value={pick} onChange={(event) => setPick(event.target.value)} disabled={addable.length === 0}>
             <option value="">{addable.length === 0 ? 'No other characters' : 'Choose a character...'}</option>
