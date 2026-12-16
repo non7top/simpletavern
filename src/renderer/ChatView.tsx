@@ -9,6 +9,7 @@ import ProfileSwitch from './ProfileSwitch';
 import ReplayDialog from './ReplayDialog';
 import { Slot } from './slots';
 import { checkpointsOf } from '../shared/checkpoints';
+import { memberIds, readGroup } from '../shared/group';
 import { userNameFor } from '../shared/names';
 import { withLibraryPersona } from '../shared/personas';
 import { imageStatus } from './images';
@@ -122,6 +123,7 @@ export default function ChatView({ thread, character, characters, settings, onSe
   const branchFrom = (messageId: number) => void api.threads.branch(thread.id, messageId).then(onBranched, (error) => onNotice(errorText(error)));
 
   const shortcuts = useMemo(() => thread.shortcutButtons ?? [], [thread.shortcutButtons]);
+  const group = useMemo(() => readGroup(thread), [thread]);
   const lastId = messages.at(-1)?.id;
   const status = imageStatus(messages, busy && stream ? { messageId: stream.messageId, text: stream.text } : null);
 
@@ -233,6 +235,7 @@ export default function ChatView({ thread, character, characters, settings, onSe
             busy={busy}
             onSend={(text) => run(() => api.chat.send(thread.id, text))}
             onStop={() => void api.chat.stop(thread.id)}
+            onAuto={group.order !== 'manual' && group.turns > 0 && memberIds(thread).length > 1 ? () => void run(() => api.chat.autoRun(thread.id)) : undefined}
             onSaveShortcuts={(list) => api.threads.setShortcuts(thread.id, list)}
           />
         </div>
