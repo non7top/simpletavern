@@ -20,7 +20,11 @@ Stack: Electron, React, electron-vite, `node:sqlite`, vitest, biome. See [DESIGN
 
 ## Install
 
-Windows x86-64 only. Download `simpletavern-Setup-<version>.exe` from the [releases page](https://github.com/non7top/simpletavern/releases) and run it, or install without a window:
+Windows x86-64 and Linux x86-64 (macOS is not built yet). Download from the [releases page](https://github.com/non7top/simpletavern/releases).
+
+On Linux take `simpletavern-<version>.AppImage` (make it executable and run it) or `simpletavern-<version>.deb` (`sudo apt install ./simpletavern-<version>.deb`).
+
+On Windows download `simpletavern-Setup-<version>.exe` and run it, or install without a window:
 
 ```sh
 simpletavern-Setup-<version>.exe /S
@@ -33,9 +37,10 @@ Check a download with GitHub's attestation, using a `gh` that is logged in:
 
 ```sh
 gh attestation verify simpletavern-Setup-<version>.exe --repo non7top/simpletavern
+gh attestation verify simpletavern-<version>.AppImage --repo non7top/simpletavern
 ```
 
-Each release also lists `SHA256SUMS` and has a keyless cosign `.cosign.bundle` next to the installer and `SHA256SUMS`.
+Each release also lists `SHA256SUMS` (Windows) and `SHA256SUMS-linux`, and has a keyless cosign `.cosign.bundle` next to each installer, package and checksum file.
 
 ## Development
 
@@ -49,10 +54,11 @@ Everything runs in containers; the only host requirements are Docker and make.
     make smoke      # exercise the Perchance reference window and F12
     make storage    # start the built app on read-only, damaged and missing library folders
     make win        # Windows installer into dist/ (Wine)
+    make linux      # Linux AppImage and deb into dist/
 
 `make e2e` takes `E2E_MODEL=<model key>` and `DUMP_FILE=<path to an export>`; with a dump it also
 imports it and checks that the export is byte-identical.
 
 The Perchance chat page stays available as a reference window (View menu, or
 `SIMPLETAVERN_OPEN_PERCHANCE=1`). F12 or Ctrl+Shift+I opens the dev console for the focused window.
-Pull requests build the Windows installer in CI and comment a download link.
+Pull requests build the Windows installer and the Linux AppImage in CI and comment download links.
