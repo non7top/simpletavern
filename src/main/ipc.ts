@@ -30,6 +30,7 @@ import { stamp, writeFileVerified } from './core/storage';
 import { exportDumpBuffer, importDump, type ParsedDump, parseDumpBuffer, previewDump } from './core/dump';
 import { buildImageRequest, imagePromptsIn, removeImageTag } from '../shared/imagePrompt';
 import { applyAuthorsNote, cleanNote } from '../shared/authorsNote';
+import { applyGroup, cleanGroup } from '../shared/group';
 import { applyChatPersona } from '../shared/chatPersona';
 import { checkpointsOf } from '../shared/checkpoints';
 import { readVariables } from '../shared/macros';
@@ -544,6 +545,12 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     write(`thread:${thread.id}`, 'Saving the persona of the chat', () => store.saveThread((wanted && known ? { ...rest, personaId: wanted } : rest) as typeof thread));
     emit('thread-changed', thread.id);
   });
+  handle('threads:set-group', (id, raw) => {
+    const thread = store.getThread(num(id));
+    if (!thread) throw new Error('Thread not found');
+    write(`thread:${thread.id}`, 'Saving the group settings', () => store.saveThread(applyGroup(thread, cleanGroup(raw))));
+    emit('thread-changed', thread.id);
+  });
   handle('threads:set-persona', (id, raw) => {
     const thread = store.getThread(num(id));
     if (!thread) throw new Error('Thread not found');
@@ -613,6 +620,10 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
   handle('chat:continue', (threadId) => {
     writable();
     return chat.continueMessage(num(threadId));
+  });
+  handle('chat:auto-run', (threadId) => {
+    writable();
+    return chat.autoRun(num(threadId));
   });
   handle('chat:stop', (threadId) => chat.stop(num(threadId)));
   handle('chat:is-generating', (threadId) => chat.isGenerating(num(threadId)));

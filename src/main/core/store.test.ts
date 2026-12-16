@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { memoryStore } from '../../test/fixture';
+import { addCharacterShortcut } from '../../shared/chatCharacters';
+import { applyGroup, DEFAULT_GROUP, memberIds, readGroup } from '../../shared/group';
 
 describe('store', () => {
   it('creates a thread from the initial messages with the right speakers', () => {
@@ -64,6 +66,19 @@ describe('store', () => {
     store.deleteThread(parent.id);
     expect(store.listThreads(character.id).find((summary) => summary.id === branch.id)?.parentId).toBeUndefined();
     expect(() => store.branchThread(branch.id, 99999)).toThrow(/not found/);
+  });
+
+  it('a branch keeps the group settings and the added characters', () => {
+    const store = memoryStore();
+    const first = store.createCharacter({ name: 'Ada' });
+    const second = store.createCharacter({ name: 'Bo' });
+    const parent = store.createThread(first.id, 'Story');
+    parent.shortcutButtons = addCharacterShortcut(parent.shortcutButtons, second);
+    store.saveThread(applyGroup(parent, { ...DEFAULT_GROUP, order: 'natural', muted: [second.id], turns: 2 }));
+    const message = store.insertMessage(parent.id, { characterId: -1, message: 'hello' });
+    const branch = store.branchThread(parent.id, message.id);
+    expect(readGroup(branch)).toEqual({ ...DEFAULT_GROUP, order: 'natural', muted: [second.id], turns: 2 });
+    expect(memberIds(branch)).toEqual([first.id, second.id]);
   });
 
   it('numbers messages per thread and cascades deletes', () => {

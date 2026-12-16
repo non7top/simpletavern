@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AddonHost } from '../addons/host';
 import { makeDumpJson, memoryStore } from '../../test/fixture';
 import { readGeneration, readPrompt, readReasoning } from '../../shared/generation';
-import type { Message } from '../../shared/types';
+import { addCharacterShortcut } from '../../shared/chatCharacters';
+import { applyGroup, DEFAULT_GROUP, type GroupConfig } from '../../shared/group';
+import type { Message, Thread } from '../../shared/types';
 import { activeIndex } from './swipes';
 import { ChatService } from './chat';
 import { ContextInfo } from './context';
@@ -597,5 +599,99 @@ describe('persona library in the prompt', () => {
     store.saveThread({ ...thread, personaId: 'none' });
     await chat.send(1, 'Hi');
     expect(JSON.stringify(requests[0].messages)).not.toContain('Ada Pilot');
+  });
+});
+
+describe('group chats', () => {
+  const grouped = (config: Partial<GroupConfig>) => {
+    const made = setup(() => sseBody('A line.'));
+    const thread = made.store.getThread(1) as Thread;
+    thread.shortcutButtons = addCharacterShortcut([], { id: 2, name: 'Character 2' });
+    made.store.saveThread(applyGroup(thread, { ...DEFAULT_GROUP, ...config }));
+    const speakers = () => made.store.listMessages(1).map((message) => message.characterId);
+    return { ...made, speakers };
+  };
+
+  it('keeps the old behaviour with the manual order: the chat character answers', async () => {
+    const { chat, store } = grouped({});
+    await chat.send(1, 'Hi!');
+    expect(store.listMessages(1).at(-1)?.characterId).toBe(1);
+  });
+
+  it('answers a plain message with the member named in it in the natural order', async () => {
+    const { chat, store, requests } = grouped({ order: 'natural' });
+    await chat.send(1, 'What do you say, Character 2?');
+    const last = store.listMessages(1).at(-1);
+    expect(last?.characterId).toBe(2);
+    expect(last?.message).toBe('A line.');
+    expect(requests[0].messages.at(-1)?.content).toContain('Character 2');
+  });
+
+  it('goes round the list and writes the extra turns after the first reply', async () => {
+    const { chat, store, speakers } = grouped({ order: 'list', turns: 3 });
+    const before = store.listMessages(1).length;
+    await chat.send(1, 'Hello both');
+    expect(speakers().slice(before)).toEqual([-1, 2, 1, 2, 1]);
+  });
+
+  it('does not write the extra turns for an /ai command, nor with the manual order', async () => {
+    const { chat, store, speakers } = grouped({ order: 'list', turns: 3 });
+    const before = store.listMessages(1).length;
+    await chat.send(1, '/ai @Character 2#2');
+    expect(speakers().slice(before)).toEqual([2]);
+    const manual = grouped({ turns: 3 });
+    const start = manual.store.listMessages(1).length;
+    await manual.chat.send(1, 'Hello');
+    expect(manual.speakers().slice(start)).toEqual([-1, 1]);
+  });
+
+  it('writes no reply when the only character answering is muted', async () => {
+    const { chat, store, requests } = grouped({ muted: [1] });
+    const before = store.listMessages(1).length;
+    await chat.send(1, 'Anyone?');
+    expect(store.listMessages(1).length).toBe(before + 1);
+    expect(requests).toHaveLength(0);
+  });
+
+  it('skips a muted member in the list order but still writes for its /ai command', async () => {
+    const { chat, store, speakers } = grouped({ order: 'list', turns: 2, muted: [2] });
+    const before = store.listMessages(1).length;
+    await chat.send(1, 'Hi');
+    expect(speakers().slice(before)).toEqual([-1, 1, 1, 1]);
+    await chat.send(1, '/ai @Character 2#2');
+    expect(speakers().at(-1)).toBe(2);
+  });
+
+  it('autoRun writes the turns without a user message, and refuses when it is off', async () => {
+    const { chat, store, speakers } = grouped({ order: 'list', turns: 2 });
+    const before = store.listMessages(1).length;
+    await chat.autoRun(1);
+    expect(speakers().slice(before)).toEqual([2, 1]);
+    const manual = grouped({ turns: 2 });
+    await expect(manual.chat.autoRun(1)).rejects.toThrow(/turn order/);
+    const off = grouped({ order: 'list' });
+    await expect(off.chat.autoRun(1)).rejects.toThrow(/auto turns/);
+  });
+
+  it('Stop ends an auto run after the message being written', async () => {
+    let calls = 0;
+    const made = setup(() => {
+      calls += 1;
+      if (calls === 1) made.chat.stop(1);
+      return sseBody('A line.');
+    });
+    const thread = made.store.getThread(1) as Thread;
+    thread.shortcutButtons = addCharacterShortcut([], { id: 2, name: 'Character 2' });
+    made.store.saveThread(applyGroup(thread, { ...DEFAULT_GROUP, order: 'list', turns: 5 }));
+    await made.chat.autoRun(1);
+    expect(calls).toBe(1);
+  });
+
+  it('gives each speaker its own view: the others appear as named speakers', async () => {
+    const { chat, requests } = grouped({ order: 'list', turns: 1 });
+    await chat.send(1, 'Hello both');
+    const second = JSON.stringify(requests[1].messages);
+    expect(second).toContain('You are Character 1 in a roleplay');
+    expect(second).toContain('[[Character 2]]: A line.');
   });
 });

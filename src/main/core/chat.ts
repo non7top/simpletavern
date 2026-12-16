@@ -2,6 +2,7 @@ import { COMMAND_PATTERN } from '../../shared/commands';
 import { IMAGE_STATUS, imagePromptsIn, imageTagsFrom, parseImageCommand } from '../../shared/imagePrompt';
 import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
 import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS, limitOr } from '../../shared/limits';
+import { memberIds, nextSpeaker, readGroup } from '../../shared/group';
 import { mergeSamplers, samplerInfo } from '../../shared/sampler';
 import { GENERATION_KEY, type GenerationInfo, readGeneration, tokensPerSecond, withPrompt, withReasoning } from '../../shared/generation';
 import type { Character, ContextUsage, Message, Settings, StreamEvent } from '../../shared/types';
@@ -169,7 +170,13 @@ export class ChatService {
       });
     } else {
       if (text) store.insertMessage(threadId, { characterId: -1, message: text });
-      target = store.insertMessage(threadId, { characterId: thread.characterId, message: '' });
+      const replier = this.speakerFor(threadId, true, false);
+      if (replier === null) {
+        emit('thread-changed', threadId);
+        return;
+      }
+      speakerId = replier;
+      target = store.insertMessage(threadId, { characterId: replier, message: '' });
     }
     emit('thread-changed', threadId);
     await this.generate(
@@ -183,6 +190,43 @@ export class ChatService {
       speakerId,
     );
     if (!fromAutoReply && (!command || kind === 'user')) await this.autoReplies(threadId);
+    if (!fromAutoReply && !command) await this.groupTurns(threadId, readGroup(thread).turns, false);
+  }
+
+  // The member who writes next by the chat's turn order, or null when nobody does.
+  private speakerFor(threadId: number, mustReply: boolean, auto: boolean): number | null {
+    const { store } = this.deps;
+    const thread = store.getThread(threadId);
+    if (!thread) return null;
+    const members = memberIds(thread).flatMap((id) => {
+      const member = store.getCharacter(id);
+      return member ? [{ id, name: member.name }] : [];
+    });
+    return nextSpeaker({ members, config: readGroup(thread), messages: store.listMessages(threadId), mustReply, auto });
+  }
+
+  // Members keep replying, up to `turns` messages; a turn nobody wants, an error or Stop ends the run.
+  private async groupTurns(threadId: number, turns: number, mustReplyFirst: boolean): Promise<void> {
+    const { store, emit } = this.deps;
+    for (let turn = 0; turn < turns && !this.stopped.has(threadId); turn += 1) {
+      const speaker = this.speakerFor(threadId, mustReplyFirst && turn === 0, true);
+      if (speaker === null) return;
+      const target = store.insertMessage(threadId, { characterId: speaker, message: '' });
+      emit('thread-changed', threadId);
+      await this.generate(threadId, target.id, 'ai', '', () => store.deleteMessage(target.id), speaker);
+    }
+  }
+
+  // The Auto button: members write the next messages without a message from the user.
+  async autoRun(threadId: number): Promise<void> {
+    const thread = this.deps.store.getThread(threadId);
+    if (!thread) throw new Error('Thread not found');
+    if (this.running.has(threadId)) throw new Error('A reply is already being written in this thread');
+    const group = readGroup(thread);
+    if (group.order === 'manual') throw new Error('Choose a turn order other than manual in Chat options first.');
+    if (group.turns < 1) throw new Error('Set the number of auto turns in Chat options first.');
+    this.stopped.delete(threadId);
+    await this.groupTurns(threadId, group.turns, true);
   }
 
   // Shortcuts marked Auto-reply are sent in order after a plain message and its reply, or after a /user message; Stop ends the run.
