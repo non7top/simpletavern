@@ -579,6 +579,16 @@ describe('persona library in the prompt', () => {
     expect(second).toContain('A sky pilot from the north.');
   });
 
+  it('uses another character as the persona, as it is now', async () => {
+    const { chat, requests, store } = setup(() => sseBody('Hello.'));
+    const thread = store.getThread(1);
+    const other = store.getCharacter(2);
+    if (!thread || !other) throw new Error('missing');
+    store.saveThread({ ...thread, personaId: 'character:2' });
+    await chat.send(1, 'Hi');
+    expect(JSON.stringify(requests[0].messages)).toContain(other.roleInstruction);
+  });
+
   it('uses no library persona when the chat says none', async () => {
     const { chat, requests, settings, store } = setup(() => sseBody('Hello.'));
     settings.save(library);

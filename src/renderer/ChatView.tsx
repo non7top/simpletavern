@@ -97,7 +97,7 @@ export default function ChatView({ thread, character, characters, settings, onSe
     return ok;
   };
 
-  const shownThread = useMemo(() => withLibraryPersona(thread, settings), [thread, settings]);
+  const shownThread = useMemo(() => withLibraryPersona(thread, settings, (id) => characters.get(id)), [thread, settings, characters]);
   const userName = userNameFor(shownThread, character, settings.userName);
   const characterName = character?.name ?? 'Character';
   const systemName = thread.systemCharacter?.name?.trim() || character?.systemCharacter?.name?.trim() || 'Narrator';

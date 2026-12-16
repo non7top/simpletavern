@@ -1,5 +1,5 @@
 import { type ClipboardEvent, useEffect, useState } from 'react';
-import { exportPersonas, type LibraryPersona, newPersona, parsePersonas } from '../../shared/personas';
+import { characterPersonaId, exportPersonas, type LibraryPersona, newPersona, parsePersonas } from '../../shared/personas';
 import Avatar from '../Avatar';
 import { avatarDataUrl, firstImage } from '../avatarPaste';
 import { api, errorText } from '../util';
@@ -41,6 +41,26 @@ export default function PersonasPage({ personas, defaultId, locks, onChange }: P
         Who you are in a chat. A chat uses the persona picked in its options, else the one locked to its character, else the default. The name, description and reminder you set in a chat's own options win over the persona's, and the persona wins over the character's own
         user text. The avatar shows beside your messages.
       </span>
+      <label>
+        Default persona
+        <select value={defaultId} onChange={(event) => emit({ defaultPersonaId: event.target.value })}>
+          <option value="">None</option>
+          <optgroup label="Personas">
+            {personas.map((persona) => (
+              <option key={persona.id} value={persona.id}>
+                {persona.name}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Characters (as they are now)">
+            {[...names].map(([id, name]) => (
+              <option key={id} value={characterPersonaId(id)}>
+                {name}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      </label>
       {personas.length === 0 && <span className="hint">No personas yet.</span>}
       {personas.map((persona) => (
         <details className="prompt-part" key={persona.id}>
@@ -80,10 +100,6 @@ export default function PersonasPage({ personas, defaultId, locks, onChange }: P
                 </select>
               </label>
             </div>
-            <label className="check">
-              <input type="checkbox" checked={defaultId === persona.id} onChange={(event) => emit({ defaultPersonaId: event.target.checked ? persona.id : '' })} />
-              <span>The default persona</span>
-            </label>
             <div className="row">
               <span>{lockedTo(persona.id).length === 0 ? 'Not locked to a character.' : `Locked to: ${lockedTo(persona.id).map((id) => names.get(id) ?? `#${id}`).join(', ')}.`}</span>
             </div>
