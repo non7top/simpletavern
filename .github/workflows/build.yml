@@ -37,6 +37,9 @@ jobs:
       - name: Package Windows installer
         run: make win
 
+      - name: Package Linux AppImage and deb
+        run: make linux
+
       - uses: sigstore/cosign-installer@v4.1.4
         if: github.actor != 'dependabot[bot]'
 
@@ -64,9 +67,17 @@ jobs:
           retention-days: 14
           archive: false
 
+      - name: Upload AppImage
+        id: upload-appimage
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/*.AppImage
+          retention-days: 14
+          archive: false
+
       - name: Comment download link on PR
         if: github.event_name == 'pull_request' && !env.ACT
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh pr comment "${{ github.event.pull_request.number }}" --body "Windows build ready for \`${{ steps.vars.outputs.sha_short }}\`: [installer](${{ steps.upload-installer.outputs.artifact-url }})"
+          gh pr comment "${{ github.event.pull_request.number }}" --body "Builds ready for \`${{ steps.vars.outputs.sha_short }}\`: [installer](${{ steps.upload-installer.outputs.artifact-url }}), [AppImage](${{ steps.upload-appimage.outputs.artifact-url }})"

@@ -11,7 +11,7 @@ RUN := $(COMPOSE) run --rm $(RUN_FLAGS)
 # CI sets SERVICE=win so one image does install, checks, bundle and packaging.
 SERVICE ?= dev
 
-.PHONY: help volumes image-dev image-win install lock npm lint typecheck test check build win publish-win start smoke storage e2e replay stop destroy
+.PHONY: help volumes image-dev image-win install lock npm lint typecheck test check build win linux publish-win publish-linux start smoke storage e2e replay stop destroy
 
 help: ## Show this help
 	@grep -hE '^[a-z][a-z-]*:.*?## ' $(MAKEFILE_LIST) \
@@ -54,9 +54,15 @@ build: volumes ## Bundle main, preload and renderer into out/
 win: build ## Cross-build the Windows installer into dist/ (Wine)
 	$(RUN) win npx electron-builder --win --publish never
 
+linux: build ## Build the Linux AppImage and deb into dist/
+	$(RUN) win npx electron-builder --linux --publish never $(LINUX_FLAGS)
+
 # CI only: needs GH_TOKEN in the environment, which is forwarded into the container.
 publish-win: build ## Cross-build the installer and publish it to the GitHub release
 	$(RUN) -e GH_TOKEN -e GITHUB_TOKEN win npx electron-builder --win --publish always
+
+publish-linux: build ## Build the AppImage and deb and publish them to the GitHub release
+	$(RUN) -e GH_TOKEN -e GITHUB_TOKEN win npx electron-builder --linux --publish always
 
 # Always the dev service: the Wine image has no X libraries.
 start: volumes ## Run the app (needs an X server on $$DISPLAY)
