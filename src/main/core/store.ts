@@ -2,6 +2,7 @@ import type {
   Character,
   CharacterSummary,
   Message,
+  NewChatOptions,
   NewCharacter,
   Thread,
   ThreadSummary,
@@ -62,6 +63,7 @@ export class Store {
         creationTime: character.creationTime ?? 0,
         tags: cleanTags(character.tags),
         favorite: character.favorite === true,
+        hidden: character.hidden === true,
         threadCount: row.threadCount,
       };
     });
@@ -107,6 +109,22 @@ export class Store {
     const character = newCharacterRow(input, this.nextId('characters'), now);
     this.insertCharacterRow(character);
     return character;
+  }
+
+  // A new character with the same text, avatar, tags and settings, and no chats. Lore books are shared by their address, not copied.
+  duplicateCharacter(id: number, now = Date.now()): Character {
+    const source = this.getCharacter(id);
+    if (!source || source.hidden === true) throw new Error(`Character ${id} not found`);
+    const { id: _id, uuid: _uuid, hidden: _hidden, favorite: _favorite, ...rest } = structuredClone(source);
+    const copy = { ...rest, name: `${source.name} (copy)`, creationTime: now, lastMessageTime: 0 };
+    const row = newCharacterRow(copy as NewCharacter, this.nextId('characters'), now);
+    this.insertCharacterRow(row);
+    return row;
+  }
+
+  // The character behind chats that have none; made on first use.
+  narratorCharacter(now = Date.now()): Character {
+    return this.allCharacters().find((character) => character.hidden === true) ?? this.createCharacter({ name: 'Narrator', hidden: true }, now);
   }
 
   deleteCharacter(id: number): void {
@@ -169,13 +187,15 @@ export class Store {
   }
 
   // A new thread starts with the character's initial messages, as the Perchance page does.
-  createThread(characterId: number, name?: string, now = Date.now()): Thread {
+  createThread(characterId: number, name?: string, now = Date.now(), options: NewChatOptions = {}): Thread {
     const character = this.getCharacter(characterId);
     if (!character) throw new Error(`Character ${characterId} not found`);
     return inTransaction(this.db, () => {
       const thread = newThreadRow(
         {
           characterId,
+          ...(options.withoutUser ? { withoutUser: true } : {}),
+          ...(options.withoutCharacter ? { withoutCharacter: true } : {}),
           name: name || `Chat ${new Date(now).toISOString().slice(0, 16).replace('T', ' ')}`,
           loreBookId: this.nextId('threads'),
           modelName: character.modelName,

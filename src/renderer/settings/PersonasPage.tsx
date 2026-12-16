@@ -18,7 +18,7 @@ export default function PersonasPage({ personas, defaultId, locks, onChange }: P
   const [pick, setPick] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    void api.characters.list().then((list) => setNames(new Map(list.map((entry) => [entry.id, entry.name]))));
+    void api.characters.list().then((list) => setNames(new Map(list.filter((entry) => !entry.hidden).map((entry) => [entry.id, entry.name]))));
   }, []);
 
   const emit = (patch: Partial<Parameters<Props['onChange']>[0]>) => onChange({ personas, defaultPersonaId: defaultId, personaByCharacter: locks, ...patch });

@@ -84,6 +84,8 @@ export interface Character {
   // Labels for the character list; imported from a card's tags.
   tags?: string[];
   favorite?: boolean;
+  // The built-in Narrator that owns chats without a character; it is not listed with the others.
+  hidden?: boolean;
   $types?: Record<string, string>;
   [key: string]: unknown;
 }
@@ -96,6 +98,13 @@ export interface ChatPersona {
   characterReminder: string;
   // The characters talk to each other: the prompt never mentions a user.
   withoutUser: boolean;
+  // The chat's characters do not answer on their own; the narrator does.
+  withoutCharacter: boolean;
+}
+
+export interface NewChatOptions {
+  withoutUser?: boolean;
+  withoutCharacter?: boolean;
 }
 
 export interface Thread {
@@ -151,6 +160,7 @@ export interface CharacterSummary {
   creationTime: number;
   tags: string[];
   favorite: boolean;
+  hidden: boolean;
   threadCount: number;
 }
 
@@ -400,6 +410,8 @@ export interface SimpletavernApi {
     // Bulk actions on the list. Tags are added and removed without touching the other tags of each character.
     update: (ids: number[], change: { addTags?: string[]; removeTags?: string[]; favorite?: boolean }) => Promise<void>;
     deleteMany: (ids: number[]) => Promise<number>;
+    // A copy with the same text and settings and no chats; its name ends in "(copy)".
+    duplicate: (id: number) => Promise<Character>;
     // Asks for a folder and writes one PNG card per character; returns the folder, or null when cancelled.
     exportMany: (ids: number[]) => Promise<{ folder: string; count: number } | null>;
     save: (character: Character) => Promise<void>;
@@ -411,7 +423,8 @@ export interface SimpletavernApi {
     list: (characterId: number) => Promise<ThreadSummary[]>;
     listAll: () => Promise<ThreadSummary[]>;
     get: (id: number) => Promise<Thread | null>;
-    create: (characterId: number, name?: string) => Promise<Thread>;
+    // Character 0 starts a chat with the built-in Narrator only.
+    create: (characterId: number, name?: string, options?: NewChatOptions) => Promise<Thread>;
     rename: (id: number, name: string) => Promise<void>;
     // A copy of the chat up to and including the message.
     branch: (id: number, messageId: number, name?: string) => Promise<Thread>;

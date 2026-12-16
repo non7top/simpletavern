@@ -37,13 +37,14 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
   const [pick, setPick] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const set = (key: Exclude<keyof ChatPersona, 'withoutUser'>, value: string) => setFields((old) => ({ ...old, [key]: value }));
+  const set = (key: Exclude<keyof ChatPersona, 'withoutUser' | 'withoutCharacter'>, value: string) => setFields((old) => ({ ...old, [key]: value }));
 
   const joined = (thread.shortcutButtons ?? []).flatMap((shortcut) => {
     const id = mentionedCharacterId(shortcut);
     return id === null ? [] : [id];
   });
-  const addable = [...characters.values()].filter((entry) => entry.id !== thread.characterId && !joined.includes(entry.id));
+  const listed = [...characters.values()].filter((entry) => entry.hidden !== true);
+  const addable = listed.filter((entry) => entry.id !== thread.characterId && !joined.includes(entry.id));
 
   const changeShortcuts = async (next: Thread['shortcutButtons']) => {
     setError('');
@@ -83,6 +84,13 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
             <span className="hint block">For scenes between characters. The prompt never names or mentions you, and the characters are told nobody else takes part. Use the character buttons or /ai @Name instructions to steer the scene.</span>
           </span>
         </label>
+        <label className="check">
+          <input type="checkbox" checked={fields.withoutCharacter} onChange={(event) => setFields((old) => ({ ...old, withoutCharacter: event.target.checked }))} />
+          <span>
+            No character in this chat
+            <span className="hint block">The narrator answers your messages and the characters stay quiet. The character buttons and /ai instructions still make a character write.</span>
+          </span>
+        </label>
         <label>
           Persona from the library
           <select value={personaId} onChange={(event) => setPersonaId(event.target.value)}>
@@ -96,7 +104,7 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
               ))}
             </optgroup>
             <optgroup label="Characters (as they are now)">
-              {[...characters.values()].map((other) => (
+              {listed.map((other) => (
                 <option key={other.id} value={characterPersonaId(other.id)}>
                   {other.name}
                 </option>

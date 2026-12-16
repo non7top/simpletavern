@@ -237,6 +237,9 @@ details.prompt-part[open] > summary { margin-bottom: 6px; }
 .toast { position: fixed; right: 16px; bottom: 16px; max-width: 420px; background: var(--text); color: #fff; padding: 10px 14px; border-radius: 8px; display: flex; gap: 10px; align-items: center; z-index: 20; overflow-wrap: anywhere; }
 .toast .btn-plain { color: #c9d4ee; }
 
+.new-chat { display: flex; flex-direction: column; gap: 6px; }
+.new-chat label { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; }
+.new-chat select { flex: 1; min-width: 0; }
 .library-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 0; }
 .library-bar select { flex: 1; min-width: 0; }
 .tag-row { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0; max-height: 84px; overflow: auto; }

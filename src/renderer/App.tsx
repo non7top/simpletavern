@@ -7,6 +7,7 @@ import type {
   ImportResult,
   JobInfo,
   LibraryStatus,
+  NewChatOptions,
   Settings,
   Thread,
   ThreadSummary,
@@ -183,11 +184,11 @@ export default function App() {
     });
   };
 
-  const newThread = async (id: number) => {
-    const created = await api.threads.create(id);
+  const newThread = async (id: number, options?: NewChatOptions) => {
+    const created = await api.threads.create(id, undefined, options);
     await loadThreads();
     await loadCharacters();
-    setCharacterId(id);
+    setCharacterId(created.characterId);
     setThreadId(created.id);
   };
 
@@ -254,7 +255,7 @@ export default function App() {
             setEditing(id);
             setDialog('character');
           }}
-          onNewThread={(id) => void newThread(id).catch((error) => say(errorText(error)))}
+          onNewThread={(id, options) => void newThread(id, options).catch((error) => say(errorText(error)))}
           onRenameThread={(id, name) => void api.threads.rename(id, name).then(() => loadThreads())}
           onDeleteThread={(id) =>
             void api.threads.delete(id).then(async () => {
@@ -291,8 +292,8 @@ export default function App() {
             <div className="welcome">
               <h1>simpletavern</h1>
               <p className="hint">
-                {characters.length === 0
-                  ? 'Import a Perchance export or create a character to begin.'
+                {characters.every((entry) => entry.hidden)
+                  ? 'Import a Perchance export, create a character or start a narrator-only chat on the Chats tab.'
                   : characterId === null
                     ? 'Pick a character on the left.'
                     : 'Pick a chat, or start a new one.'}

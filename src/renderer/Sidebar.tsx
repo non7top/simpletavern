@@ -1,6 +1,6 @@
 import { useContext, useMemo, useRef, useState } from 'react';
 import { type CharacterSort, matchesFilter, parseTags, sortLibrary, tagCounts } from '../shared/characterLibrary';
-import type { CharacterSummary, JobInfo, ThreadSummary } from '../shared/types';
+import type { CharacterSummary, JobInfo, NewChatOptions, ThreadSummary } from '../shared/types';
 import Avatar from './Avatar';
 import Icon from './Icon';
 import { AddonsContext, Slot } from './slots';
@@ -21,7 +21,7 @@ interface Props {
   onImportLink: () => void;
   onImportCard: () => void;
   onEditCharacter: (id: number) => void;
-  onNewThread: (characterId: number) => void;
+  onNewThread: (characterId: number, options?: NewChatOptions) => void;
   onRenameThread: (id: number, name: string) => void;
   onDeleteThread: (id: number) => void;
   onCharactersDeleted: (ids: number[]) => void;
@@ -68,11 +68,12 @@ export default function Sidebar(props: Props) {
     if (save && name && name !== thread.name) props.onRenameThread(thread.id, name);
   };
   const needle = filter.trim().toLowerCase();
+  const listed = useMemo(() => props.characters.filter((character) => !character.hidden), [props.characters]);
   const shown = useMemo(
-    () => sortLibrary(props.characters.filter((character) => matchesFilter(character, { needle, tags: activeTags, favoritesOnly })), sort),
-    [props.characters, needle, activeTags, favoritesOnly, sort],
+    () => sortLibrary(listed.filter((character) => matchesFilter(character, { needle, tags: activeTags, favoritesOnly })), sort),
+    [listed, needle, activeTags, favoritesOnly, sort],
   );
-  const tags = useMemo(() => tagCounts(props.characters), [props.characters]);
+  const tags = useMemo(() => tagCounts(listed), [listed]);
   const picked = shown.filter((character) => pickedIds.has(character.id));
   const failed = (error: unknown) => setNote(errorText(error));
   const bulk = (run: () => Promise<unknown>) => {
@@ -84,7 +85,10 @@ export default function Sidebar(props: Props) {
     () => props.threads.filter((thread) => thread.name.toLowerCase().includes(needle) || (characterById.get(thread.characterId)?.name ?? '').toLowerCase().includes(needle)),
     [props.threads, characterById, needle],
   );
-  const current = props.characters.find((character) => character.id === props.characterId);
+  const [newFor, setNewFor] = useState<number | undefined>(undefined);
+  const [newWithoutUser, setNewWithoutUser] = useState(false);
+  const [newWithoutCharacter, setNewWithoutCharacter] = useState(false);
+  const newTarget = newFor ?? (listed.some((character) => character.id === props.characterId) ? (props.characterId as number) : 0);
   const loreOn = useContext(AddonsContext).some((addon) => addon.id === 'lorebook' && addon.enabled && addon.available);
 
   return (
@@ -203,6 +207,17 @@ export default function Sidebar(props: Props) {
                   </button>
                   <button
                     type="button"
+                    disabled={picked.length === 0}
+                    onClick={() =>
+                      bulk(async () => {
+                        for (const character of picked) await api.characters.duplicate(character.id);
+                      })
+                    }
+                  >
+                    Duplicate
+                  </button>
+                  <button
+                    type="button"
                     className="btn-danger"
                     disabled={picked.length === 0}
                     onClick={() => {
@@ -271,13 +286,16 @@ export default function Sidebar(props: Props) {
                   <button type="button" className="icon-btn" title="Edit this character" onClick={() => props.onOpenCharacter(character.id)}>
                     <Icon name="pencil" />
                   </button>
+                  <button type="button" className="icon-btn" title="Duplicate this character (without its chats)" onClick={() => bulk(() => api.characters.duplicate(character.id))}>
+                    <Icon name="copy" />
+                  </button>
                   <button type="button" className="icon-btn" title="New chat with this character" onClick={() => props.onNewThread(character.id)}>
                     <Icon name="plus" />
                   </button>
                 </span>
               </div>
             ))}
-            {shown.length === 0 && <div className="hint pad">{props.characters.length ? 'No match.' : 'No characters yet. Import an export or create one.'}</div>}
+            {shown.length === 0 && <div className="hint pad">{listed.length ? 'No match.' : 'No characters yet. Import an export or create one.'}</div>}
             <div className="pad row">
               <button type="button" onClick={props.onNewCharacter}>
                 New character
@@ -293,11 +311,33 @@ export default function Sidebar(props: Props) {
         )}
         {tab === 'chats' && (
           <>
-            <div className="pad">
-              <button type="button" className="btn-primary wide" disabled={!current} onClick={() => current && props.onNewThread(current.id)}>
-                {current ? `New chat with ${current.name}` : 'New chat'}
+            <div className="pad new-chat">
+              <button
+                type="button"
+                className="btn-primary wide"
+                onClick={() => props.onNewThread(newTarget, { withoutUser: newWithoutUser, withoutCharacter: newTarget === 0 || newWithoutCharacter })}
+              >
+                Start new chat
               </button>
-              {!current && <div className="hint">Pick a character first, or open a chat below.</div>}
+              <label>
+                With
+                <select value={newTarget} onChange={(event) => setNewFor(Number(event.target.value))}>
+                  <option value={0}>Narrator only</option>
+                  {listed.map((character) => (
+                    <option key={character.id} value={character.id}>
+                      {character.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <input type="checkbox" checked={newWithoutUser} onChange={(event) => setNewWithoutUser(event.target.checked)} />
+                <span>Disable user</span>
+              </label>
+              <label>
+                <input type="checkbox" checked={newTarget === 0 || newWithoutCharacter} disabled={newTarget === 0} onChange={(event) => setNewWithoutCharacter(event.target.checked)} />
+                <span>Disable character</span>
+              </label>
             </div>
             {shownThreads.map((thread) => {
               const owner = characterById.get(thread.characterId);

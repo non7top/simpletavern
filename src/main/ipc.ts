@@ -379,6 +379,11 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     );
     emit('library-changed', null);
   });
+  handle('characters:duplicate', (id) => {
+    const copy = write('character:new', 'Duplicating a character', () => store.duplicateCharacter(num(id)));
+    emit('library-changed', null);
+    return copy;
+  });
   handle('characters:delete-many', (ids) => {
     const list = idList(ids);
     write('characters:delete-many', 'Deleting characters', () => {
@@ -451,8 +456,15 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
   handle('threads:list', (characterId) => store.listThreads(num(characterId)));
   handle('threads:listAll', () => store.listAllThreads());
   handle('threads:get', (id) => store.getThread(num(id)) ?? null);
-  handle('threads:create', (characterId, name) => {
-    const thread = write('thread:new', 'New chat', () => store.createThread(num(characterId), typeof name === 'string' ? name : undefined));
+  handle('threads:create', (characterId, name, raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const thread = write('thread:new', 'New chat', () => {
+      const narratorOnly = num(characterId) === 0;
+      return store.createThread(narratorOnly ? store.narratorCharacter().id : num(characterId), typeof name === 'string' ? name : undefined, Date.now(), {
+        withoutUser: input.withoutUser === true,
+        withoutCharacter: narratorOnly || input.withoutCharacter === true,
+      });
+    });
     emit('library-changed', null);
     return thread;
   });
@@ -603,6 +615,7 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
       userReminder: field('userReminder', 20000),
       characterReminder: field('characterReminder', 20000),
       withoutUser: input.withoutUser === true,
+      withoutCharacter: input.withoutCharacter === true,
     });
     write(`thread:${thread.id}`, 'Saving chat options', () => store.saveThread(next));
     emit('thread-changed', thread.id);
