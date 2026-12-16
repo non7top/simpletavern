@@ -1,9 +1,14 @@
-import { LOREBOOK_LIMIT_DEFAULTS } from '../../shared/limits';
+import { limitOr, LOREBOOK_LIMIT_DEFAULTS } from '../../shared/limits';
 import type { AddonModule, PromptSection } from '../../main/addons/api';
 import { estimateTokens } from '../../main/core/tokens';
-import { bookKey, cleanOptions, entriesForThread, linkedBooks, type LoreEntry, parseLore, rankEntries } from './logic';
+import type { EmbeddingService } from '../embeddings';
+import { bookKey, cleanOptions, entriesForThread, isEligible, linkedBooks, type LoreEntry, parseLore, rankEntries, semanticEntries } from './logic';
 
 export const DEFAULTS = LOREBOOK_LIMIT_DEFAULTS;
+const SEMANTIC_MESSAGES = 3;
+const SEMANTIC_QUERY_CHARS = 1500;
+// Only this many entries are compared by meaning, so a huge lorebook does not become one huge request.
+const SEMANTIC_POOL = 300;
 const MAX_TEXT = 4000;
 const MAX_TRIGGERS = 40;
 const MAX_TRIGGER = 80;
@@ -31,6 +36,26 @@ export const lorebook: AddonModule = {
     };
     const cleanTriggers = (value: unknown): string[] =>
       (Array.isArray(value) ? value : []).flatMap((item) => (typeof item === 'string' && item.trim() ? [item.trim().slice(0, MAX_TRIGGER)] : [])).slice(0, MAX_TRIGGERS);
+
+    // Entries close in meaning to the latest messages. A failing embedding server never costs the keyword entries.
+    const similarEntries = async (candidates: LoreEntry[], messages: string[], limit: number, min: number): Promise<LoreEntry[]> => {
+      const service = context.services.use<EmbeddingService>('embeddings');
+      if (limit < 1 || !service?.available()) return [];
+      const query = messages
+        .filter((message) => (message ?? '').trim() !== '')
+        .slice(-SEMANTIC_MESSAGES)
+        .join('\n')
+        .slice(-SEMANTIC_QUERY_CHARS);
+      const pool = candidates.slice(0, SEMANTIC_POOL);
+      if (!query || !pool.length) return [];
+      try {
+        const [queryVector, ...vectors] = await service.embed([query, ...pool.map((entry) => entry.text)]);
+        return semanticEntries(pool, vectors, queryVector, { limit, min });
+      } catch (failure) {
+        context.log(`Lore search by meaning failed: ${failure instanceof Error ? failure.message : String(failure)}`);
+        return [];
+      }
+    };
 
     context.ipc.handle('stats', () => ({ entries: entries().length }));
     // Books are the chats' own lorebooks and the URL books of characters; a chat with no entries yet is listed too.
@@ -103,7 +128,7 @@ export const lorebook: AddonModule = {
     });
 
     return {
-      promptSections: (prompt) => {
+      promptSections: async (prompt) => {
         const settings = context.settings.get(DEFAULTS);
         const available = entriesForThread(entries(), prompt.thread, prompt.character);
         const usedAgo = new Map<number, number>();
@@ -118,7 +143,13 @@ export const lorebook: AddonModule = {
           prompt.messages.map((message) => message.message),
           { scan: settings.scanMessages, recursionDepth: settings.recursionDepth, usedAgo },
         );
-        for (const entry of ranked) {
+        const byMeaning = await similarEntries(
+          available.filter((entry) => !ranked.includes(entry) && isEligible(entry, usedAgo)),
+          prompt.messages.map((message) => message.message),
+          limitOr(settings.semanticEntries, DEFAULTS.semanticEntries),
+          limitOr(settings.semanticMin, DEFAULTS.semanticMin),
+        );
+        for (const entry of [...ranked, ...byMeaning]) {
           const cost = estimateTokens(entry.text);
           if (tokens + cost > budget) continue;
           tokens += cost;

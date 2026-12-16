@@ -94,9 +94,11 @@ as characters divided by four and is replaced by the server's tokenizer if one i
   ones are generated with the background model when the window overflows, and level N+1
   summarizes level N once enough accumulate. The exact Perchance prompts are not known;
   these will be our own.
-- Lorebooks: keyword triggers first. Embedding retrieval later.
-- Memories: generated notes, retrieved by similarity to the latest messages. Depends on
-  the embedding decision above.
+- Lorebooks: keyword triggers first, plus optional retrieval by meaning (off by default).
+- Memories: generated notes, retrieved by similarity to the latest messages.
+- Embeddings are made by a model on the configured server (`POST /v1/embeddings`), not in
+  process. The vectors in a dump (`Xenova/bge-base-en-v1.5`) come from a different model, so
+  they are not comparable with ours and are kept as raw rows, unused.
 
 ## Reading Perchance's own behavior
 

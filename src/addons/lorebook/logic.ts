@@ -1,4 +1,5 @@
 import type { Character, Thread } from '../../shared/types';
+import { rankBySimilarity } from '../embeddings/logic';
 
 // Matching and placement options of one entry. They live in the row's `tavern` field, so the rest of the Perchance row is untouched.
 export interface LoreOptions {
@@ -108,6 +109,18 @@ export function triggerMatches(trigger: string, message: string, options: LoreOp
   return options.caseSensitive ? message.includes(trigger) : message.toLowerCase().includes(trigger.toLowerCase());
 }
 
+// Not turned off, and not in a cooldown after a reply used it.
+export function isEligible(entry: LoreEntry, usedAgo?: Map<number, number>): boolean {
+  const { disabled, cooldown } = entry.options;
+  return !disabled && !(cooldown && (usedAgo?.get(entry.id) ?? Number.POSITIVE_INFINITY) <= cooldown);
+}
+
+// Entries whose text is close in meaning to the query, best first. vectors[i] belongs to candidates[i].
+export function semanticEntries(candidates: LoreEntry[], vectors: number[][], query: number[], options: { limit: number; min: number }): LoreEntry[] {
+  const items = candidates.map((entry, index) => ({ item: entry, vector: vectors[index] ?? [] }));
+  return rankBySimilarity(query, items, options).map((scored) => scored.item);
+}
+
 export interface RankContext {
   // How many of the newest messages are scanned. All of them when unset.
   scan?: number;
@@ -131,7 +144,7 @@ interface Scored {
 // messages are oldest first. The result keeps the entry order of the input for equal scores.
 export function rankEntries(entries: LoreEntry[], messages: string[], context: RankContext = {}): LoreEntry[] {
   const { scan = messages.length, recursionDepth = 0, usedAgo, random = Math.random } = context;
-  const candidates = entries.filter((entry) => !entry.options.disabled && !(entry.options.cooldown && (usedAgo?.get(entry.id) ?? Number.POSITIVE_INFINITY) <= entry.options.cooldown));
+  const candidates = entries.filter((entry) => isEligible(entry, usedAgo));
 
   const score = (entry: LoreEntry, index: number, pool: string[], first: number): Scored | null => {
     if (entry.triggers.length === 0) return { entry, index, hits: Number.MAX_SAFE_INTEGER, newest: pool.length };

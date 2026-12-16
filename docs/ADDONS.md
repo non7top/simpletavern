@@ -12,11 +12,15 @@ JSON-friendly so that could be added later.
 | `context-window` | Keeps the newest messages that fit the context budget. Required, cannot be disabled. |
 | `summaries` | Uses the summaries stored in a chat (`summariesEndingHere`, levels 1 and up) instead of old messages. Writes new ones in the background with the background model when the history outgrows the context. Panel: list, summarize now, remove. |
 | `lorebook` | Reads the dump's `lore` rows. Adds an entry when one of its triggers appears in the last few messages; an entry without triggers is always added. |
+| `embeddings` | Embeds text with a model on the configured server (`POST /v1/embeddings`) and caches the vectors in `a_embeddings_cache`. Offers the `embeddings` service (`available()`, `model()`, `embed(texts)`). Does nothing until a model name is set in Settings. |
+| `memories` | Requires `embeddings`. Writes short notes about the chat in the background with the background model (table `a_memories_notes`), and adds the ones closest in meaning to the latest messages to the prompt, within a token budget. Panel: list, write now, remove. |
 | `lookup` | Requires `lorebook`. A panel that searches Wikipedia and AniList for a title and writes lore entries from the chosen result into the chat's lorebook, using the model. Nothing is sent to those sites until you press Search. |
 
-Not built yet: `embeddings` (default backend would be `POST /v1/embeddings` on the configured
-server), `memories` (generated notes retrieved by similarity), `image-gen`. Dump tables that no
-addon owns (`memories`, `misc`, both caches, `summaries`) are stored as raw rows, so a missing
+The lorebook also uses the `embeddings` service, when it is available and "Entries added by
+meaning" is above 0, to add entries close to the latest messages after the keyword matches.
+
+Not built yet: `image-gen`. Dump tables that no addon owns (`memories` of the dump, `misc`, both
+caches, `summaries`) are stored as raw rows, so a missing
 or disabled addon never loses data and export stays lossless.
 
 ## Anatomy
