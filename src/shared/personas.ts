@@ -1,4 +1,4 @@
-import type { Persona, Thread } from './types';
+import type { Character, Persona, Thread } from './types';
 
 export interface LibraryPersona {
   id: string;
@@ -59,30 +59,45 @@ export function cleanPersonas(value: unknown): LibraryPersona[] {
   return list;
 }
 
+// A character can be the persona by reference: the id is "character:" and the character's id, so edits to the character carry over.
+export const CHARACTER_PERSONA = 'character:';
+export const characterPersonaId = (characterId: number): string => `${CHARACTER_PERSONA}${characterId}`;
+const isCharacterPersona = (id: string): boolean => /^character:[1-9]\d*$/.test(id);
+
+export type CharacterLookup = (id: number) => Character | undefined;
+
 // Drops locks and a default that point at a persona that no longer exists.
 export function cleanLibrary(value: Partial<PersonaLibrary>): PersonaLibrary {
   const personas = cleanPersonas(value.personas);
   const known = new Set(personas.map((persona) => persona.id));
+  const valid = (id: unknown): id is string => typeof id === 'string' && (known.has(id) || isCharacterPersona(id));
   const locks = value.personaByCharacter && typeof value.personaByCharacter === 'object' ? value.personaByCharacter : {};
   return {
     personas,
-    defaultPersonaId: typeof value.defaultPersonaId === 'string' && known.has(value.defaultPersonaId) ? value.defaultPersonaId : '',
-    personaByCharacter: Object.fromEntries(Object.entries(locks).filter(([character, id]) => /^[1-9]\d*$/.test(character) && typeof id === 'string' && known.has(id))),
+    defaultPersonaId: valid(value.defaultPersonaId) ? value.defaultPersonaId : '',
+    personaByCharacter: Object.fromEntries(Object.entries(locks).filter(([character, id]) => /^[1-9]\d*$/.test(character) && valid(id))),
   };
 }
 
-export function personaFor(thread: Thread | undefined, library: Partial<PersonaLibrary> | undefined): LibraryPersona | undefined {
-  const personas = library?.personas ?? [];
-  if (!thread || personas.length === 0) return undefined;
+export function personaFor(thread: Thread | undefined, library: Partial<PersonaLibrary> | undefined, characters?: CharacterLookup): LibraryPersona | undefined {
+  if (!thread) return undefined;
   const own = typeof thread.personaId === 'string' ? thread.personaId : '';
   if (own === NO_PERSONA) return undefined;
-  const byId = (id: string | undefined) => (id ? personas.find((persona) => persona.id === id) : undefined);
+  const byId = (id: string | undefined): LibraryPersona | undefined => {
+    if (!id) return undefined;
+    if (isCharacterPersona(id)) {
+      const found = characters?.(Number(id.slice(CHARACTER_PERSONA.length)));
+      if (!found) return undefined;
+      return { id, name: found.name, description: found.roleInstruction, reminder: found.reminderMessage, avatarUrl: found.avatar?.url ?? '', avatarSize: found.avatar?.size ?? 1, avatarShape: found.avatar?.shape ?? '' };
+    }
+    return library?.personas?.find((persona) => persona.id === id);
+  };
   return byId(own) ?? byId(library?.personaByCharacter?.[String(thread.characterId)]) ?? byId(library?.defaultPersonaId);
 }
 
 // The thread as the prompt and the window should see it: the chat's own persona text first, then the library persona; the character's own persona text comes after both.
-export function withLibraryPersona(thread: Thread, library: Partial<PersonaLibrary> | undefined): Thread {
-  const persona = personaFor(thread, library);
+export function withLibraryPersona(thread: Thread, library: Partial<PersonaLibrary> | undefined, characters?: CharacterLookup): Thread {
+  const persona = personaFor(thread, library, characters);
   if (!persona) return thread;
   const own: Persona = thread.userCharacter ?? {};
   const fill = (mine: string | undefined, library: string) => (mine?.trim() ? mine : library.trim() ? library : mine);

@@ -30,7 +30,7 @@ function threadHistory(context: AddonContext, threadId: number) {
   if (!thread || !character) return null;
   const characters = new Map(store.allCharacters().map((candidate) => [candidate.id, candidate]));
   const messages = store.listMessages(threadId);
-  const userName = userNameFor(withLibraryPersona(thread, context.settings.all()), character, context.settings.all().userName);
+  const userName = userNameFor(withLibraryPersona(thread, context.settings.all(), (id) => store.getCharacter(id)), character, context.settings.all().userName);
   return { thread, character, messages, history: toHistory({ messages, characters, thread }, userName) };
 }
 

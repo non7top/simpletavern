@@ -32,6 +32,24 @@ describe('personaFor', () => {
   });
 });
 
+describe('a character as the persona', () => {
+  const ann = { id: 4, name: 'Ann', roleInstruction: 'A baker.', reminderMessage: 'Kind.', avatar: { url: 'https://x/ann.png', size: 1.5 } } as never;
+  const lookup = (id: number) => (id === 4 ? ann : undefined);
+
+  it('reads the character as it is now and works without any library persona', () => {
+    const merged = withLibraryPersona(thread({ personaId: 'character:4' }), { personas: [] }, lookup);
+    expect(merged.userCharacter).toMatchObject({ name: 'Ann', roleInstruction: 'A baker.', reminderMessage: 'Kind.', avatar: { url: 'https://x/ann.png', size: 1.5 } });
+  });
+  it('can be the default or a lock, and a missing character is skipped', () => {
+    const lib = cleanLibrary({ personas: library.personas, defaultPersonaId: 'character:4', personaByCharacter: { '7': 'character:9' } });
+    expect(lib.defaultPersonaId).toBe('character:4');
+    expect(personaFor(thread(), lib, lookup)?.name).toBe('Ann');
+    expect(personaFor(thread({ characterId: 7 }), lib, lookup)?.name).toBe('Ann');
+    expect(personaFor(thread({ personaId: 'character:9' }), { personas: [] }, lookup)).toBeUndefined();
+    expect(cleanLibrary({ defaultPersonaId: 'character:x' }).defaultPersonaId).toBe('');
+  });
+});
+
 describe('withLibraryPersona', () => {
   it('fills what the chat leaves empty and keeps the chat own text first', () => {
     const merged = withLibraryPersona(thread({ userCharacter: { name: 'Me', reminderMessage: '' } }), library);

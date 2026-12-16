@@ -157,7 +157,7 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     const config = settings.get();
     const request = buildImageRequest(tagPrompt, {
       characterName: chatCharacter.name,
-      userName: userNameFor(withLibraryPersona(thread, config), chatCharacter, config.userName),
+      userName: userNameFor(withLibraryPersona(thread, config, (id) => store.getCharacter(id)), chatCharacter, config.userName),
       prefix: speaker.imagePromptPrefix ?? '',
       suffix: speaker.imagePromptSuffix ?? '',
       triggers: speaker.imagePromptTriggers ?? '',
@@ -540,7 +540,7 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     if (!thread) throw new Error('Thread not found');
     const wanted = str(raw);
     const { personaId: _old, ...rest } = thread;
-    const known = wanted === NO_PERSONA || settings.get().personas.some((persona) => persona.id === wanted);
+    const known = wanted === NO_PERSONA || /^character:[1-9]\d*$/.test(wanted) || settings.get().personas.some((persona) => persona.id === wanted);
     write(`thread:${thread.id}`, 'Saving the persona of the chat', () => store.saveThread((wanted && known ? { ...rest, personaId: wanted } : rest) as typeof thread));
     emit('thread-changed', thread.id);
   });

@@ -125,7 +125,7 @@ export function insertNotes(body: ChatMsg[], notes: { text: string; depth: numbe
 }
 
 export async function assemblePrompt(host: AddonHost, given: PromptInput): Promise<AssembledPrompt> {
-  const input: PromptInput = { ...given, thread: withLibraryPersona(given.thread, given.settings) };
+  const input: PromptInput = { ...given, thread: withLibraryPersona(given.thread, given.settings, (id) => given.characters.get(id)) };
   const { character, settings } = input;
   const userName = userNameFor(input.thread, character, settings.userName);
   const maxParagraphs = settings.ignoreCharacterLimits ? 0 : character.maxParagraphCountPerMessage;
