@@ -15,6 +15,12 @@ afterPack: scripts/afterPack.cjs
 win:
   target: nsis
   artifactName: '${productName}-Setup-${version}.${ext}'
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Utility
+  artifactName: '${productName}-${version}.${ext}'
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
