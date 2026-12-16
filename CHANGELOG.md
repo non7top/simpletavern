@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0](https://github.com/non7top/simpletavern/compare/v0.2.0...v0.3.0) (2026-12-16)
+
+
+### Features
+
+* **import:** say in the import dialog that the text will be indexed in the background ([aeeb66f](https://github.com/non7top/simpletavern/commit/aeeb66faca33abb2d1da407ea94f34ee7cebcda4))
+* **memories:** keep the vectors of memory notes in the shared index ([83f8b44](https://github.com/non7top/simpletavern/commit/83f8b446af4178b2e69c3f022d9016805bb92962))
+* **memories:** keep the vectors of memory notes in the shared index ([961c33d](https://github.com/non7top/simpletavern/commit/961c33dfb99134820865697e3fa309ee213de25e))
+
 ## [0.2.0](https://github.com/non7top/simpletavern/compare/v0.1.0...v0.2.0) (2026-12-16)
 
 
