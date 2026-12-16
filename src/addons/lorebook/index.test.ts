@@ -68,7 +68,7 @@ describe('lorebook prompt section', () => {
 describe('lorebook search by meaning', () => {
   const rows = [row(1, 'The dragon sleeps under the mountain.', ['dragon']), row(2, 'Wyrm lore: fire breath.', ['wyrm']), row(3, 'Bread is baked at dawn.', ['bread']), row(4, 'A turned off wyrm note.', ['zzz'], { disabled: true })];
   const embed = vi.fn(async (texts: string[]) => texts.map((text) => [text.includes('wyrm') || text.includes('Wyrm') || text.includes('fire') ? 1 : 0, text.includes('bread') || text.includes('Bread') ? 1 : 0, 0.01]));
-  const service = (available = true): EmbeddingService => ({ available: () => available, model: () => 'm', embed });
+  const service = (available = true) => ({ available: () => available, model: () => 'm', embed }) as unknown as EmbeddingService;
   const on = { semanticEntries: 2, semanticMin: 0.5 };
 
   it('adds entries close in meaning after the ones whose trigger words matched', async () => {
