@@ -1,4 +1,4 @@
-import type { AddonInfo, Character, Message, Settings, Thread } from '../../shared/types';
+import type { AddonInfo, Character, Message, ModelInfo, Settings, Thread } from '../../shared/types';
 import type { ChatMsg, LlmConfig } from '../core/llm';
 import type { Store } from '../core/store';
 
@@ -91,6 +91,8 @@ export interface AddonContext {
     model: (role: 'main' | 'background') => string;
     chat: (role: 'main' | 'background', messages: ChatMsg[], options?: ChatOptions) => Promise<string>;
     embed: (model: string, input: string[]) => Promise<number[][]>;
+    // What the configured server offers; rejects when it cannot be reached.
+    models: () => Promise<ModelInfo[]>;
     transcribe: (model: string, audio: Uint8Array, mime: string) => Promise<string>;
     synthesize: (model: string, voice: string, input: string) => Promise<{ audio: Uint8Array; mime: string }>;
     contextTokens: () => Promise<number>;

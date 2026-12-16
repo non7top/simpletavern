@@ -5,7 +5,9 @@ import { DEFAULT_SETTINGS } from '../../main/core/settings';
 import { makeDumpJson, memoryStore } from '../../test/fixture';
 import { type EmbeddingService, embeddings, type IndexStatus } from './index';
 
-function setup(model = 'embed-small', loaded = false, extra: Record<string, unknown> = {}) {
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+function setup(model ='embed-small', loaded = false, extra: Record<string, unknown> = {}, offered: { key: string; type: string; loaded: boolean }[] = []) {
   const store = memoryStore();
   if (loaded) importDump(store, parseDumpBuffer(Buffer.from(makeDumpJson({ summaries: true, lore: true }))), 'replace');
   const embed = vi.fn(async (_model: string, input: string[]) => input.map((text) => [text.length, 1]));
@@ -22,7 +24,7 @@ function setup(model = 'embed-small', loaded = false, extra: Record<string, unkn
       set: (patch: Record<string, unknown>) => void Object.assign(state, patch),
       all: () => DEFAULT_SETTINGS,
     },
-    llm: { embed },
+    llm: { embed, models: async () => offered },
     migrate: (statements: string[]) => statements.forEach((statement) => store.db.exec(statement)),
     services: { provide: (_name: string, implementation: unknown) => void (service = implementation as EmbeddingService) },
     ipc: { handle: (verb: string, handler: (args?: unknown) => unknown) => void handlers.set(verb, handler) },
@@ -68,6 +70,35 @@ describe('embeddings addon', () => {
     expect(embed).not.toHaveBeenCalled();
   });
 
+  it('picks the loaded embedding model of the server, else its first one, when none is named', async () => {
+    const offered = [
+      { key: 'chat-model', type: 'llm', loaded: true },
+      { key: 'embed-a', type: 'embedding', loaded: false },
+      { key: 'embed-b', type: 'embedding', loaded: true },
+    ];
+    const { service, embed, call } = setup('', false, {}, offered);
+    expect(service.available()).toBe(false);
+    await call('test');
+    expect(embed.mock.calls[0][0]).toBe('embed-b');
+    expect(service.model()).toBe('embed-b');
+    expect((call('status') as IndexStatus).picked).toBe(true);
+
+    const unloaded = setup('', false, {}, offered.map((entry) => ({ ...entry, loaded: false })));
+    await unloaded.call('test');
+    expect(unloaded.embed.mock.calls[0][0]).toBe('embed-a');
+  });
+
+  it('prefers a named model over the picked one and stays off when the server has no embedding model', async () => {
+    const named = setup('mine', false, {}, [{ key: 'embed-a', type: 'embedding', loaded: true }]);
+    await named.call('test');
+    expect(named.embed.mock.calls[0][0]).toBe('mine');
+    expect((named.call('status') as IndexStatus).picked).toBe(false);
+
+    const none = setup('', false, {}, [{ key: 'chat-model', type: 'llm', loaded: true }]);
+    await expect(none.call('test')).rejects.toThrow(/No embedding model/);
+    expect(none.service.available()).toBe(false);
+  });
+
   it('counts the stored vectors, clears them on request and can test the model', async () => {
     const { service, call } = setup();
     await service.embed(['x']);
@@ -84,7 +115,7 @@ describe('embedding index', () => {
   it('starts with everything missing, indexes it in the background and then reports it up to date', async () => {
     const { call, runJobs, jobs } = setup('embed-small', true);
     expect(states(call('status'))).toEqual([['message', 0, 12, 0, 0], ['summary', 0, 2, 0, 0], ['character', 0, 2, 0, 0]]);
-    await Promise.resolve();
+    await settle();
     expect(jobs.map((job) => job.key)).toEqual(['sync']);
     await runJobs();
     const status = call('status') as IndexStatus;
@@ -96,7 +127,7 @@ describe('embedding index', () => {
 
   it('re-embeds only what changed, and drops what is gone', async () => {
     const { call, runJobs, embed, store } = setup('embed-small', true);
-    await Promise.resolve();
+    await settle();
     await runJobs();
     embed.mockClear();
     const message = store.getMessage(1);
@@ -114,7 +145,7 @@ describe('embedding index', () => {
 
   it('syncs only the chat of a new reply', async () => {
     const { runJobs, embed, listeners, jobs } = setup('embed-small', true, { auto: true });
-    await Promise.resolve();
+    await settle();
     await runJobs();
     embed.mockClear();
     listeners.get('core:reply')?.({ threadId: 2 });
@@ -125,7 +156,7 @@ describe('embedding index', () => {
 
   it('treats vectors of another model as stale and removes them on request', async () => {
     const { call, runJobs, state } = setup('model-a', true);
-    await Promise.resolve();
+    await settle();
     await runJobs();
     state.model = 'model-b';
     const status = call('status') as IndexStatus;
@@ -136,19 +167,19 @@ describe('embedding index', () => {
 
   it('does nothing without a model or with automatic indexing off, but the button still works', async () => {
     const none = setup('  ', true);
-    await Promise.resolve();
+    await settle();
     expect(none.jobs).toHaveLength(0);
-    expect(() => none.call('syncNow')).toThrow(/No embedding model/);
+    await expect(none.call('syncNow')).rejects.toThrow(/No embedding model/);
     const manual = setup('m', true, { auto: false });
-    await Promise.resolve();
+    await settle();
     expect(manual.jobs).toHaveLength(0);
-    manual.call('syncNow');
+    await manual.call('syncNow');
     expect(manual.jobs).toHaveLength(1);
   });
 
   it('pauses between batches and continues from where it stopped', async () => {
     const { call, runJobs, embed } = setup('m', true);
-    await Promise.resolve();
+    await settle();
     embed.mockImplementationOnce(async (_model, input) => {
       call('pause');
       return input.map((text) => [text.length, 1]);
@@ -165,7 +196,7 @@ describe('embedding index', () => {
 
   it('uses a backend that another addon registered, and keeps its vectors apart', async () => {
     const { service, call, runJobs, embed } = setup('m', true);
-    await Promise.resolve();
+    await settle();
     const local = vi.fn(async (texts: string[]) => texts.map(() => [9, 9]));
     service.registerBackend({ id: 'builtin', label: 'Built in', model: () => 'bge-small', available: () => true, embed: local });
     call('configure', { backend: 'builtin' });
@@ -179,7 +210,7 @@ describe('embedding index', () => {
   it('finds the chunks closest in meaning, and merges in the ones with the keywords', async () => {
     const { service, runJobs, embed } = setup('m', true);
     embed.mockImplementation(async (_model, input) => input.map((text) => [text.includes('line 3') ? 1 : 0, text.includes('thread 2') ? 1 : 0, 0.01]));
-    await Promise.resolve();
+    await settle();
     await runJobs();
     const hits = await service.search('line 3', { sources: ['message'], limit: 2, min: 0.5 });
     expect(hits.map((hit) => hit.text)).toEqual(['Anon: Test line 3 in thread 1.', 'Anon: Test line 3 in thread 2.']);
@@ -197,7 +228,7 @@ describe('embedding index', () => {
       items: () => [{ id: 'a', title: 'Note A', text: 'The key is under the mat.' }],
       read: (ids) => ids.map((id) => ({ id, title: 'Note A', text: 'The key is under the mat.' })),
     });
-    await Promise.resolve();
+    await settle();
     await runJobs();
     expect((call('status') as IndexStatus).sources.find((source) => source.id === 'notes')?.counts.ok).toBe(1);
     const hits = await service.search('mat', { sources: ['notes'], limit: 3, min: 0 });
