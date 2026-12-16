@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { SlotProps, UiRegistry } from '../../shared/addonUi';
+import type { ModelInfo } from '../../shared/types';
 import Dialog from '../../renderer/Dialog';
 import { api, errorText } from '../../renderer/util';
 import type { IndexStatus } from './index';
@@ -19,6 +20,9 @@ function Section({ events }: { events: UiRegistry['events'] }) {
   const [vectors, setVectors] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
+  const [models, setModels] = useState<ModelInfo[]>([]);
+  const embedders = models.filter((entry) => entry.type === 'embedding');
+  const suggestions = backend === 'server' ? (embedders.length > 0 ? embedders : models) : [];
 
   const loadCount = useCallback(() => void call('stats').then((stats) => setVectors((stats as { vectors: number }).vectors)), []);
 
@@ -38,6 +42,10 @@ function Section({ events }: { events: UiRegistry['events'] }) {
       setSummary(status.model ? `${done} of ${total} chunks are indexed (${status.vectors} vectors stored).` : 'Nothing is indexed until a model is named.');
     });
     loadCount();
+    void api.settings
+      .listModels()
+      .then(setModels)
+      .catch(() => setModels([]));
   }, [loadCount]);
 
   const save = async () => {
@@ -80,7 +88,12 @@ function Section({ events }: { events: UiRegistry['events'] }) {
       )}
       <label>
         Embedding model name
-        <input value={model} onChange={(event) => setModel(event.target.value)} placeholder="for example nomic-embed-text" />
+        <input list="embedding-models" value={model} onChange={(event) => setModel(event.target.value)} placeholder="for example nomic-embed-text" />
+        <datalist id="embedding-models">
+          {suggestions.map((entry) => (
+            <option key={entry.key} value={entry.key} label={[entry.loaded ? 'loaded' : '', entry.details].filter(Boolean).join(', ')} />
+          ))}
+        </datalist>
         <span className="hint">Empty turns off everything that searches by meaning, and nothing is indexed. Changing the model makes the old vectors stale, see Tools, Search index.</span>
       </label>
       <label className="check">
