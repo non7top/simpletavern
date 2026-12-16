@@ -124,6 +124,7 @@ export class AddonHost {
           );
         },
         embed: (model, input) => embed(context.config(), model, input, fetchImpl),
+        models: () => context.models(),
         transcribe: (model, audio, mime) => transcribe(context.config(), model, audio, mime, fetchImpl),
         synthesize: (model, voice, input) => synthesize(context.config(), model, voice, input, fetchImpl),
         contextTokens: async () => context.tokens(modelFor('main') || (await context.loadedModel()) || ''),

@@ -85,6 +85,8 @@ export interface IndexStatus {
   backend: string;
   backends: { id: string; label: string; available: boolean }[];
   model: string;
+  // True when the model was chosen from the server's list because none is named.
+  picked: boolean;
   auto: boolean;
   running: boolean;
   paused: boolean;
@@ -138,12 +140,26 @@ export const embeddings: AddonModule = {
     };
     const available = () => modelKey() !== '' && (backend()?.available() ?? false);
 
+    // With no model named, the server's loaded embedding model, else its first one.
+    let picked = '';
+    const pickModel = async (): Promise<void> => {
+      picked = '';
+      if (String(settings().model ?? '').trim()) return;
+      try {
+        const offered = (await context.llm.models()).filter((entry) => entry.type === 'embedding');
+        picked = (offered.find((entry) => entry.loaded) ?? offered[0])?.key ?? '';
+      } catch {
+        picked = '';
+      }
+    };
+    const serverModel = () => String(settings().model ?? '').trim() || picked;
+
     backends.set('server', {
       id: 'server',
       label: 'Server (/embeddings of the configured server)',
-      model: () => String(settings().model ?? ''),
-      available: () => String(settings().model ?? '').trim() !== '',
-      embed: (texts) => context.llm.embed(String(settings().model).trim(), texts),
+      model: serverModel,
+      available: () => serverModel() !== '',
+      embed: (texts) => context.llm.embed(serverModel(), texts),
     });
 
     const cached = (keys: string[]): Map<string, number[]> => {
@@ -320,6 +336,7 @@ export const embeddings: AddonModule = {
         backend: backend()?.id ?? 'server',
         backends: [...backends.values()].map((entry) => ({ id: entry.id, label: entry.label, available: entry.available() })),
         model: key,
+        picked: picked !== '' && backend()?.id === 'server',
         auto: settings().auto === true,
         running,
         paused,
@@ -332,6 +349,7 @@ export const embeddings: AddonModule = {
     };
 
     context.ipc.handle('test', async () => {
+      await pickModel();
       const [vector] = await embed(['The quick brown fox.']);
       return { dimensions: vector.length };
     });
@@ -339,18 +357,20 @@ export const embeddings: AddonModule = {
     context.ipc.handle('clear', () => {
       db.prepare('DELETE FROM a_embeddings_cache').run();
     });
-    context.ipc.handle('configure', (args) => {
+    context.ipc.handle('configure', async (args) => {
       const { model, backend: chosen, auto } = (args ?? {}) as { model?: unknown; backend?: unknown; auto?: unknown };
       context.settings.set({
         ...(typeof model === 'string' ? { model: model.trim() } : {}),
         ...(typeof chosen === 'string' && backends.has(chosen) ? { backend: chosen } : {}),
         ...(typeof auto === 'boolean' ? { auto } : {}),
       });
+      await pickModel();
       requestSync();
     });
     context.ipc.handle('status', () => status());
-    context.ipc.handle('syncNow', () => {
+    context.ipc.handle('syncNow', async () => {
       paused = false;
+      await pickModel();
       if (!available()) throw new Error('No embedding model is set.');
       context.jobs.enqueue({ key: 'sync', label: 'Indexing', run: () => runSync() });
     });
@@ -382,7 +402,9 @@ export const embeddings: AddonModule = {
     context.events.on('core:reply', (event) => requestSync({ chatId: (event as { threadId: number }).threadId }));
     context.events.on('core:imported', () => requestSync());
     // Other addons register their sources while the addons start; the first pass runs after that.
-    void Promise.resolve().then(() => requestSync());
+    void Promise.resolve()
+      .then(pickModel)
+      .then(() => requestSync());
     return undefined;
   },
 };

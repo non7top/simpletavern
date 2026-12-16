@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { SlotProps, UiRegistry } from '../../shared/addonUi';
+import type { ModelInfo } from '../../shared/types';
 import Dialog from '../../renderer/Dialog';
 import { api, errorText } from '../../renderer/util';
 import type { IndexStatus } from './index';
@@ -15,12 +16,31 @@ function Section({ events }: { events: UiRegistry['events'] }) {
   const [backend, setBackend] = useState('server');
   const [auto, setAuto] = useState(true);
   const [saved, setSaved] = useState('');
+  const [savedBackend, setSavedBackend] = useState('server');
+  const [savedAuto, setSavedAuto] = useState(true);
+  const [picked, setPicked] = useState('');
   const [backends, setBackends] = useState<IndexStatus['backends']>([]);
   const [vectors, setVectors] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
+  const [models, setModels] = useState<ModelInfo[]>([]);
+  const embedders = models.filter((entry) => entry.type === 'embedding');
+  const suggestions = backend === 'server' ? (embedders.length > 0 ? embedders : models) : [];
 
   const loadCount = useCallback(() => void call('stats').then((stats) => setVectors((stats as { vectors: number }).vectors)), []);
+
+  const loadStatus = useCallback(
+    () =>
+      void call('status').then((result) => {
+        const status = result as IndexStatus;
+        setBackends(status.backends);
+        setPicked(status.picked ? status.model : '');
+        const total = status.sources.reduce((sum, source) => sum + source.counts.chunks, 0);
+        const done = status.sources.reduce((sum, source) => sum + source.counts.ok, 0);
+        setSummary(status.model ? `${done} of ${total} chunks are indexed (${status.vectors} vectors stored).` : 'Nothing is indexed until a model is named.');
+      }),
+    [],
+  );
 
   useEffect(() => {
     void api.settings.get().then((settings) => {
@@ -29,23 +49,26 @@ function Section({ events }: { events: UiRegistry['events'] }) {
       setSaved(String(current.model ?? ''));
       setBackend(String(current.backend ?? 'server'));
       setAuto(current.auto !== false);
+      setSavedBackend(String(current.backend ?? 'server'));
+      setSavedAuto(current.auto !== false);
     });
-    void call('status').then((result) => {
-      const status = result as IndexStatus;
-      setBackends(status.backends);
-      const total = status.sources.reduce((sum, source) => sum + source.counts.chunks, 0);
-      const done = status.sources.reduce((sum, source) => sum + source.counts.ok, 0);
-      setSummary(status.model ? `${done} of ${total} chunks are indexed (${status.vectors} vectors stored).` : 'Nothing is indexed until a model is named.');
-    });
+    loadStatus();
     loadCount();
-  }, [loadCount]);
+    void api.settings
+      .listModels()
+      .then(setModels)
+      .catch(() => setModels([]));
+  }, [loadCount, loadStatus]);
 
   const save = async () => {
     setError('');
     try {
       await call('configure', { model: model.trim(), backend, auto });
       setSaved(model.trim());
+      setSavedBackend(backend);
+      setSavedAuto(auto);
       setNote('Saved.');
+      loadStatus();
     } catch (failure) {
       setError(errorText(failure));
     }
@@ -80,18 +103,28 @@ function Section({ events }: { events: UiRegistry['events'] }) {
       )}
       <label>
         Embedding model name
-        <input value={model} onChange={(event) => setModel(event.target.value)} placeholder="for example nomic-embed-text" />
-        <span className="hint">Empty turns off everything that searches by meaning, and nothing is indexed. Changing the model makes the old vectors stale, see Tools, Search index.</span>
+        <input list="embedding-models" value={model} onChange={(event) => setModel(event.target.value)} placeholder="for example nomic-embed-text" />
+        <datalist id="embedding-models">
+          {suggestions.map((entry) => (
+            <option key={entry.key} value={entry.key} label={[entry.loaded ? 'loaded' : '', entry.details].filter(Boolean).join(', ')} />
+          ))}
+        </datalist>
+        <span className="hint">
+          {picked && model.trim() === ''
+            ? `Empty: using ${picked}, the server's loaded embedding model or else its first one.`
+            : 'Empty uses the server\'s loaded embedding model, or else its first one. Without any, nothing searches by meaning and nothing is indexed.'}{' '}
+          Changing the model makes the old vectors stale, see Tools, Search index.
+        </span>
       </label>
       <label className="check">
         <input type="checkbox" checked={auto} onChange={(event) => setAuto(event.target.checked)} /> Index imported and new text in the background
       </label>
-      <span className="hint">While this is on and a model is named, your characters, chats, summaries and lore are sent to that model's server to be indexed.</span>
+      <span className="hint">While this is on and a model is set or picked, your characters, chats, summaries and lore are sent to that model's server to be indexed.</span>
       <div className="row">
-        <button type="button" disabled={model.trim() === saved && backend === 'server' && auto} onClick={() => void save()}>
+        <button type="button" disabled={model.trim() === saved && backend === savedBackend && auto === savedAuto} onClick={() => void save()}>
           Save
         </button>
-        <button type="button" disabled={model.trim() === '' || model.trim() !== saved} onClick={() => void test()}>
+        <button type="button" disabled={(model.trim() === '' && !picked) || model.trim() !== saved} onClick={() => void test()}>
           Test
         </button>
         <button
