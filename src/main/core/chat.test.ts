@@ -695,3 +695,85 @@ describe('group chats', () => {
     expect(second).toContain('[[Character 2]]: A line.');
   });
 });
+
+describe('regex scripts in a chat', () => {
+  const script = (over: Record<string, unknown>) => ({ id: 's', name: 'S', pattern: 'x', flags: 'g', replacement: '', enabled: true, places: ['output'], roles: ['user', 'ai', 'narrator'], minDepth: 0, maxDepth: -1, characterIds: [], ...over });
+  const withScripts = (reply: string | (() => string), scripts: Record<string, unknown>[]) => {
+    const made = setup(() => sseBody(typeof reply === 'string' ? reply : reply()));
+    made.settings.save({ regexScripts: scripts as never });
+    return made;
+  };
+
+  it('rewrites what you send before it is stored and sent', async () => {
+    const { store, chat, requests } = withScripts('Fine.', [script({ pattern: 'teh', replacement: 'the', places: ['input'] })]);
+    await chat.send(1, 'Is teh sky blue?');
+    const messages = store.listMessages(1);
+    expect(messages.at(-2)?.message).toBe('Is the sky blue?');
+    expect(JSON.stringify(requests[0].messages)).toContain('Is the sky blue?');
+  });
+
+  it('rewrites what the model writes before it is stored, with groups and macros', async () => {
+    const { store, chat } = withScripts('Hello *waves* to you.', [script({ pattern: '\\*(.+?)\\*', replacement: '($1) {{user}}', places: ['output'] })]);
+    await chat.send(1, 'Hi');
+    expect(store.listMessages(1).at(-1)?.message).toBe('Hello (waves) Sam to you.');
+  });
+
+  it('keeps a reply that the scripts would empty, and skips a pattern that takes too long', async () => {
+    const empty = withScripts('Gone.', [script({ pattern: '[\\s\\S]+', replacement: '', places: ['output'] })]);
+    await empty.chat.send(1, 'Hi');
+    expect(empty.store.listMessages(1).at(-1)?.message).toBe('Gone.');
+    const slow = withScripts(`${'a'.repeat(60)}b`, [script({ pattern: '(a+)+$', flags: '', replacement: 'X', places: ['output'] }), script({ id: 't', pattern: 'b', replacement: 'B', places: ['output'] })]);
+    await slow.chat.send(1, 'Hi');
+    expect(slow.store.listMessages(1).at(-1)?.message).toBe(`${'a'.repeat(60)}B`);
+  });
+
+  it('only rewrites the added text when a message is continued', async () => {
+    let calls = 0;
+    const { store, chat } = withScripts(() => (calls++ === 0 ? 'one' : ' and one more'), [script({ pattern: 'one', replacement: '1', places: ['output'] })]);
+    await chat.send(1, 'Hi');
+    expect(store.listMessages(1).at(-1)?.message).toBe('1');
+    await chat.continueMessage(1);
+    expect(store.listMessages(1).at(-1)?.message).toBe('1 and 1 more');
+  });
+
+  it('changes only the prompt with a prompt script, by depth and role, and leaves the stored messages alone', async () => {
+    const { store, chat, requests } = withScripts('Ok.', [script({ pattern: 'Test line', replacement: 'Quiz line', places: ['prompt'], roles: ['user'] })]);
+    await chat.send(1, 'Hi');
+    const sent = JSON.stringify(requests[0].messages);
+    expect(sent).toContain('Quiz line 1 in thread 1');
+    expect(sent).toContain('Test line 0 in thread 1');
+    expect(store.listMessages(1).some((message) => message.message.includes('Quiz'))).toBe(false);
+  });
+
+  it('applies a script only in chats with the listed character', async () => {
+    const other = withScripts('Ok.', [script({ pattern: 'Hi', replacement: 'Yo', places: ['input'], characterIds: [2] })]);
+    await other.chat.send(1, 'Hi');
+    expect(other.store.listMessages(1).at(-2)?.message).toBe('Hi');
+    const same = withScripts('Ok.', [script({ pattern: 'Hi', replacement: 'Yo', places: ['input'], characterIds: [1] })]);
+    await same.chat.send(1, 'Hi');
+    expect(same.store.listMessages(1).at(-2)?.message).toBe('Yo');
+  });
+
+  it('sends the display-rewritten text with the stream and leaves the stored text alone', async () => {
+    const slow = () =>
+      new Response(
+        new ReadableStream({
+          async start(controller) {
+            for (const part of ['Hello ', '*waves*', '.']) {
+              controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta: { content: part } }] })}\n\n`));
+              await new Promise((resolve) => setTimeout(resolve, 60));
+            }
+            controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
+            controller.close();
+          },
+        }),
+      );
+    const { store, chat, events, settings } = setup(slow);
+    settings.save({ regexScripts: [script({ pattern: '\\*(.+?)\\*', replacement: '<i>$1</i>', places: ['display'] })] as never });
+    await chat.send(1, 'Hi');
+    const streamed = events.filter(([channel]) => channel === 'stream').map(([, payload]) => payload as { text: string; shown?: string });
+    expect(streamed.find((event) => event.text === 'Hello *waves*')).toMatchObject({ shown: 'Hello <i>waves</i>' });
+    expect(streamed.find((event) => event.text === 'Hello ')?.shown).toBeUndefined();
+    expect(store.listMessages(1).at(-1)?.message).toBe('Hello *waves*.');
+  });
+});

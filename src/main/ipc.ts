@@ -36,6 +36,8 @@ import { checkpointsOf } from '../shared/checkpoints';
 import { readVariables } from '../shared/macros';
 import { userNameFor } from '../shared/names';
 import { NO_PERSONA, withLibraryPersona } from '../shared/personas';
+import { cleanScript } from '../shared/regexScripts';
+import { runScript, withDisplayText } from './core/regexRun';
 import { buildReplay } from '../shared/replayExport';
 import { type ReplayResult, type ReplayRun, replayReport } from '../shared/replayReport';
 import { runReplay } from './core/replay';
@@ -573,12 +575,23 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     emit('library-changed', null);
   });
 
-  handle('messages:list', (threadId) =>
-    store.listMessages(num(threadId)).map((message): ListedMessage => {
+  handle('messages:list', (threadId) => {
+    const id = num(threadId);
+    const listed = store.listMessages(id).map((message): ListedMessage => {
       const text = failures.pendingText(message.id);
       return text === null ? message : { ...message, message: text, unsaved: true };
-    }),
-  );
+    });
+    const thread = store.getThread(id);
+    const scripts = settings.get().regexScripts;
+    if (!thread) return listed;
+    const main = store.getCharacter(thread.characterId);
+    return withDisplayText(scripts, listed, thread.characterId, { char: main?.name ?? '', user: userNameFor(thread, main ?? null, settings.get().userName), variables: readVariables(thread) });
+  });
+  handle('regex:test', (rawScript, sample) => {
+    const script = cleanScript(rawScript, 'test');
+    if (!script || !script.pattern) return { ok: false, error: 'Enter a pattern first.' };
+    return runScript({ ...script, enabled: true }, str(sample).slice(0, 20000), { char: 'Character', user: settings.get().userName || 'You' });
+  });
   handle('messages:edit', (id, text) => {
     const message = store.getMessage(num(id));
     if (!message) throw new Error('Message not found');

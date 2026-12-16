@@ -2,6 +2,7 @@ import { CORE_LIMIT_DEFAULTS } from '../../shared/limits';
 import { cleanTemplate, DEFAULT_INSTRUCT_PRESET, INSTRUCT_PRESETS } from '../../shared/instruct';
 import { cleanLibrary } from '../../shared/personas';
 import { cleanProfiles } from '../../shared/profiles';
+import { cleanScripts } from '../../shared/regexScripts';
 import { cleanLayout, cleanLayouts, EMPTY_LAYOUT } from '../../shared/promptLayout';
 import { cleanSampler, type Sampler } from '../../shared/sampler';
 import type { Settings } from '../../shared/types';
@@ -25,6 +26,7 @@ export const DEFAULT_SETTINGS: Settings = {
   personas: [],
   defaultPersonaId: '',
   personaByCharacter: {},
+  regexScripts: [],
   imageUrl: 'http://localhost:7801',
   imageModel: '',
   imagePromptStyle: 'auto',
@@ -79,6 +81,7 @@ export class SettingsService {
       ...(patch.personas === undefined && patch.defaultPersonaId === undefined && patch.personaByCharacter === undefined
         ? {}
         : cleanLibrary({ personas: patch.personas ?? current.personas, defaultPersonaId: patch.defaultPersonaId ?? current.defaultPersonaId, personaByCharacter: patch.personaByCharacter ?? current.personaByCharacter })),
+      regexScripts: patch.regexScripts === undefined ? current.regexScripts : cleanScripts(patch.regexScripts),
       addonsEnabled: { ...current.addonsEnabled, ...patch.addonsEnabled },
       addonSettings: { ...current.addonSettings, ...patch.addonSettings },
     };

@@ -195,7 +195,7 @@ export default function ChatView({ thread, character, characters, settings, onSe
               <MessageItem
                 key={message.id}
                 message={message}
-                text={stream?.messageId === message.id ? stream.text : message.message}
+                text={stream?.messageId === message.id ? (stream.shown ?? stream.text) : (message.shown ?? message.message)}
                 liveReasoning={stream?.messageId === message.id ? stream.reasoning : ''}
                 speaker={speakerFor(message)}
                 characterName={characterName}

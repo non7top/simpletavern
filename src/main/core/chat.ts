@@ -5,7 +5,11 @@ import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS, limitOr } from '../../shared/li
 import { memberIds, nextSpeaker, readGroup } from '../../shared/group';
 import { mergeSamplers, samplerInfo } from '../../shared/sampler';
 import { GENERATION_KEY, type GenerationInfo, readGeneration, tokensPerSecond, withPrompt, withReasoning } from '../../shared/generation';
-import type { Character, ContextUsage, Message, Settings, StreamEvent } from '../../shared/types';
+import type { Character, ContextUsage, Message, Settings, StreamEvent, Thread } from '../../shared/types';
+import { type MacroContext, readVariables } from '../../shared/macros';
+import { userNameFor } from '../../shared/names';
+import type { ScriptRole } from '../../shared/regexScripts';
+import { applyScripts, hasScriptsFor } from './regexRun';
 import { fixTypes } from './rows';
 import type { AddonHost } from '../addons/host';
 import type { ContextInfo } from './context';
@@ -74,6 +78,27 @@ export class ChatService {
 
   setImageInstruction(instruction: () => Promise<string>): void {
     this.imageInstruction = instruction;
+  }
+
+  private macrosFor(thread: Thread, speaker?: Character): MacroContext {
+    const { store, settings } = this.deps;
+    const main = store.getCharacter(thread.characterId);
+    const shown = store.listMessages(thread.id).filter((message) => !message.hiddenFrom?.includes('ai') && (message.message ?? '').trim() !== '');
+    return {
+      char: (speaker ?? main)?.name ?? '',
+      user: userNameFor(thread, main ?? null, settings.get().userName),
+      lastMessage: shown.at(-1)?.message.trim() ?? '',
+      input: shown.findLast((message) => message.characterId === -1)?.message.trim() ?? '',
+      variables: readVariables(thread),
+    };
+  }
+
+  // The text of a message that is being stored after the scripts for `place`. A reply the scripts would empty is kept as written.
+  private rewrite(place: 'input' | 'output', text: string, role: ScriptRole, thread: Thread, speaker?: Character): string {
+    const scripts = this.deps.settings.get().regexScripts;
+    if (!hasScriptsFor(scripts, place)) return text;
+    const { text: result } = applyScripts(scripts, text, { place, role, depth: 0, chatCharacterId: thread.characterId }, this.macrosFor(thread, speaker));
+    return result.trim() === '' && text.trim() !== '' && place === 'output' ? text : result;
   }
 
   // Stop also skips the pictures not yet drawn; the one being drawn finishes.
@@ -169,7 +194,8 @@ export class ChatService {
         instruction: instruction || null,
       });
     } else {
-      if (text) store.insertMessage(threadId, { characterId: -1, message: text });
+      const typed = text ? this.rewrite('input', text, 'user', thread) : '';
+      if (typed) store.insertMessage(threadId, { characterId: -1, message: typed });
       const replier = this.speakerFor(threadId, true, false);
       if (replier === null) {
         emit('thread-changed', threadId);
@@ -348,11 +374,19 @@ export class ChatService {
     const meta: ChatMeta = {};
     // Chunks stand in for tokens while streaming; the exact count arrives with the server's usage report.
     const liveRate = (now: number) => (firstAt !== null && chunks > 1 && now - firstAt >= LIVE_RATE_MIN_MS ? ((chunks - 1) * 1000) / (now - firstAt) : null);
+    const displayScripts = kind === 'image' ? [] : current.regexScripts;
+    const displayMacros = hasScriptsFor(displayScripts, 'display') ? this.macrosFor(thread, character) : null;
+    const shownFor = (text: string): string | undefined => {
+      if (!displayMacros) return undefined;
+      const shown = applyScripts(displayScripts, text, { place: 'display', role: kind === 'user' ? 'user' : kind === 'narrator' ? 'narrator' : 'ai', depth: 0, chatCharacterId: thread.characterId }, displayMacros).text;
+      return shown === text ? undefined : shown;
+    };
     const emitText = (force: boolean) => {
       const now = Date.now();
       if (!force && now - lastEmit < EMIT_INTERVAL_MS) return;
       lastEmit = now;
-      emit('stream', { threadId, messageId: targetId, text: kind === 'image' ? IMAGE_STATUS : written, reasoning: meta.reasoning ?? '', tokensPerSecond: liveRate(now) } satisfies StreamEvent);
+      const text = kind === 'image' ? IMAGE_STATUS : written;
+      emit('stream', { threadId, messageId: targetId, text, shown: kind === 'image' ? undefined : shownFor(text), reasoning: meta.reasoning ?? '', tokensPerSecond: liveRate(now) } satisfies StreamEvent);
     };
 
     let failure: unknown = null;
@@ -412,7 +446,11 @@ export class ChatService {
       this.running.delete(threadId);
     }
 
-    const text = kind === 'image' ? imageTagsFrom(stripThinking(written), image?.count ?? 1) : continueFrom !== undefined ? stripThinking(written) : stripSpeakerLabel(stripThinking(written));
+    const cleaned = kind === 'image' ? imageTagsFrom(stripThinking(written), image?.count ?? 1) : continueFrom !== undefined ? stripThinking(written) : stripSpeakerLabel(stripThinking(written));
+    const role: ScriptRole = kind === 'user' ? 'user' : kind === 'narrator' ? 'narrator' : 'ai';
+    // A continued message was rewritten when it was first stored, so only the added part is.
+    const text =
+      kind === 'image' ? cleaned : continueFrom !== undefined && cleaned.startsWith(continueFrom) ? continueFrom + this.rewrite('output', cleaned.slice(continueFrom.length), role, thread, character) : continueFrom !== undefined ? cleaned : this.rewrite('output', cleaned, role, thread, character);
     const thought =
       meta.reasoning?.trim() ||
       /^\s*<think>([\s\S]*?)<\/think>/i.exec(written)?.[1].trim() ||
