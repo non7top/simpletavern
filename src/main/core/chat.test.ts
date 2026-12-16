@@ -696,6 +696,52 @@ describe('group chats', () => {
   });
 });
 
+describe('chats without a character or without a user', () => {
+  const flagged = (flags: Record<string, boolean>) => {
+    const made = setup(() => sseBody('Rain falls.'));
+    const thread = made.store.getThread(1) as Thread;
+    made.store.saveThread({ ...thread, ...flags } as Thread);
+    return made;
+  };
+
+  it('has the narrator answer a plain message, after the user message', async () => {
+    const { chat, store, requests } = flagged({ withoutCharacter: true });
+    const before = store.listMessages(1).length;
+    await chat.send(1, 'A storm rolls in');
+    const added = store.listMessages(1).slice(before);
+    expect(added.map((message) => message.characterId)).toEqual([-1, -2]);
+    expect(added[1].message).toBe('Rain falls.');
+    expect(added[1].name).toBe('Narrator');
+    expect(requests).toHaveLength(1);
+  });
+
+  it('takes the text as the narrator instruction when there is no user either', async () => {
+    const { chat, store } = flagged({ withoutCharacter: true, withoutUser: true });
+    const before = store.listMessages(1).length;
+    await chat.send(1, 'A storm rolls in');
+    const added = store.listMessages(1).slice(before);
+    expect(added.map((message) => message.characterId)).toEqual([-2]);
+    expect(added[0].instruction).toBe('A storm rolls in');
+  });
+
+  it('writes no extra character turns and no auto run for a chat without a character', async () => {
+    const { chat, store } = flagged({ withoutCharacter: true });
+    const thread = store.getThread(1) as Thread;
+    store.saveThread(applyGroup(thread, { ...DEFAULT_GROUP, order: 'list', turns: 3 }));
+    const before = store.listMessages(1).length;
+    await chat.send(1, 'Hello');
+    expect(store.listMessages(1).slice(before).map((message) => message.characterId)).toEqual([-1, -2]);
+    await expect(chat.autoRun(1)).resolves.toBeUndefined();
+    expect(store.listMessages(1).length).toBe(before + 2);
+  });
+
+  it('still lets a character write for its /ai command', async () => {
+    const { chat, store } = flagged({ withoutCharacter: true });
+    await chat.send(1, '/ai a greeting');
+    expect(store.listMessages(1).at(-1)?.characterId).toBe(1);
+  });
+});
+
 describe('regex scripts in a chat', () => {
   const script = (over: Record<string, unknown>) => ({ id: 's', name: 'S', pattern: 'x', flags: 'g', replacement: '', enabled: true, places: ['output'], roles: ['user', 'ai', 'narrator'], minDepth: 0, maxDepth: -1, characterIds: [], ...over });
   const withScripts = (reply: string | (() => string), scripts: Record<string, unknown>[]) => {

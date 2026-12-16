@@ -32,6 +32,7 @@ const api: SimpletavernApi = {
     exportCard: call('characters:export-card'),
     update: call('characters:update'),
     deleteMany: call('characters:delete-many'),
+    duplicate: call('characters:duplicate'),
     exportMany: call('characters:export-many'),
     save: call('characters:save'),
     delete: call('characters:delete'),

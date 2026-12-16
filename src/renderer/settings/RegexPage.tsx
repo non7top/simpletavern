@@ -155,7 +155,7 @@ export default function RegexPage({ scripts, onScripts }: Props) {
   const [message, setMessage] = useState('');
 
   useEffect(() => {
-    void api.characters.list().then((list) => setNames(new Map(list.map((entry) => [entry.id, entry.name]))));
+    void api.characters.list().then((list) => setNames(new Map(list.filter((entry) => !entry.hidden).map((entry) => [entry.id, entry.name]))));
   }, []);
 
   const update = (id: string, next: RegexScript) => onScripts(scripts.map((script) => (script.id === id ? next : script)));

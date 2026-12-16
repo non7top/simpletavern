@@ -140,4 +140,43 @@ describe('character library', () => {
     const plain = store.createCharacter({ name: 'B', initialMessages: [{ author: 'ai', content: 'Hello.' }] });
     expect(store.listMessages(store.createThread(plain.id).id)[0].variants).toEqual([null]);
   });
+
+  it('duplicates a character with its text and tags, as a new character with no chats and no favorite', () => {
+    const store = memoryStore();
+    const source = store.createCharacter({ name: 'A', roleInstruction: 'Kind.', tags: ['elf'], favorite: true, loreBookUrls: ['https://example.test/book'], initialMessages: [{ author: 'ai', content: 'Hi.' }] });
+    store.createThread(source.id);
+    const copy = store.duplicateCharacter(source.id);
+    expect(copy.id).not.toBe(source.id);
+    expect(copy).toMatchObject({ name: 'A (copy)', roleInstruction: 'Kind.', tags: ['elf'], loreBookUrls: ['https://example.test/book'], uuid: null });
+    expect('favorite' in copy).toBe(false);
+    copy.roleInstruction = 'Changed.';
+    expect(store.getCharacter(source.id)?.roleInstruction).toBe('Kind.');
+    expect(store.listCharacters().find((item) => item.id === copy.id)?.threadCount).toBe(0);
+  });
+
+  it('does not duplicate the hidden narrator or a missing character', () => {
+    const store = memoryStore();
+    expect(() => store.duplicateCharacter(99)).toThrow('not found');
+    expect(() => store.duplicateCharacter(store.narratorCharacter().id)).toThrow('not found');
+  });
+});
+
+describe('chats without a character', () => {
+  it('makes one hidden narrator on first use and reuses it', () => {
+    const store = memoryStore();
+    const first = store.narratorCharacter();
+    expect(first).toMatchObject({ name: 'Narrator', hidden: true });
+    expect(store.narratorCharacter().id).toBe(first.id);
+    expect(store.listCharacters().find((item) => item.id === first.id)?.hidden).toBe(true);
+    expect(store.listCharacters().filter((item) => item.hidden)).toHaveLength(1);
+  });
+
+  it('stores the no-user and no-character flags on a new chat only when asked', () => {
+    const store = memoryStore();
+    const character = store.createCharacter({ name: 'A' });
+    const plain = store.createThread(character.id);
+    expect('withoutUser' in plain || 'withoutCharacter' in plain).toBe(false);
+    const flagged = store.createThread(character.id, undefined, Date.now(), { withoutUser: true, withoutCharacter: true });
+    expect(store.getThread(flagged.id)).toMatchObject({ withoutUser: true, withoutCharacter: true });
+  });
 });

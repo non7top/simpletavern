@@ -193,6 +193,12 @@ export class ChatService {
         name: speaker === -2 ? 'Narrator' : null,
         instruction: instruction || null,
       });
+    } else if (thread.withoutCharacter === true) {
+      // The narrator answers. With no user either, the text is only an instruction, as after /nar.
+      kind = 'narrator';
+      if (thread.withoutUser === true) instruction = text;
+      else if (text) store.insertMessage(threadId, { characterId: -1, message: this.rewrite('input', text, 'user', thread) });
+      target = store.insertMessage(threadId, { characterId: -2, message: '', name: 'Narrator', instruction: instruction || null });
     } else {
       const typed = text ? this.rewrite('input', text, 'user', thread) : '';
       if (typed) store.insertMessage(threadId, { characterId: -1, message: typed });
@@ -216,14 +222,14 @@ export class ChatService {
       speakerId,
     );
     if (!fromAutoReply && (!command || kind === 'user')) await this.autoReplies(threadId);
-    if (!fromAutoReply && !command) await this.groupTurns(threadId, readGroup(thread).turns, false);
+    if (!fromAutoReply && !command && thread.withoutCharacter !== true) await this.groupTurns(threadId, readGroup(thread).turns, false);
   }
 
   // The member who writes next by the chat's turn order, or null when nobody does.
   private speakerFor(threadId: number, mustReply: boolean, auto: boolean): number | null {
     const { store } = this.deps;
     const thread = store.getThread(threadId);
-    if (!thread) return null;
+    if (!thread || thread.withoutCharacter === true) return null;
     const members = memberIds(thread).flatMap((id) => {
       const member = store.getCharacter(id);
       return member ? [{ id, name: member.name }] : [];
