@@ -23,7 +23,7 @@ describe('recall addon', () => {
     const { hooks, prompt } = setup({ available: () => true, indexed: () => 40, search } as unknown as EmbeddingService, { skipRecent: 2 });
     const sections = await hooks.promptSections?.(prompt([1, 2, 29, 30]));
     expect(sections).toEqual([{ id: 'recall:messages', text: 'Earlier in this chat:\n- Ada: The key is in the well.', position: 'system', priority: 46 }]);
-    expect(search).toHaveBeenCalledWith(expect.stringContaining('message 30'), expect.objectContaining({ sources: ['message'], chatId: 7, min: 0.4 }));
+    expect(search).toHaveBeenCalledWith(expect.stringContaining('message 30'), expect.objectContaining({ sources: ['message'], chatId: 7, min: 0.5 }));
   });
 
   it('does nothing without a model, without an index, or without the embeddings addon', async () => {

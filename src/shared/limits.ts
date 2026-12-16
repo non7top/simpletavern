@@ -15,11 +15,11 @@ export const SUMMARY_LIMIT_DEFAULTS = {
   mergedSummaryTokens: 4000,
 };
 
-export const LOREBOOK_LIMIT_DEFAULTS = { scanMessages: 6, maxTokens: 4000, recursionDepth: 0, semanticEntries: 0, semanticMin: 0.4 };
+export const LOREBOOK_LIMIT_DEFAULTS = { scanMessages: 6, maxTokens: 4000, recursionDepth: 0, semanticEntries: 0, semanticMin: 0.5 };
 
-export const MEMORIES_LIMIT_DEFAULTS = { everyMessages: 8, skipRecent: 10, maxNotes: 5, maxTokens: 600, minSimilarity: 0.3, noteTokens: 1500 };
+export const MEMORIES_LIMIT_DEFAULTS = { everyMessages: 8, skipRecent: 10, maxNotes: 5, maxTokens: 600, minSimilarity: 0.5, noteTokens: 1500 };
 
-export const RECALL_LIMIT_DEFAULTS = { maxMessages: 4, skipRecent: 20, maxTokens: 500, minSimilarity: 0.4 };
+export const RECALL_LIMIT_DEFAULTS = { maxMessages: 4, skipRecent: 20, maxTokens: 500, minSimilarity: 0.5 };
 
 export const LOOKUP_LIMIT_DEFAULTS = { sourceShownChars: 200000, sourceSentChars: 100000, entryTokens: 16000 };
 
