@@ -255,6 +255,24 @@ export async function embed(config: LlmConfig, model: string, input: string[], f
   return json.data.map((item) => item.embedding);
 }
 
+// OpenAI-style speech to text: POST /audio/transcriptions with the recording as a file.
+export async function transcribe(config: LlmConfig, model: string, audio: Uint8Array, mime: string, fetchImpl: Fetch = fetch): Promise<string> {
+  const form = new FormData();
+  form.append('model', model);
+  form.append('file', new Blob([new Uint8Array(audio)], { type: mime }), mime.includes('ogg') ? 'speech.ogg' : 'speech.webm');
+  const { Authorization } = headers(config);
+  const response = await fetchImpl(`${apiBase(config)}/audio/transcriptions`, { method: 'POST', headers: Authorization ? { Authorization } : {}, body: form });
+  if (!response.ok) throw new LlmError(`Transcription request failed: HTTP ${response.status}`, response.status);
+  return ((await response.json()) as { text?: string }).text?.trim() ?? '';
+}
+
+// OpenAI-style text to speech: POST /audio/speech returns the audio bytes.
+export async function synthesize(config: LlmConfig, model: string, voice: string, input: string, fetchImpl: Fetch = fetch): Promise<{ audio: Uint8Array; mime: string }> {
+  const response = await post(config, '/audio/speech', { model, voice: voice || 'alloy', input, response_format: 'mp3' }, undefined, fetchImpl);
+  if (!response.ok) throw new LlmError(`Speech request failed: HTTP ${response.status}`, response.status);
+  return { audio: new Uint8Array(await response.arrayBuffer()), mime: response.headers.get('content-type') || 'audio/mpeg' };
+}
+
 export const stripThinking = (text: string): string => text.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '').trim();
 
 export function resetFoldCache(): void {

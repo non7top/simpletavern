@@ -31,6 +31,7 @@ function setup(overrides: Record<string, unknown> = {}, reply = '- Ada hid the k
     },
     ipc: { handle: (verb: string, handler: (args: unknown) => unknown) => void handlers.set(verb, handler) },
     notify: { threadChanged: vi.fn() },
+    events: { emit: vi.fn(), on: vi.fn() },
     migrate: (statements: string[]) => statements.forEach((statement) => store.db.exec(statement)),
   } as unknown as AddonContext;
   const hooks = memories.register(context) ?? {};

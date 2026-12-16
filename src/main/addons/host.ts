@@ -1,7 +1,7 @@
 import type { AddonError, AddonInfo, JobInfo, Settings } from '../../shared/types';
 import type { ContextInfo } from '../core/context';
 import { inTransaction } from '../core/db';
-import { type ChatMsg, chatOnce, embed } from '../core/llm';
+import { type ChatMsg, chatOnce, embed, synthesize, transcribe } from '../core/llm';
 import type { SettingsService } from '../core/settings';
 import type { Store } from '../core/store';
 import type {
@@ -37,6 +37,7 @@ export class AddonHost {
   private active = new Map<string, ActiveAddon>();
   private services = new Map<string, { owner: string; implementation: unknown }>();
   private errorLog: AddonError[] = [];
+  private listeners = new Map<string, { owner: string; listener: (payload: unknown) => void }[]>();
 
   constructor(
     private deps: HostDeps,
@@ -57,6 +58,7 @@ export class AddonHost {
   start(): void {
     this.active.clear();
     this.services.clear();
+    this.listeners.clear();
     const pending = this.modules.filter((module) => this.isEnabled(module));
     let progressed = true;
     while (pending.length && progressed) {
@@ -122,6 +124,8 @@ export class AddonHost {
           );
         },
         embed: (model, input) => embed(context.config(), model, input, fetchImpl),
+        transcribe: (model, audio, mime) => transcribe(context.config(), model, audio, mime, fetchImpl),
+        synthesize: (model, voice, input) => synthesize(context.config(), model, voice, input, fetchImpl),
         contextTokens: async () => context.tokens(modelFor('main') || (await context.loadedModel()) || ''),
       },
       services: {
@@ -131,6 +135,18 @@ export class AddonHost {
         use: <T>(name: string) => this.services.get(name)?.implementation as T | undefined,
       },
       jobs: { enqueue: (job) => this.jobs.enqueue({ ...job, key: `${id}:${job.key}` }) },
+      addons: {
+        available: (other) => this.active.has(other),
+        call: (other, verb, args) => this.call(other, verb, args),
+      },
+      events: {
+        emit: (name, payload) => this.publish(`${id}:${name}`, payload),
+        on: (name, listener) => {
+          const list = this.listeners.get(name) ?? [];
+          list.push({ owner: id, listener });
+          this.listeners.set(name, list);
+        },
+      },
       ipc: { handle: (verb, handler) => void handlers.set(verb, handler) },
       notify: {
         threadChanged: (threadId) => this.deps.emit('thread-changed', threadId),
@@ -148,6 +164,19 @@ export class AddonHost {
         }
       },
     };
+  }
+
+  // Delivers to the addons listening and to the renderer. A listener that throws is logged and does not stop the others.
+  publish(name: string, payload?: unknown): void {
+    this.deps.emit('addon-event', { name, payload });
+    for (const { owner, listener } of this.listeners.get(name) ?? []) {
+      try {
+        const result = listener(payload) as unknown;
+        if (result instanceof Promise) result.catch((error) => this.fail(owner, `event ${name}`, error));
+      } catch (error) {
+        this.fail(owner, `event ${name}`, error);
+      }
+    }
   }
 
   private fail(addonId: string, hook: string, error: unknown): void {
@@ -226,6 +255,7 @@ export class AddonHost {
   }
 
   async afterGenerate(event: GenerationEvent): Promise<void> {
+    this.publish('core:reply', event);
     await this.each('afterGenerate', async (hooks) => {
       await hooks.afterGenerate?.(event);
     });

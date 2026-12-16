@@ -1,6 +1,7 @@
 import { type ComponentType, createContext, type ReactNode, useContext } from 'react';
 import type { SlotName, SlotProps, UiRegistry } from '../shared/addonUi';
 import type { AddonInfo } from '../shared/types';
+import { bus, uiServices } from './bus';
 
 interface Entry {
   addonId: string;
@@ -12,6 +13,9 @@ const entries: Entry[] = [];
 
 export function registryFor(addonId: string): UiRegistry {
   return {
+    events: { on: bus.on, emit: (name, payload) => bus.emit(`${addonId}:${name}`, payload) },
+    services: { provide: (name, implementation) => uiServices.provide(addonId, name, implementation), use: uiServices.use },
+    call: (id, verb, args) => window.simpletavern.addons.call(id, verb, args),
     slot: (name, component) => {
       entries.push({ addonId, name, component: component as ComponentType<never> });
     },

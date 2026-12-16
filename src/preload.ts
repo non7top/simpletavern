@@ -79,6 +79,7 @@ const api: SimpletavernApi = {
     menu: (callback) => subscribe('menu', callback),
     jobs: (callback) => subscribe('jobs', callback),
     addonProgress: (callback) => subscribe('addon-progress', callback),
+    addonEvent: (callback) => subscribe('addon-event', callback),
     failures: (callback) => subscribe('failures', callback),
   },
 };
