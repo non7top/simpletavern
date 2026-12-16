@@ -6,6 +6,7 @@ import type {
   Thread,
   ThreadSummary,
 } from '../../shared/types';
+import { changeTags, cleanTags } from '../../shared/characterLibrary';
 import { type Db, inTransaction } from './db';
 import { fixTypes, newCharacterRow, newMessageRow, newThreadRow } from './rows';
 
@@ -58,8 +59,25 @@ export class Store {
         avatarUrl: character.avatar?.url ?? '',
         avatarShape: character.avatar?.shape ?? '',
         lastMessageTime: row.lastMessageTime,
+        creationTime: character.creationTime ?? 0,
+        tags: cleanTags(character.tags),
+        favorite: character.favorite === true,
         threadCount: row.threadCount,
       };
+    });
+  }
+
+  // Tags and the favorite flag of several characters at once. An empty tag list or a false flag leaves no key behind.
+  updateCharacters(ids: number[], change: { addTags?: string[]; removeTags?: string[]; favorite?: boolean }): void {
+    inTransaction(this.db, () => {
+      for (const id of ids) {
+        const character = this.getCharacter(id);
+        if (!character) continue;
+        const { tags: _tags, favorite: _favorite, ...rest } = character;
+        const tags = changeTags(character.tags, { add: change.addTags ?? [], remove: change.removeTags ?? [] });
+        const favorite = change.favorite ?? character.favorite === true;
+        this.saveCharacter({ ...rest, ...(tags.length ? { tags } : {}), ...(favorite ? { favorite: true } : {}) } as Character);
+      }
     });
   }
 
@@ -168,12 +186,18 @@ export class Store {
       );
       this.insertThreadRow(thread);
       const authors: Record<string, number> = { ai: characterId, user: -1, system: -2 };
+      // The alternate greetings of an imported card become swipes of the first greeting.
+      const card = character.importedCard as { alternateGreetings?: unknown } | undefined;
+      let alternates = Array.isArray(card?.alternateGreetings) ? card.alternateGreetings.filter((text): text is string => typeof text === 'string' && text.trim() !== '') : [];
       for (const initial of character.initialMessages ?? []) {
         const speaker = authors[initial.author] ?? characterId;
+        const swipes = initial.author === 'ai' ? alternates : [];
+        if (swipes.length) alternates = [];
         this.insertMessage(thread.id, {
           characterId: speaker,
           message: initial.content,
           name: speaker === -2 ? 'Narrator' : null,
+          ...(swipes.length ? { variants: [null, ...swipes] } : {}),
         }, now);
       }
       return thread;

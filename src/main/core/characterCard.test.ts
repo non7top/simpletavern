@@ -55,6 +55,12 @@ describe('characterFromCard', () => {
     expect(character.reminderMessage).toBe('Stay in character.');
   });
 
+  it('takes the card tags as the character tags', () => {
+    expect(characterFromCard(V2).tags).toEqual(['sci-fi']);
+    expect(characterFromCard({ name: 'X', tags: ['a', 'A', ' b '] }).tags).toEqual(['a', 'b']);
+    expect(characterFromCard({ name: 'X' }).tags).toBeUndefined();
+  });
+
   it('keeps what has no field of its own, and drops empty alternates', () => {
     expect(characterFromCard(V2).importedCard).toEqual({
       spec: 'chara_card_v2',

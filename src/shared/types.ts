@@ -81,6 +81,9 @@ export interface Character {
   streamingResponse: boolean;
   creationTime: number;
   lastMessageTime: number;
+  // Labels for the character list; imported from a card's tags.
+  tags?: string[];
+  favorite?: boolean;
   $types?: Record<string, string>;
   [key: string]: unknown;
 }
@@ -145,6 +148,9 @@ export interface CharacterSummary {
   avatarUrl: string;
   avatarShape: string;
   lastMessageTime: number;
+  creationTime: number;
+  tags: string[];
+  favorite: boolean;
   threadCount: number;
 }
 
@@ -391,6 +397,11 @@ export interface SimpletavernApi {
     importLink: (link: string) => Promise<Character>;
     importCard: () => Promise<Character | null>;
     exportCard: (id: number) => Promise<string | null>;
+    // Bulk actions on the list. Tags are added and removed without touching the other tags of each character.
+    update: (ids: number[], change: { addTags?: string[]; removeTags?: string[]; favorite?: boolean }) => Promise<void>;
+    deleteMany: (ids: number[]) => Promise<number>;
+    // Asks for a folder and writes one PNG card per character; returns the folder, or null when cancelled.
+    exportMany: (ids: number[]) => Promise<{ folder: string; count: number } | null>;
     save: (character: Character) => Promise<void>;
     delete: (id: number) => Promise<void>;
     generateDescription: (input: GenerateDescriptionInput) => Promise<string>;

@@ -59,6 +59,13 @@ describe('characterToCard', () => {
     expect('character_book' in card.data).toBe(false);
   });
 
+  it('writes the tags of the character, so tags changed in the app reach the card', () => {
+    const store = memoryStore();
+    const character = store.createCharacter({ name: 'T', tags: ['mine'], importedCard: { tags: ['from-card'] } });
+    expect(characterToCard(character, []).data.tags).toEqual(['mine']);
+    expect(characterToCard({ ...character, tags: undefined }, []).data.tags).toEqual(['from-card']);
+  });
+
   it('puts extra greetings of the character before the ones kept from the card', () => {
     const store = memoryStore();
     const character = store.createCharacter({

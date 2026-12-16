@@ -1,3 +1,4 @@
+import { cleanTags } from '../../shared/characterLibrary';
 import type { Character } from '../../shared/types';
 import type { CardLoreEntry } from './cardImport';
 import { stripCardChunks } from './characterCard';
@@ -69,7 +70,7 @@ export function characterToCard(character: Character, lore: CardLoreEntry[]) {
     system_prompt: writing.startsWith('@') ? '' : writing,
     post_history_instructions: character.reminderMessage ?? '',
     alternate_greetings: [...new Set([...greetings.slice(1), ...(kept.alternateGreetings ?? [])])],
-    tags: kept.tags ?? [],
+    tags: character.tags === undefined ? (kept.tags ?? []) : cleanTags(character.tags),
     creator: kept.creator ?? '',
     character_version: kept.characterVersion ?? '',
     extensions: kept.extensions ?? {},

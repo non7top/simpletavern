@@ -29,6 +29,13 @@ describe('character form', () => {
     expect(out.userCharacter).toEqual({ avatar: {} });
   });
 
+  it('edits the tags as a comma separated line', () => {
+    const tagged = { ...base, tags: ['elf', 'mage'] } as Partial<Character>;
+    expect(toForm(tagged).tags).toBe('elf, mage');
+    expect(applyForm(tagged, { ...toForm(tagged), tags: 'mage, rogue, Mage' }).tags).toEqual(['mage', 'rogue']);
+    expect(applyForm(tagged, { ...toForm(tagged), tags: '' }).tags).toEqual([]);
+  });
+
   it('stores the paragraph limit as a number and drops the undefined marker', () => {
     const out = applyForm(base, { ...toForm(base), maxParagraphs: '3' });
     expect(out.maxParagraphCountPerMessage).toBe(3);
