@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { cleanSampler, SAMPLER_FIELDS, type Sampler } from '../shared/sampler';
+import { cleanSampler, formatBias, parseBias, SAMPLER_FIELDS, type Sampler } from '../shared/sampler';
 
 interface Props {
   value: Sampler;
@@ -10,15 +10,21 @@ interface Props {
 export default function SamplerEditor({ value, onChange }: Props) {
   const [texts, setTexts] = useState<Record<string, string>>(() => Object.fromEntries(SAMPLER_FIELDS.map((field) => [field.key, value[field.key] === undefined ? '' : String(value[field.key])])));
 
+  const [biasText, setBiasText] = useState(() => formatBias(value.logitBias));
+
+  const emit = (fields: Record<string, string>, bias: string) => {
+    const numbers: Record<string, unknown> = {};
+    for (const field of SAMPLER_FIELDS) if (fields[field.key].trim() !== '') numbers[field.key] = Number(fields[field.key]);
+    onChange(cleanSampler({ ...numbers, logitBias: parseBias(bias) }));
+  };
   const edit = (key: string, text: string) => {
     const next = { ...texts, [key]: text };
     setTexts(next);
-    const numbers: Record<string, number> = {};
-    for (const field of SAMPLER_FIELDS) if (next[field.key].trim() !== '') numbers[field.key] = Number(next[field.key]);
-    onChange(cleanSampler(numbers));
+    emit(next, biasText);
   };
 
   return (
+    <>
     <div className="sampler-grid">
       {SAMPLER_FIELDS.map((field) => {
         const text = texts[field.key];
@@ -32,5 +38,19 @@ export default function SamplerEditor({ value, onChange }: Props) {
         );
       })}
     </div>
+    <label>
+      Token bias (one token id=bias per line, bias from -100 to 100)
+      <textarea
+        rows={3}
+        value={biasText}
+        placeholder="15043=-100"
+        onChange={(event) => {
+          setBiasText(event.target.value);
+          emit(texts, event.target.value);
+        }}
+      />
+      <span className="hint">Sent as logit_bias. -100 bans a token, a positive number favours it. Only token ids work: get them from your model's tokenizer, for example the /tokenize call of a llama.cpp server. Lines that do not fit are not sent.</span>
+    </label>
+    </>
   );
 }
