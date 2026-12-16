@@ -47,6 +47,7 @@ const api: SimpletavernApi = {
     setPersona: call('threads:set-persona'),
     setVariables: call('threads:set-variables'),
     setAuthorsNote: call('threads:set-authors-note'),
+    setPromptPreset: call('threads:set-prompt-preset'),
     exportReplay: call('threads:export-replay'),
     delete: call('threads:delete'),
   },
