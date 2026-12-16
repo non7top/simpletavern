@@ -8,6 +8,7 @@ import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
 import { applyLayout, cleanLayout, type PromptLayout, sectionOrder } from '../../shared/promptLayout';
 import { expandMacros, readVariables } from '../../shared/macros';
 import { withoutThoughts } from '../../shared/thoughts';
+import { withLibraryPersona } from '../../shared/personas';
 import { estimateTokens } from './tokens';
 
 export type GenerationKind = 'ai' | 'user' | 'narrator' | 'image';
@@ -123,7 +124,8 @@ export function insertNotes(body: ChatMsg[], notes: { text: string; depth: numbe
   return result;
 }
 
-export async function assemblePrompt(host: AddonHost, input: PromptInput): Promise<AssembledPrompt> {
+export async function assemblePrompt(host: AddonHost, given: PromptInput): Promise<AssembledPrompt> {
+  const input: PromptInput = { ...given, thread: withLibraryPersona(given.thread, given.settings) };
   const { character, settings } = input;
   const userName = userNameFor(input.thread, character, settings.userName);
   const maxParagraphs = settings.ignoreCharacterLimits ? 0 : character.maxParagraphCountPerMessage;

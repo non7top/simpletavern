@@ -1,5 +1,6 @@
 import { limitOr, SUMMARY_LIMIT_DEFAULTS } from '../../shared/limits';
 import { userNameFor } from '../../shared/names';
+import { withLibraryPersona } from '../../shared/personas';
 import type { Message } from '../../shared/types';
 import type { AddonContext, AddonModule, HistoryMessage } from '../../main/addons/api';
 import type { ChatMsg } from '../../main/core/llm';
@@ -29,7 +30,7 @@ function threadHistory(context: AddonContext, threadId: number) {
   if (!thread || !character) return null;
   const characters = new Map(store.allCharacters().map((candidate) => [candidate.id, candidate]));
   const messages = store.listMessages(threadId);
-  const userName = userNameFor(thread, character, context.settings.all().userName);
+  const userName = userNameFor(withLibraryPersona(thread, context.settings.all()), character, context.settings.all().userName);
   return { thread, character, messages, history: toHistory({ messages, characters, thread }, userName) };
 }
 

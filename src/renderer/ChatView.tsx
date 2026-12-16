@@ -10,6 +10,7 @@ import ReplayDialog from './ReplayDialog';
 import { Slot } from './slots';
 import { checkpointsOf } from '../shared/checkpoints';
 import { userNameFor } from '../shared/names';
+import { withLibraryPersona } from '../shared/personas';
 import { imageStatus } from './images';
 import { backgroundImageStyle } from './scene';
 import { api, errorText } from './util';
@@ -96,12 +97,13 @@ export default function ChatView({ thread, character, characters, settings, onSe
     return ok;
   };
 
-  const userName = userNameFor(thread, character, settings.userName);
+  const shownThread = useMemo(() => withLibraryPersona(thread, settings), [thread, settings]);
+  const userName = userNameFor(shownThread, character, settings.userName);
   const characterName = character?.name ?? 'Character';
   const systemName = thread.systemCharacter?.name?.trim() || character?.systemCharacter?.name?.trim() || 'Narrator';
   const speakerFor = (message: Message): Speaker => {
     if (message.characterId === -1) {
-      const avatar = thread.userCharacter?.avatar?.url ? thread.userCharacter.avatar : (character?.userCharacter?.avatar ?? {});
+      const avatar = shownThread.userCharacter?.avatar?.url ? shownThread.userCharacter.avatar : (character?.userCharacter?.avatar ?? {});
       return { name: userName, avatarUrl: avatar.url ?? '', avatarScale: avatar.size, avatarShape: avatar.shape, kind: 'user' };
     }
     if (message.characterId === -2) return { name: message.name || systemName, avatarUrl: '', kind: 'narrator' };

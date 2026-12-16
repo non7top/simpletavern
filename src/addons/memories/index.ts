@@ -1,5 +1,6 @@
 import { limitOr, MEMORIES_LIMIT_DEFAULTS } from '../../shared/limits';
 import { userNameFor } from '../../shared/names';
+import { withLibraryPersona } from '../../shared/personas';
 import type { AddonContext, AddonModule, HistoryMessage } from '../../main/addons/api';
 import { stripThinking } from '../../main/core/llm';
 import { toHistory } from '../../main/core/prompt';
@@ -23,7 +24,7 @@ function threadHistory(context: AddonContext, threadId: number): { history: Hist
   if (!thread || !character) return null;
   const characters = new Map(store.allCharacters().map((candidate) => [candidate.id, candidate]));
   const messages = store.listMessages(threadId);
-  const userName = userNameFor(thread, character, context.settings.all().userName);
+  const userName = userNameFor(withLibraryPersona(thread, context.settings.all()), character, context.settings.all().userName);
   return { history: toHistory({ messages, characters, thread }, userName), messageIds: messages.map((message) => message.id) };
 }
 
