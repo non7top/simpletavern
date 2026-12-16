@@ -5,6 +5,7 @@ import type { InstructTemplate } from './instruct';
 import type { ConnectionProfile } from './profiles';
 import type { PromptLayout } from './promptLayout';
 import type { LibraryPersona } from './personas';
+import type { RegexScript } from './regexScripts';
 import type { Sampler } from './sampler';
 import type { ReplayProgress, ReplayResult } from './replayReport';
 export interface Avatar {
@@ -212,6 +213,8 @@ export interface Settings {
   personas: LibraryPersona[];
   defaultPersonaId: string;
   personaByCharacter: Record<string, string>;
+  // Find and replace on what you send, what the model writes, what is shown and what is put in the prompt.
+  regexScripts: RegexScript[];
   // SwarmUI address and checkpoint file for <image> prompts; an empty model uses the one SwarmUI has loaded, else the first it lists.
   imageUrl: string;
   imageModel: string;
@@ -307,12 +310,16 @@ export interface WriteFailure {
 // A message as listed to the window; `unsaved` is never stored.
 export interface ListedMessage extends Message {
   unsaved?: boolean;
+  // The text as the display scripts rewrite it; absent when they change nothing. The stored text is not changed.
+  shown?: string;
 }
 
 export interface StreamEvent {
   threadId: number;
   messageId: number;
   text: string;
+  // The text as the display scripts rewrite it; absent when they change nothing.
+  shown?: string;
   // The thinking text so far, when the model sends it apart from the reply.
   reasoning: string;
   // Tokens per second so far; null until enough has arrived to measure.
@@ -410,6 +417,10 @@ export interface SimpletavernApi {
     setGroup: (id: number, group: GroupConfig) => Promise<void>;
     exportReplay: (id: number) => Promise<string | null>;
     delete: (id: number) => Promise<void>;
+  };
+  regex: {
+    // Runs one script on sample text, with the same time limit as in a chat.
+    test: (script: RegexScript, sample: string) => Promise<{ ok: true; text: string } | { ok: false; error: string }>;
   };
   messages: {
     list: (threadId: number) => Promise<ListedMessage[]>;

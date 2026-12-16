@@ -53,6 +53,9 @@ const api: SimpletavernApi = {
     exportReplay: call('threads:export-replay'),
     delete: call('threads:delete'),
   },
+  regex: {
+    test: call('regex:test'),
+  },
   messages: {
     list: call('messages:list'),
     edit: call('messages:edit'),

@@ -9,6 +9,7 @@ import { applyLayout, cleanLayout, type PromptLayout, sectionOrder } from '../..
 import { expandMacros, readVariables } from '../../shared/macros';
 import { withoutThoughts } from '../../shared/thoughts';
 import { withLibraryPersona } from '../../shared/personas';
+import { rewriteMessages } from './regexRun';
 import { estimateTokens } from './tokens';
 
 export type GenerationKind = 'ai' | 'user' | 'narrator' | 'image';
@@ -124,10 +125,18 @@ export function insertNotes(body: ChatMsg[], notes: { text: string; depth: numbe
   return result;
 }
 
+// The prompt scripts rewrite the text of the earlier messages for this prompt only; the stored messages stay as they are.
+function withPromptScripts(input: PromptInput, userName: string): PromptInput {
+  const changed = rewriteMessages(input.settings.regexScripts, 'prompt', input.messages, input.thread.characterId, { char: input.character.name, user: userName, variables: readVariables(input.thread) });
+  if (changed.size === 0) return input;
+  return { ...input, messages: input.messages.map((message) => (changed.has(message.id) ? { ...message, message: changed.get(message.id) ?? message.message } : message)) };
+}
+
 export async function assemblePrompt(host: AddonHost, given: PromptInput): Promise<AssembledPrompt> {
-  const input: PromptInput = { ...given, thread: withLibraryPersona(given.thread, given.settings, (id) => given.characters.get(id)) };
-  const { character, settings } = input;
-  const userName = userNameFor(input.thread, character, settings.userName);
+  const withPersona: PromptInput = { ...given, thread: withLibraryPersona(given.thread, given.settings, (id) => given.characters.get(id)) };
+  const { character, settings } = withPersona;
+  const userName = userNameFor(withPersona.thread, character, settings.userName);
+  const input = withPromptScripts(withPersona, userName);
   const maxParagraphs = settings.ignoreCharacterLimits ? 0 : character.maxParagraphCountPerMessage;
   const continueText = input.continueText?.trimEnd() ?? '';
   const userDescription = userDescriptionFor(input.thread, character);
