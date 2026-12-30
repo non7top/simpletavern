@@ -388,8 +388,8 @@ export default function CharacterDialog({ characterId, inline = false, onGoToCha
           <input {...bind('background')} placeholder="https://..." />
         </label>
         <label>
-          Chat background music URL{NOT_USED}
-          <input {...bind('music')} placeholder="https://..." />
+          Chat background music, one web address or full file path per line (played when music is turned on in the chat)
+          <textarea rows={2} {...bind('music')} placeholder="https://..." />
         </label>
         <label>
           Message input placeholder

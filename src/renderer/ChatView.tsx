@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Character, ContextUsage, ListedMessage, Message, Settings, StreamEvent, Thread } from '../shared/types';
+import AmbientMusic from './AmbientMusic';
 import Composer from './Composer';
 import ChatOptionsDialog from './ChatOptionsDialog';
 import ContextDialog from './ContextDialog';
@@ -161,6 +162,7 @@ export default function ChatView({ thread, character, characters, settings, onSe
             {settings.model ? ` - ${settings.model}` : usage?.model ? ` - ${usage.model} (loaded in the server)` : ' - no model chosen or loaded'}
           </div>
           <ContextMeter usage={usage} />
+          <AmbientMusic music={character?.scene?.music} />
           <ProfileSwitch settings={settings} onSaved={onSettings} onError={onNotice} />
           {checkpoints.length > 0 && (
             <select

@@ -23,6 +23,7 @@ OpenAI-compatible local server such as LM Studio.
 - Sampling (Settings, Sampling): top p/k, min p, penalties, seed, Mirostat, CFG scale with a negative prompt, logit bias and banned strings, saved as presets and overridable per character. Only filled fields are sent, and each box's hint says which servers read it.
 - Regex scripts (Settings, Regex): find and replace on what you send, what the model writes, what is shown or what goes into the prompt, limited by message depth, role and the chat's character, with a test box and JSON import and export (SillyTavern script files are read too). A pattern that runs longer than 100 ms is stopped.
 - Tools (function calling): turn it on per chat in Chat options and the model can roll dice, read and set chat variables and search the lore while it writes a character or narrator reply. The message lists what ran, you are asked before a tool changes anything, and Stop ends it. Needs the chat mode and a model and server that support tool calls.
+- Ambient music (off by default): a character's scene music (web addresses or local file paths, one per line) plays in its chats after you press Music, with volume, mute, a playlist and an option to stop when the window loses focus.
 - Swipes: retry adds a version to the newest reply; arrows switch between versions.
 - Export back to the same format. The export of an imported file is byte-identical until you change something.
 - Addons for everything beyond the core: sliding context window, summaries, lorebook. See [docs/ADDONS.md](docs/ADDONS.md).
