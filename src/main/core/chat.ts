@@ -1,5 +1,6 @@
 import { type Attachment, withAttachments } from '../../shared/attachments';
 import { commandHelp, type CommandInfo, CORE_COMMANDS, type ParsedCommand, parseCommands } from '../../shared/commands';
+import { checkLength, compileScript, runScript } from '../../shared/script';
 import { IMAGE_STATUS, imagePromptsIn, imageTagsFrom, parseImageCommand } from '../../shared/imagePrompt';
 import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
 import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS, limitOr } from '../../shared/limits';
@@ -206,41 +207,57 @@ export class ChatService {
     return [];
   }
 
-  // Each command gets the result of the one before. An error or Stop ends the line.
+  // Each command gets the result of the one before. An error or Stop ends the line. A line that does not parse runs nothing.
   private async runCommands(threadId: number, commands: ParsedCommand[], fromAutoReply: boolean): Promise<string[]> {
-    const known = this.commandList();
-    const unknown = commands.find((command) => !known.some((entry) => entry.name === command.name));
-    if (unknown) throw new Error(`Unknown command /${unknown.name}`);
+    const steps = compileScript(commands, this.commandList());
     const shown: string[] = [];
+    let last = '';
+    let wroteUser = false;
     let pipe = '';
     this.scripting.add(threadId);
     try {
-      for (const command of commands) {
-        if (this.stopped.has(threadId)) break;
-        pipe = await this.runCommand(threadId, command, pipe, shown);
-      }
+      pipe = await runScript(steps, {
+        run: (command, piped) => {
+          last = command.name;
+          wroteUser ||= command.name === 'user';
+          return this.runCommand(threadId, command, piped, shown);
+        },
+        expand: (text, piped) => this.expandIn(threadId, text, piped),
+        // The turn of the event loop lets a Stop arrive during a script that never waits for anything.
+        stopped: async () => {
+          await new Promise((resolve) => setImmediate(resolve));
+          return this.stopped.has(threadId);
+        },
+      });
     } finally {
       this.scripting.delete(threadId);
     }
     // These two add nothing to the chat, so their result at the end of a line would be lost.
-    if (['gen', 'getvar'].includes(commands.at(-1)?.name ?? '') && pipe) shown.push(pipe);
-    if (!fromAutoReply && commands.some((command) => command.name === 'user')) await this.autoReplies(threadId);
+    if (['gen', 'getvar'].includes(last) && pipe) shown.push(pipe);
+    if (!fromAutoReply && wroteUser) await this.autoReplies(threadId);
     return shown;
+  }
+
+  private expandIn(threadId: number, text: string, pipe: string): string {
+    const thread = this.deps.store.getThread(threadId);
+    if (!thread) throw new Error('Thread not found');
+    const context = { ...this.macrosFor(thread), pipe };
+    const before = JSON.stringify(context.variables);
+    const result = checkLength(expandMacros(text, context));
+    if (JSON.stringify(context.variables) !== before) {
+      Object.values(context.variables ?? {}).forEach(checkLength);
+      this.saveVariables(threadId, context.variables ?? {});
+    }
+    return result;
   }
 
   private async runCommand(threadId: number, { name, args }: ParsedCommand, pipe: string, shown: string[]): Promise<string> {
     const { store, host, emit } = this.deps;
     const thread = store.getThread(threadId);
     if (!thread) throw new Error('Thread not found');
-    const given = args ? args.replace(/\{\{pipe\}\}/gi, () => pipe) : pipe;
+    const given = checkLength(args ? args.replace(/\{\{pipe\}\}/gi, () => pipe) : pipe);
     // Text used as it is gets its macros now; an instruction keeps them until the prompt is built.
-    const expand = (text: string): string => {
-      const context = { ...this.macrosFor(thread), pipe };
-      const before = JSON.stringify(context.variables);
-      const result = expandMacros(text, context);
-      if (JSON.stringify(context.variables) !== before) this.saveVariables(threadId, context.variables ?? {});
-      return result;
-    };
+    const expand = (text: string): string => this.expandIn(threadId, text, pipe);
     const newest = () => store.listMessages(threadId).at(-1)?.message ?? '';
 
     switch (name) {
