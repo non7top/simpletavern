@@ -1,4 +1,4 @@
-import { COMMAND_PATTERN } from '../../shared/commands';
+import { commandHelp, type CommandInfo, CORE_COMMANDS, type ParsedCommand, parseCommands } from '../../shared/commands';
 import { IMAGE_STATUS, imagePromptsIn, imageTagsFrom, parseImageCommand } from '../../shared/imagePrompt';
 import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
 import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS, limitOr } from '../../shared/limits';
@@ -6,7 +6,7 @@ import { memberIds, nextSpeaker, readGroup } from '../../shared/group';
 import { mergeSamplers, samplerInfo } from '../../shared/sampler';
 import { GENERATION_KEY, type GenerationInfo, readGeneration, tokensPerSecond, withPrompt, withReasoning } from '../../shared/generation';
 import type { Character, ContextUsage, Message, Settings, StreamEvent, Thread } from '../../shared/types';
-import { type MacroContext, readVariables } from '../../shared/macros';
+import { expandMacros, type MacroContext, readVariables } from '../../shared/macros';
 import { userNameFor } from '../../shared/names';
 import type { ScriptRole } from '../../shared/regexScripts';
 import { applyScripts, hasScriptsFor } from './regexRun';
@@ -65,11 +65,18 @@ export class ChatService {
   private drawImage: ((messageId: number, prompt: string) => Promise<void>) | null = null;
   private imageInstruction: (() => Promise<string>) | null = null;
   private stopped = new Set<number>();
+  // Chats with a command line running, between its commands too.
+  private scripting = new Set<number>();
 
   constructor(private deps: ChatDeps) {}
 
   isGenerating(threadId: number): boolean {
-    return this.running.has(threadId);
+    return this.running.has(threadId) || this.scripting.has(threadId);
+  }
+
+  private commandList(): CommandInfo[] {
+    const added = this.deps.host.commands().filter((command) => !CORE_COMMANDS.some((core) => core.name === command.name));
+    return [...CORE_COMMANDS, ...added];
   }
 
   setImageDrawer(draw: (messageId: number, prompt: string) => Promise<void>): void {
@@ -151,49 +158,24 @@ export class ChatService {
     }
   }
 
-  // Plain text is the user's message followed by a reply. /ai, /user and /nar write one message with an optional instruction.
-  async send(threadId: number, rawText: string, fromAutoReply = false): Promise<void> {
+  // Plain text is the user's message followed by a reply. A line starting with a command runs it, and the ones piped after it.
+  // Returns the text the commands want shown.
+  async send(threadId: number, rawText: string, fromAutoReply = false): Promise<string[]> {
     const { store, emit } = this.deps;
     const thread = store.getThread(threadId);
     if (!thread) throw new Error('Thread not found');
-    if (this.running.has(threadId)) throw new Error('A reply is already being written in this thread');
+    if (this.isGenerating(threadId)) throw new Error('A reply is already being written in this thread');
     this.stopped.delete(threadId);
     const stripped = rawText.replace(PLACEHOLDER, '');
-    const text = stripped.trim();
-    const match = COMMAND_PATTERN.exec(stripped.trimStart());
-    const imageCommand = match && match[1].toLowerCase() === 'image' ? parseImageCommand(match[2]) : null;
-    if (imageCommand) {
-      const target = store.insertMessage(threadId, { characterId: -2, name: 'Narrator', message: '', hiddenFrom: ['ai'], instruction: imageCommand.description || null });
-      emit('thread-changed', threadId);
-      const instructionText = this.imageInstruction ? await this.imageInstruction() : NATURAL_INSTRUCTION;
-      await this.generate(threadId, target.id, 'image', imageCommand.description, () => store.deleteMessage(target.id), undefined, { count: imageCommand.count, instruction: instructionText });
-      await this.drawPrompts(threadId, target.id);
-      return;
-    }
+    const commands = parseCommands(stripped, this.commandList());
+    if (commands) return this.runCommands(threadId, commands, fromAutoReply);
 
-    const command = match ? COMMANDS[match[1].toLowerCase()] : undefined;
-    if (match && !command) throw new Error(`Unknown command /${match[1]}`);
-    let target: Message;
+    const text = stripped.trim();
     let kind: GenerationKind = 'ai';
     let instruction = '';
     let speakerId: number | undefined;
-    if (command && match) {
-      kind = command.kind;
-      instruction = match[2].trim();
-      const mention = kind === 'ai' ? MENTION.exec(instruction) : null;
-      if (mention) {
-        if (!store.getCharacter(Number(mention[2]))) throw new Error(`Unknown character ${mention[1]}#${mention[2]}`);
-        speakerId = Number(mention[2]);
-        instruction = instruction.slice(mention[0].length).trim();
-      }
-      const speaker = speakerId ?? command.speaker(thread.characterId);
-      target = store.insertMessage(threadId, {
-        characterId: speaker,
-        message: '',
-        name: speaker === -2 ? 'Narrator' : null,
-        instruction: instruction || null,
-      });
-    } else if (thread.withoutCharacter === true) {
+    let target: Message;
+    if (thread.withoutCharacter === true) {
       // The narrator answers. With no user either, the text is only an instruction, as after /nar.
       kind = 'narrator';
       if (thread.withoutUser === true) instruction = text;
@@ -205,24 +187,199 @@ export class ChatService {
       const replier = this.speakerFor(threadId, true, false);
       if (replier === null) {
         emit('thread-changed', threadId);
-        return;
+        return [];
       }
       speakerId = replier;
       target = store.insertMessage(threadId, { characterId: replier, message: '' });
     }
     emit('thread-changed', threadId);
-    await this.generate(
-      threadId,
-      target.id,
-      kind,
-      instruction,
-      () => {
-        store.deleteMessage(target.id);
-      },
-      speakerId,
-    );
-    if (!fromAutoReply && (!command || kind === 'user')) await this.autoReplies(threadId);
-    if (!fromAutoReply && !command && thread.withoutCharacter !== true) await this.groupTurns(threadId, readGroup(thread).turns, false);
+    await this.generate(threadId, target.id, kind, instruction, () => store.deleteMessage(target.id), speakerId);
+    if (!fromAutoReply) await this.autoReplies(threadId);
+    if (!fromAutoReply && thread.withoutCharacter !== true) await this.groupTurns(threadId, readGroup(thread).turns, false);
+    return [];
+  }
+
+  // Each command gets the result of the one before. An error or Stop ends the line.
+  private async runCommands(threadId: number, commands: ParsedCommand[], fromAutoReply: boolean): Promise<string[]> {
+    const known = this.commandList();
+    const unknown = commands.find((command) => !known.some((entry) => entry.name === command.name));
+    if (unknown) throw new Error(`Unknown command /${unknown.name}`);
+    const shown: string[] = [];
+    let pipe = '';
+    this.scripting.add(threadId);
+    try {
+      for (const command of commands) {
+        if (this.stopped.has(threadId)) break;
+        pipe = await this.runCommand(threadId, command, pipe, shown);
+      }
+    } finally {
+      this.scripting.delete(threadId);
+    }
+    // These two add nothing to the chat, so their result at the end of a line would be lost.
+    if (['gen', 'getvar'].includes(commands.at(-1)?.name ?? '') && pipe) shown.push(pipe);
+    if (!fromAutoReply && commands.some((command) => command.name === 'user')) await this.autoReplies(threadId);
+    return shown;
+  }
+
+  private async runCommand(threadId: number, { name, args }: ParsedCommand, pipe: string, shown: string[]): Promise<string> {
+    const { store, host, emit } = this.deps;
+    const thread = store.getThread(threadId);
+    if (!thread) throw new Error('Thread not found');
+    const given = args ? args.replace(/\{\{pipe\}\}/gi, () => pipe) : pipe;
+    // Text used as it is gets its macros now; an instruction keeps them until the prompt is built.
+    const expand = (text: string): string => {
+      const context = { ...this.macrosFor(thread), pipe };
+      const before = JSON.stringify(context.variables);
+      const result = expandMacros(text, context);
+      if (JSON.stringify(context.variables) !== before) this.saveVariables(threadId, context.variables ?? {});
+      return result;
+    };
+    const newest = () => store.listMessages(threadId).at(-1)?.message ?? '';
+
+    switch (name) {
+      case 'ai':
+      case 'user':
+      case 'nar':
+      case 'sys':
+        return this.writeMessage(threadId, COMMANDS[name], given);
+      case 'image':
+        return this.writeImage(threadId, given);
+      case 'sendas': {
+        const sender = this.senderOf(args);
+        const message = expand(sender.rest || pipe).trim();
+        if (!message) throw new Error('/sendas needs a text');
+        store.insertMessage(threadId, { characterId: sender.characterId, name: sender.name, message });
+        store.touchThread(threadId);
+        emit('thread-changed', threadId);
+        return message;
+      }
+      case 'continue':
+        await this.continueMessage(threadId);
+        return newest();
+      case 'trigger': {
+        const mention = MENTION.exec(given);
+        if (given && !mention) throw new Error('/trigger takes @Name#id or nothing');
+        if (mention && !store.getCharacter(Number(mention[2]))) throw new Error(`Unknown character ${mention[1]}#${mention[2]}`);
+        const speaker = mention ? Number(mention[2]) : thread.withoutCharacter === true ? -2 : (this.speakerFor(threadId, true, true) ?? thread.characterId);
+        const target = store.insertMessage(threadId, { characterId: speaker, message: '', name: speaker === -2 ? 'Narrator' : null });
+        emit('thread-changed', threadId);
+        await this.generate(threadId, target.id, speaker === -2 ? 'narrator' : 'ai', '', () => store.deleteMessage(target.id), speaker === -2 ? undefined : speaker);
+        return store.getMessage(target.id)?.message ?? '';
+      }
+      case 'gen':
+        if (!given) throw new Error('/gen needs an instruction');
+        return this.generateQuietly(threadId, given);
+      case 'echo': {
+        const text = expand(args || pipe);
+        if (text) shown.push(text);
+        return text;
+      }
+      case 'setvar': {
+        const match = /^([^\s{}=]+)(?:\s+([\s\S]*))?$/.exec(args);
+        if (!match) throw new Error('/setvar needs a name without spaces, braces or =, then a value');
+        const value = expand(match[2] ?? pipe);
+        const current = store.getThread(threadId);
+        this.saveVariables(threadId, { ...readVariables(current ?? thread), [match[1]]: value });
+        return value;
+      }
+      case 'getvar':
+        if (!given) throw new Error('/getvar needs a name');
+        return readVariables(thread)[given.trim()] ?? '';
+      case 'help': {
+        const text = commandHelp(this.commandList());
+        shown.push(text);
+        return text;
+      }
+      default:
+        return String((await host.runCommand(name, given, { threadId, pipe })) ?? '');
+    }
+  }
+
+  private saveVariables(threadId: number, variables: Record<string, string>): void {
+    const { store, emit } = this.deps;
+    const thread = store.getThread(threadId);
+    if (!thread) return;
+    store.saveThread({ ...thread, variables });
+    emit('thread-changed', threadId);
+  }
+
+  private senderOf(args: string): { characterId: number; name: string | null; rest: string } {
+    const { store } = this.deps;
+    const mention = MENTION.exec(args);
+    if (mention) {
+      if (!store.getCharacter(Number(mention[2]))) throw new Error(`Unknown character ${mention[1]}#${mention[2]}`);
+      return { characterId: Number(mention[2]), name: null, rest: args.slice(mention[0].length).trim() };
+    }
+    const named = /^name=(?:"([^"]+)"|(\S+))\s*/i.exec(args);
+    if (!named) throw new Error('/sendas needs @Name#id or name="Name" before the text');
+    const name = named[1] ?? named[2];
+    const matches = store.allCharacters().filter((character) => character.name.toLowerCase() === name.toLowerCase());
+    const rest = args.slice(named[0].length).trim();
+    return matches.length === 1 ? { characterId: matches[0].id, name: null, rest } : { characterId: -2, name, rest };
+  }
+
+  private async writeImage(threadId: number, args: string): Promise<string> {
+    const { store, emit } = this.deps;
+    const request = parseImageCommand(args);
+    const target = store.insertMessage(threadId, { characterId: -2, name: 'Narrator', message: '', hiddenFrom: ['ai'], instruction: request.description || null });
+    emit('thread-changed', threadId);
+    const instructionText = this.imageInstruction ? await this.imageInstruction() : NATURAL_INSTRUCTION;
+    await this.generate(threadId, target.id, 'image', request.description, () => store.deleteMessage(target.id), undefined, { count: request.count, instruction: instructionText });
+    await this.drawPrompts(threadId, target.id);
+    return store.getMessage(target.id)?.message ?? '';
+  }
+
+  // /ai, /user and /nar: one message with an optional instruction.
+  private async writeMessage(threadId: number, command: Command, args: string): Promise<string> {
+    const { store, emit } = this.deps;
+    const thread = store.getThread(threadId);
+    if (!thread) throw new Error('Thread not found');
+    let instruction = args.trim();
+    let speakerId: number | undefined;
+    const mention = command.kind === 'ai' ? MENTION.exec(instruction) : null;
+    if (mention) {
+      if (!store.getCharacter(Number(mention[2]))) throw new Error(`Unknown character ${mention[1]}#${mention[2]}`);
+      speakerId = Number(mention[2]);
+      instruction = instruction.slice(mention[0].length).trim();
+    }
+    const speaker = speakerId ?? command.speaker(thread.characterId);
+    const target = store.insertMessage(threadId, { characterId: speaker, message: '', name: speaker === -2 ? 'Narrator' : null, instruction: instruction || null });
+    emit('thread-changed', threadId);
+    await this.generate(threadId, target.id, command.kind, instruction, () => store.deleteMessage(target.id), speakerId);
+    return store.getMessage(target.id)?.message ?? '';
+  }
+
+  // A reply that is returned and not stored, so no message, summary or memory comes of it.
+  private async generateQuietly(threadId: number, instruction: string): Promise<string> {
+    const { store, host, settings, context } = this.deps;
+    const thread = store.getThread(threadId);
+    const character = thread ? store.getCharacter(thread.characterId) : undefined;
+    if (!thread || !character) throw new Error('Thread or character not found');
+    const current = settings.get();
+    const model = current.model || (await context.loadedModel());
+    if (!model) throw new Error('No model selected. Open Settings and choose one, or load a model in the server.');
+    const contextTokens = await context.tokens(model);
+    const { limit, responseTokens } = replyBudget(character, current, contextTokens);
+    const controller = new AbortController();
+    this.running.set(threadId, controller);
+    let written = '';
+    try {
+      const characters = new Map(store.allCharacters().map((candidate) => [candidate.id, candidate]));
+      const prompt = await assemblePrompt(host, { character, thread, characters, messages: store.listMessages(threadId), settings: current, contextTokens, responseTokens, kind: 'ai', instruction });
+      await chatStream(
+        context.config(),
+        { model, messages: prompt.messages, temperature: character.temperature, maxTokens: limit, sampler: mergeSamplers(current.sampler, character.sampler), stop: prompt.stop, reasoningEffort: current.thinking === 'off' ? 'none' : undefined, signal: controller.signal },
+        (delta) => {
+          written += delta;
+        },
+        this.deps.fetchImpl,
+      );
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+    } finally {
+      this.running.delete(threadId);
+    }
+    return stripSpeakerLabel(stripThinking(written));
   }
 
   // The member who writes next by the chat's turn order, or null when nobody does.
@@ -253,7 +410,7 @@ export class ChatService {
   async autoRun(threadId: number): Promise<void> {
     const thread = this.deps.store.getThread(threadId);
     if (!thread) throw new Error('Thread not found');
-    if (this.running.has(threadId)) throw new Error('A reply is already being written in this thread');
+    if (this.isGenerating(threadId)) throw new Error('A reply is already being written in this thread');
     const group = readGroup(thread);
     if (group.order === 'manual') throw new Error('Choose a turn order other than manual in Chat options first.');
     if (group.turns < 1) throw new Error('Set the number of auto turns in Chat options first.');

@@ -180,7 +180,7 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
           ref={input}
           value={text}
           rows={2}
-          placeholder={placeholder?.trim() || "Write a message. Enter and Ctrl+Enter use the two buttons, Shift+Enter adds a line. /ai, /user and /nar write one message with an optional instruction."}
+          placeholder={placeholder?.trim() || "Write a message. Enter and Ctrl+Enter use the two buttons, Shift+Enter adds a line. /ai, /user and /nar write one message; /help lists the other commands."}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             const action = actionForKey({ ...event, isComposing: event.nativeEvent.isComposing }, defaultAction);

@@ -274,3 +274,4 @@ html[data-layout='document'] .message-narrator .message-main { text-align: left;
 .form .theme-colors label { flex-direction: row; align-items: center; gap: 8px; }
 .form .theme-colors input { width: 42px; height: 26px; padding: 1px; flex: none; }
 .custom-css { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.85rem; }
+.command-output { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }

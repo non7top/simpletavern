@@ -484,7 +484,7 @@ export interface SimpletavernApi {
     swipe: (id: number, direction: -1 | 1) => Promise<void>;
   };
   chat: {
-    send: (threadId: number, text: string) => Promise<void>;
+    send: (threadId: number, text: string) => Promise<string[]>;
     regenerate: (threadId: number, mode?: 'retry' | 'reply') => Promise<void>;
     continueMessage: (threadId: number) => Promise<void>;
     autoRun: (threadId: number) => Promise<void>;

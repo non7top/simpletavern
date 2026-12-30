@@ -1,10 +1,12 @@
 import type { AddonError, AddonInfo, JobInfo, Settings } from '../../shared/types';
 import type { ContextInfo } from '../core/context';
+import type { CommandInfo } from '../../shared/commands';
 import { inTransaction } from '../core/db';
 import { type ChatMsg, chatOnce, embed, synthesize, transcribe } from '../core/llm';
 import type { SettingsService } from '../core/settings';
 import type { Store } from '../core/store';
 import type {
+  AddonCommand,
   AddonContext,
   AddonHooks,
   AddonModule,
@@ -37,6 +39,7 @@ export class AddonHost {
   private active = new Map<string, ActiveAddon>();
   private services = new Map<string, { owner: string; implementation: unknown }>();
   private errorLog: AddonError[] = [];
+  private slashCommands = new Map<string, { owner: string; command: AddonCommand }>();
   private listeners = new Map<string, { owner: string; listener: (payload: unknown) => void }[]>();
 
   constructor(
@@ -59,6 +62,7 @@ export class AddonHost {
     this.active.clear();
     this.services.clear();
     this.listeners.clear();
+    this.slashCommands.clear();
     const pending = this.modules.filter((module) => this.isEnabled(module));
     let progressed = true;
     while (pending.length && progressed) {
@@ -146,6 +150,12 @@ export class AddonHost {
           const list = this.listeners.get(name) ?? [];
           list.push({ owner: id, listener });
           this.listeners.set(name, list);
+        },
+      },
+      commands: {
+        register: (command) => {
+          const name = command.name.toLowerCase();
+          if (/^\w+$/.test(name)) this.slashCommands.set(name, { owner: id, command: { ...command, name } });
         },
       },
       ipc: { handle: (verb, handler) => void handlers.set(verb, handler) },
@@ -260,6 +270,21 @@ export class AddonHost {
     await this.each('afterGenerate', async (hooks) => {
       await hooks.afterGenerate?.(event);
     });
+  }
+
+  commands(): CommandInfo[] {
+    return [...this.slashCommands.values()].map(({ command: { name, usage, help, bare } }) => ({ name, usage, help, bare }));
+  }
+
+  async runCommand(name: string, args: string, info: { threadId: number; pipe: string }): Promise<string | void> {
+    const entry = this.slashCommands.get(name);
+    if (!entry) throw new Error(`Unknown command /${name}`);
+    try {
+      return await entry.command.run(args, info);
+    } catch (error) {
+      this.fail(entry.owner, `command /${name}`, error);
+      throw error;
+    }
   }
 
   async call(id: string, verb: string, args: unknown): Promise<unknown> {
