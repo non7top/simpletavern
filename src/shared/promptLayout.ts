@@ -48,6 +48,7 @@ export const KNOWN_PARTS: KnownPart[] = [
   { id: 'summaries:story', label: 'Story summary', place: 'system', priority: 50 },
   { id: 'websearch:results', label: 'Web search results', place: 'chat', priority: 60 },
   { id: 'core:reminder', label: 'Character reminder', place: 'chat', priority: 0 },
+  { id: 'objective:task', label: 'Current objective', place: 'chat', priority: 30 },
   { id: 'core:user-reminder', label: 'Reminder about you', place: 'chat', priority: 5 },
   { id: 'lorebook:depth-*', label: 'Lorebook entries placed at a depth', place: 'chat', priority: 40 },
 ];

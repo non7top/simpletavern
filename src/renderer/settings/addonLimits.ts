@@ -8,6 +8,8 @@ import {
   type LimitField,
   MEMORIES_LIMIT_DEFAULTS,
   MEMORIES_LIMIT_FIELDS,
+  OBJECTIVE_LIMIT_DEFAULTS,
+  OBJECTIVE_LIMIT_FIELDS,
   RECALL_LIMIT_DEFAULTS,
   RECALL_LIMIT_FIELDS,
   SUMMARY_LIMIT_DEFAULTS,
@@ -33,6 +35,7 @@ export const ADDON_LIMITS: AddonLimits[] = [
   { addonId: 'databank', fields: DATABANK_LIMIT_FIELDS, defaults: DATABANK_LIMIT_DEFAULTS },
   { addonId: 'websearch', fields: WEBSEARCH_LIMIT_FIELDS, defaults: WEBSEARCH_LIMIT_DEFAULTS },
   { addonId: 'translate', fields: TRANSLATE_LIMIT_FIELDS, defaults: TRANSLATE_LIMIT_DEFAULTS },
+  { addonId: 'objective', fields: OBJECTIVE_LIMIT_FIELDS, defaults: OBJECTIVE_LIMIT_DEFAULTS },
   { addonId: 'lookup',fields: LOOKUP_LIMIT_FIELDS, defaults: LOOKUP_LIMIT_DEFAULTS },
 ];
 

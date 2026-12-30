@@ -164,6 +164,10 @@ html.hide-images [style*="background-image"] { background-image: none !important
 .attachments img { max-width: 100%; max-height: 220px; border-radius: 6px; }
 .attach-pending img { max-height: 64px; max-width: 120px; border-radius: 4px; }
 .attachments .left-out img { opacity: 0.35; }
+.objective-task { display: grid; grid-template-columns: auto 1fr; gap: 4px 6px; align-items: start; margin: 6px 0; }
+.objective-task textarea { width: 100%; }
+.objective-task textarea.current { border-color: var(--accent); }
+.objective-tools { grid-column: 2; display: flex; gap: 6px; }
 .auto-mark { margin-left: 4px; font-size: 0.75rem; font-weight: 700; color: var(--accent); }
 .shortcut-text { font-family: monospace; font-size: 0.85rem; width: 100%; }
 .lore-entry { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
