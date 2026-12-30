@@ -137,7 +137,7 @@ export default function MessageItem(props: Props) {
   }, [wrapperStyle]);
 
   return (
-    <div className={`message message-${speaker.kind}`}>
+    <div className={`message message-${speaker.kind}`} data-message-id={message.id}>
       {speaker.kind !== 'narrator' && <Avatar name={speaker.name} url={speaker.avatarUrl} size={64} scale={speaker.avatarScale} shape={speaker.avatarShape} zoom fill={fillsColumn(speaker)} />}
       <div className="message-main" ref={bubble}>
         <div className="message-meta">

@@ -199,6 +199,24 @@ export interface ThreadSummary {
   parentId?: number;
 }
 
+// One message that has the searched text, with the text around it.
+export interface MessageMatch {
+  threadId: number;
+  characterId: number;
+  messageId: number;
+  threadName: string;
+  speaker: string;
+  before: string;
+  match: string;
+  after: string;
+}
+
+export interface MessageSearch {
+  matches: MessageMatch[];
+  // There are matches beyond the ones listed.
+  more: boolean;
+}
+
 export interface Checkpoint {
   messageId: number;
   name: string;
@@ -440,6 +458,11 @@ export interface SimpletavernApi {
     setPromptPreset: (id: number, name: string) => Promise<void>;
     setGroup: (id: number, group: GroupConfig) => Promise<void>;
     exportReplay: (id: number) => Promise<string | null>;
+    search: (query: string) => Promise<MessageSearch>;
+    // Asks where to save; the file type picked (txt, md or jsonl) is the format.
+    exportChat: (id: number) => Promise<string | null>;
+    // Asks for a SillyTavern .jsonl chat. Character 0 gives it to the built-in Narrator.
+    importChat: (characterId: number) => Promise<Thread | null>;
     delete: (id: number) => Promise<void>;
   };
   regex: {

@@ -16,6 +16,7 @@ import type {
 } from '../shared/types';
 import type { AddonHost } from './addons/host';
 import type { ChatService } from './core/chat';
+import { exportChat, importChat, MAX_CHAT_FILE_BYTES, parseSillyTavernChat, searchMessages } from './core/chatFiles';
 import { generateCharacterDescription } from './core/characterDescription';
 import { generateCharacterImage } from './core/characterImage';
 import { exportCard, loreForCharacter } from './core/cardExport';
@@ -504,6 +505,44 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     if (chosen.canceled || !chosen.filePath) return null;
     writeFileVerified(chosen.filePath, Buffer.from(`${JSON.stringify(replay, null, 2)}\n`));
     return chosen.filePath;
+  });
+  handle('threads:search', (query) => searchMessages(store, str(query).slice(0, 200), settings.get()));
+  handle('threads:export-chat', async (id): Promise<string | null> => {
+    const thread = store.getThread(num(id));
+    if (!thread) throw new Error('Thread not found');
+    const slug = thread.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'chat';
+    const options = {
+      title: 'Export the chat',
+      defaultPath: `${slug}.txt`,
+      filters: [
+        { name: 'Plain text', extensions: ['txt'] },
+        { name: 'Markdown', extensions: ['md'] },
+        { name: 'SillyTavern chat', extensions: ['jsonl'] },
+      ],
+    };
+    const win = deps.window();
+    const chosen = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    if (chosen.canceled || !chosen.filePath) return null;
+    const extension = path.extname(chosen.filePath).toLowerCase();
+    const format = extension === '.md' ? 'md' : extension === '.jsonl' ? 'jsonl' : 'txt';
+    const messages = store.listMessages(thread.id).map((message) => ({ ...message, message: failures.pendingText(message.id) ?? message.message }));
+    writeFileVerified(chosen.filePath, Buffer.from(exportChat(store, thread, messages, settings.get(), format)));
+    return chosen.filePath;
+  });
+  handle('threads:import-chat', async (characterId) => {
+    const target = num(characterId);
+    const win = deps.window();
+    const options = { title: 'Import a SillyTavern chat', properties: ['openFile' as const], filters: [{ name: 'SillyTavern chat', extensions: ['jsonl'] }] };
+    const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    const file = picked.filePaths[0];
+    if (picked.canceled || !file) return null;
+    if (fs.statSync(file).size > MAX_CHAT_FILE_BYTES) throw new Error('That file is too large to import.');
+    const chat = parseSillyTavernChat(fs.readFileSync(file, 'utf8'));
+    const name = path.basename(file, path.extname(file));
+    const thread = write('thread:new', 'Importing a chat', () => importChat(store, target === 0 ? store.narratorCharacter().id : target, chat, name));
+    emit('library-changed', null);
+    host.publish('core:imported', { threadId: thread.id });
+    return thread;
   });
   let replayRun: AbortController | null = null;
   handle('replay:run', async (request): Promise<ReplayResult> => {

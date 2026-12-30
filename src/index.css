@@ -139,6 +139,8 @@ html.hide-images [style*="background-image"] { background-image: none !important
 .message { display: flex; gap: 10px; max-width: 1100px; width: 100%; margin: 0 auto; }
 .message-main { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--ai); }
 .message-user .message-main { background: var(--user); }
+.message.found .message-main { outline: 3px solid var(--accent); }
+.match { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 6px 8px 0; padding: 6px 8px; text-align: left; font-size: 0.8rem; overflow-wrap: anywhere; }
 .message-narrator .message-main { background: var(--narrator); border-style: dashed; text-align: center; }
 .message-meta { display: flex; gap: 8px; align-items: baseline; margin-bottom: 2px; }
 .speaker { font-weight: 600; font-size: 0.9rem; }

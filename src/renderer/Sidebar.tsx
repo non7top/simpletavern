@@ -1,8 +1,10 @@
 import { useContext, useMemo, useRef, useState } from 'react';
 import { type CharacterSort, matchesFilter, parseTags, sortLibrary, tagCounts } from '../shared/characterLibrary';
+import { CHAT_SORTS, type ChatSort, chatSort, sortChats } from '../shared/chatList';
 import type { CharacterSummary, JobInfo, NewChatOptions, ThreadSummary } from '../shared/types';
 import Avatar from './Avatar';
 import Icon from './Icon';
+import MessageMatches from './MessageMatches';
 import { AddonsContext, Slot } from './slots';
 import { api, errorText, timeAgo } from './util';
 
@@ -16,7 +18,9 @@ interface Props {
   onTab: (tab: Tab) => void;
   editingId: number | null;
   onOpenCharacter: (id: number) => void;
-  onSelectThread: (id: number, characterId: number) => void;
+  // With a message id the chat is scrolled to that message.
+  onSelectThread: (id: number, characterId: number, messageId?: number) => void;
+  onImportChat: (characterId: number) => void;
   onNewCharacter: () => void;
   onImportLink: () => void;
   onImportCard: () => void;
@@ -81,10 +85,26 @@ export default function Sidebar(props: Props) {
     run().catch(failed);
   };
   const characterById = useMemo(() => new Map(props.characters.map((character) => [character.id, character])), [props.characters]);
-  const shownThreads = useMemo(
-    () => props.threads.filter((thread) => thread.name.toLowerCase().includes(needle) || (characterById.get(thread.characterId)?.name ?? '').toLowerCase().includes(needle)),
-    [props.threads, characterById, needle],
+  const [threadSort, setThreadSortState] = useState<ChatSort>(() => chatSort(localStorage.getItem('simpletavern.chatSort')));
+  const setThreadSort = (next: ChatSort) => {
+    setThreadSortState(next);
+    localStorage.setItem('simpletavern.chatSort', next);
+  };
+  // 0 shows the chats of every character.
+  const [chatsOf, setChatsOf] = useState(0);
+  const chatOwners = useMemo(
+    () => props.characters.filter((character) => props.threads.some((thread) => thread.characterId === character.id)).sort((a, b) => a.name.localeCompare(b.name)),
+    [props.characters, props.threads],
   );
+  // A character whose chats are all gone no longer filters.
+  const ownerFilter = chatOwners.some((character) => character.id === chatsOf) ? chatsOf : 0;
+  const shownThreads = useMemo(() => {
+    const nameOf = (id: number) => characterById.get(id)?.name ?? '';
+    const matching = props.threads.filter(
+      (thread) => (!ownerFilter || thread.characterId === ownerFilter) && (thread.name.toLowerCase().includes(needle) || nameOf(thread.characterId).toLowerCase().includes(needle)),
+    );
+    return sortChats(matching, threadSort, nameOf);
+  }, [props.threads, characterById, needle, ownerFilter, threadSort]);
   const [newFor, setNewFor] = useState<number | undefined>(undefined);
   const [newWithoutUser, setNewWithoutUser] = useState(false);
   const [newWithoutCharacter, setNewWithoutCharacter] = useState(false);
@@ -338,6 +358,26 @@ export default function Sidebar(props: Props) {
                 <input type="checkbox" checked={newTarget === 0 || newWithoutCharacter} disabled={newTarget === 0} onChange={(event) => setNewWithoutCharacter(event.target.checked)} />
                 <span>Disable character</span>
               </label>
+              <button type="button" title="Import a SillyTavern .jsonl chat into the character picked above" onClick={() => props.onImportChat(newTarget)}>
+                Import chat
+              </button>
+              <div className="library-bar">
+                <select value={threadSort} onChange={(event) => setThreadSort(chatSort(event.target.value))} title="Sort the chats">
+                  {CHAT_SORTS.map((entry) => (
+                    <option key={entry.value} value={entry.value}>
+                      {entry.label}
+                    </option>
+                  ))}
+                </select>
+                <select value={ownerFilter} onChange={(event) => setChatsOf(Number(event.target.value))} title="Show the chats of one character">
+                  <option value={0}>All characters</option>
+                  {chatOwners.map((character) => (
+                    <option key={character.id} value={character.id}>
+                      {character.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
             {shownThreads.map((thread) => {
               const owner = characterById.get(thread.characterId);
@@ -406,6 +446,7 @@ export default function Sidebar(props: Props) {
               );
             })}
             {shownThreads.length === 0 && <div className="hint pad">{props.threads.length ? 'No match.' : 'No chats yet.'}</div>}
+            {needle.length >= 2 && <MessageMatches query={needle} threads={props.threads} onOpen={(match) => props.onSelectThread(match.threadId, match.characterId, match.messageId)} />}
           </>
         )}
         {tab === 'lore' && (loreOn ? <Slot name="sidebar.lore" addonId="lorebook" props={{ filter, threadId: props.threadId }} /> : <div className="hint pad">The Lorebook addon is off. Turn it on in Settings.</div>)}
