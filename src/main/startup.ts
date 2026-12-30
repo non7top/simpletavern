@@ -7,6 +7,7 @@ export interface OpenedLibrary {
   path: string;
   db: Db;
   readOnly: boolean;
+  created: boolean;
   reason: string | null;
   warnings: string[];
 }

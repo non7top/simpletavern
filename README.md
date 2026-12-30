@@ -26,8 +26,8 @@ OpenAI-compatible local server such as LM Studio.
 - Addons for everything beyond the core: sliding context window, summaries, lorebook. See [docs/ADDONS.md](docs/ADDONS.md).
 - Everything local: one library folder holding a SQLite file. It is checked on start, backed up daily (last 7) and before a replacing import or a schema update (`backups/` in the library folder), and opens read-only when the folder cannot be written. A write that fails (disk full, permissions) is listed in a banner with a retry, and a reply that could not be saved stays on screen marked "not saved".
 
-First run: open Settings, set the server address (LM Studio is `http://localhost:1234/v1`), pick a
-model or leave it empty to use the one the server has loaded, then Import or New character.
+First run: an Assistant character (editable, removable) has a chat ready, and a panel asks for the server
+address (LM Studio is `http://localhost:1234/v1`) and model (empty uses the loaded one) and tests them.
 
 Stack: Electron, React, electron-vite, `node:sqlite`, vitest, biome. See [DESIGN.md](DESIGN.md) for the plan.
 

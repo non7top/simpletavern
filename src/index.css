@@ -120,6 +120,8 @@ html.hide-images [style*="background-image"] { background-image: none !important
 .avatar-letter { display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 600; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
 
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.first-run { display: flex; flex-direction: column; gap: 6px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.first-run .row > label { display: flex; flex-direction: column; gap: 3px; }
 .welcome { margin: auto; text-align: center; }
 .welcome h1 { background: linear-gradient(90deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
