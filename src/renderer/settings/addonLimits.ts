@@ -1,4 +1,6 @@
 import {
+  DATABANK_LIMIT_DEFAULTS,
+  DATABANK_LIMIT_FIELDS,
   LOOKUP_LIMIT_DEFAULTS,
   LOOKUP_LIMIT_FIELDS,
   LOREBOOK_LIMIT_DEFAULTS,
@@ -24,7 +26,8 @@ export const ADDON_LIMITS: AddonLimits[] = [
   { addonId: 'lorebook', fields: LOREBOOK_LIMIT_FIELDS, defaults: LOREBOOK_LIMIT_DEFAULTS },
   { addonId: 'recall', fields: RECALL_LIMIT_FIELDS, defaults: RECALL_LIMIT_DEFAULTS },
   { addonId: 'memories', fields: MEMORIES_LIMIT_FIELDS, defaults: MEMORIES_LIMIT_DEFAULTS },
-  { addonId: 'lookup', fields: LOOKUP_LIMIT_FIELDS, defaults: LOOKUP_LIMIT_DEFAULTS },
+  { addonId: 'databank', fields: DATABANK_LIMIT_FIELDS, defaults: DATABANK_LIMIT_DEFAULTS },
+  { addonId: 'lookup',fields: LOOKUP_LIMIT_FIELDS, defaults: LOOKUP_LIMIT_DEFAULTS },
 ];
 
 export const limitsOf = (addonId: string): AddonLimits | undefined => ADDON_LIMITS.find((entry) => entry.addonId === addonId);
