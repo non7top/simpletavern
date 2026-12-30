@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MAX_ATTACHMENTS } from '../shared/attachments';
 import type { Shortcut } from '../shared/types';
+import { attachmentDataUrl } from './attachImage';
 import Icon from './Icon';
 import ShortcutDialog from './ShortcutDialog';
 import { Slot } from './slots';
@@ -22,7 +24,10 @@ interface Props {
   placeholder?: string;
   busy: boolean;
   // Resolves to false when nothing could be written.
-  onSend: (text: string) => Promise<boolean> | void;
+  onSend: (text: string, images?: string[]) => Promise<boolean> | void;
+  // Longest side an attached image is scaled down to; absent in a chat that cannot take images.
+  imageMaxSide?: number;
+  onNotice: (message: string) => void;
   onStop: () => void;
   // Set when the chat has a turn order and auto turns; the button lets the characters write on without a message from you.
   onAuto?: () => void;
@@ -39,9 +44,11 @@ function loadDefault(): ComposerAction {
   return localStorage.getItem('composerDefault') === 'impersonate' ? 'impersonate' : 'send';
 }
 
-export default function Composer({ threadId, shortcuts, quickReplies, hotkeys, onContinue, onRetry, characterName, userName, placeholder, busy, onSend, onStop, onAuto, onSaveShortcuts }: Props) {
+export default function Composer({ threadId, shortcuts, quickReplies, hotkeys, onContinue, onRetry, characterName, userName, placeholder, busy, onSend, onStop, onAuto, onSaveShortcuts, imageMaxSide, onNotice }: Props) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
+  const [images, setImages] = useState<string[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
   const [defaultAction, setDefaultAction] = useState<ComposerAction>(loadDefault);
   const [menu, setMenu] = useState<{ x: number; y: number; action?: ComposerAction; shortcut?: number } | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -67,6 +74,7 @@ export default function Composer({ threadId, shortcuts, quickReplies, hotkeys, o
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset the draft when the thread changes
   useEffect(() => {
     setText('');
+    setImages([]);
     input.current?.focus();
   }, [threadId]);
 
@@ -84,10 +92,26 @@ export default function Composer({ threadId, shortcuts, quickReplies, hotkeys, o
     };
   }, [menu]);
 
+  const attach = async (files: File[]) => {
+    if (imageMaxSide === undefined || !files.length) return;
+    if (images.length + files.length > MAX_ATTACHMENTS) onNotice(`A message can have ${MAX_ATTACHMENTS} images at most.`);
+    for (const file of files.slice(0, MAX_ATTACHMENTS - images.length)) {
+      try {
+        const dataUrl = await attachmentDataUrl(file, imageMaxSide);
+        setImages((current) => [...current, dataUrl].slice(0, MAX_ATTACHMENTS));
+      } catch {
+        onNotice(`Could not read ${file.name || 'the image'}.`);
+      }
+    }
+  };
+
   const send = (value: string) => {
     if (busy) return;
-    const result = onSend(value);
+    // Commands write their own messages, so the images wait for a plain one.
+    const attached = images.length && !isCommand(value) ? images : undefined;
+    const result = onSend(value, attached);
     setText('');
+    if (attached) setImages([]);
     // A failed command leaves nothing in the chat (a plain message stays there), so its text goes back into the box.
     if (result && isCommand(value)) void result.then((ok) => ok || setText((current) => current || value));
   };
@@ -186,6 +210,18 @@ export default function Composer({ threadId, shortcuts, quickReplies, hotkeys, o
           </button>
         ))}
       </div>
+      {images.length > 0 && (
+        <div className="attach-pending">
+          {images.map((dataUrl, index) => (
+            <figure key={`${index}:${dataUrl.slice(-24)}`}>
+              <img src={dataUrl} alt={`Attached image ${index + 1}`} />
+              <button type="button" className="btn-plain" onClick={() => setImages((current) => current.filter((_, at) => at !== index))}>
+                Remove
+              </button>
+            </figure>
+          ))}
+        </div>
+      )}
       <div className="composer-row">
         <textarea
           ref={input}
@@ -193,6 +229,12 @@ export default function Composer({ threadId, shortcuts, quickReplies, hotkeys, o
           rows={2}
           placeholder={placeholder?.trim() || "Write a message. Enter and Ctrl+Enter use the two buttons, Shift+Enter adds a line. /ai, /user and /nar write one message; /help lists the other commands."}
           onChange={(event) => setText(event.target.value)}
+          onPaste={(event) => {
+            const pasted = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith('image/'));
+            if (!pasted.length || imageMaxSide === undefined) return;
+            event.preventDefault();
+            void attach(pasted);
+          }}
           onKeyDown={(event) => {
             const action = actionForKey({ ...event, isComposing: event.nativeEvent.isComposing }, defaultAction);
             if (!action) return;
@@ -201,6 +243,24 @@ export default function Composer({ threadId, shortcuts, quickReplies, hotkeys, o
           }}
         />
         <div className="composer-actions">
+          {imageMaxSide !== undefined && (
+            <>
+              <input
+                ref={picker}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                multiple
+                hidden
+                onChange={(event) => {
+                  void attach(Array.from(event.target.files ?? []));
+                  event.target.value = '';
+                }}
+              />
+              <button type="button" title="Attach images to your next message; you can also paste them into the box" onClick={() => picker.current?.click()}>
+                Attach
+              </button>
+            </>
+          )}
           <Slot name="composer.actions" props={{ threadId, insertText: (added) => setText((current) => (current && !/\s$/.test(current) ? `${current} ${added}` : current + added)) }} />
           {busy ? (
             <button type="button" className="btn-danger-solid" onClick={onStop}>

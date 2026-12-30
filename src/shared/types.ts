@@ -268,6 +268,11 @@ export interface Settings {
   // See shared/limits.ts.
   unlimitedReplyReserve: number;
   imagePromptTokens: number;
+  imageAttachMaxSide: number;
+  imageAttachTokens: number;
+  imageCaptionTokens: number;
+  // Attached images go to the chat model as pictures, or as a text written by the background model.
+  imageAttachMode: 'send' | 'caption';
   addonsEnabled: Record<string, boolean>;
   addonSettings: Record<string, Record<string, unknown>>;
 }
@@ -486,9 +491,10 @@ export interface SimpletavernApi {
     edit: (id: number, text: string) => Promise<void>;
     delete: (id: number) => Promise<void>;
     swipe: (id: number, direction: -1 | 1) => Promise<void>;
+    attachment: (id: number, index: number, action: 'hide' | 'show' | 'remove') => Promise<void>;
   };
   chat: {
-    send: (threadId: number, text: string) => Promise<string[]>;
+    send: (threadId: number, text: string, images?: string[]) => Promise<string[]>;
     regenerate: (threadId: number, mode?: 'retry' | 'reply') => Promise<void>;
     continueMessage: (threadId: number) => Promise<void>;
     autoRun: (threadId: number) => Promise<void>;

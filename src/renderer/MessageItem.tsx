@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { attachmentsOf } from '../shared/attachments';
 import { describeGeneration, formatRate, readGeneration, readReasoning } from '../shared/generation';
 import type { ListedMessage, Message } from '../shared/types';
 import Avatar from './Avatar';
@@ -41,6 +42,7 @@ interface Props {
   onKeepImage: (messageId: number, prompt: string, kept: boolean) => void;
   onRemoveImage: (messageId: number, prompt: string) => void;
   onSaveImage: (messageId: number, prompt: string) => void;
+  onAttachment: (messageId: number, index: number, action: 'hide' | 'show' | 'remove') => void;
 }
 
 interface ImageActions {
@@ -128,6 +130,7 @@ export default function MessageItem(props: Props) {
   const variants = Math.max(message.variants.length, 1);
   const position = message.variants.indexOf(null) + 1 || variants;
   const generation = readGeneration(message.customData);
+  const attachments = attachmentsOf(message.customData);
   const thought = streaming ? props.liveReasoning : readReasoning(message.customData, variants, position - 1);
   const bubble = useRef<HTMLDivElement>(null);
   const wrapperStyle = [speaker.wrapperStyle, message.wrapperStyle].filter(Boolean).join(';');
@@ -166,9 +169,32 @@ export default function MessageItem(props: Props) {
             <div className="thinking-text">{thought}</div>
           </details>
         )}
+        {attachments.length > 0 && (
+          <div className="attachments">
+            {attachments.map((attachment, index) => (
+              <figure key={`${index}:${attachment.dataUrl.slice(-24)}`} className={attachment.hidden ? 'left-out' : ''}>
+                <img src={attachment.dataUrl} alt={attachment.caption ?? `Attached image ${index + 1}`} />
+                <div className="image-actions">
+                  <button type="button" className="btn-plain" disabled={busy} title={attachment.hidden ? 'Let the model see this image again' : 'Keep the image in the chat but do not send it to the model any more'} onClick={() => props.onAttachment(message.id, index, attachment.hidden ? 'show' : 'hide')}>
+                    {attachment.hidden ? 'Left out of prompts' : 'Leave out'}
+                  </button>
+                  <button type="button" className="btn-plain" disabled={busy} onClick={() => window.confirm('Remove this image from the message?') && props.onAttachment(message.id, index, 'remove')}>
+                    Remove
+                  </button>
+                </div>
+                {attachment.caption && (
+                  <details className="image-prompt">
+                    <summary>Caption</summary>
+                    <div className="pre">{attachment.caption}</div>
+                  </details>
+                )}
+              </figure>
+            ))}
+          </div>
+        )}
         {editing === null ? (
           <div className="message-text">
-            {shown ? richText(shown, message.customData, { draw, drawing: new Set([...drawing, ...drawingImages(message.customData)]), keep: (prompt, kept) => props.onKeepImage(message.id, prompt, kept), remove: (prompt) => props.onRemoveImage(message.id, prompt), save: (prompt) => props.onSaveImage(message.id, prompt) }) : thought ? null : <span className="hint">{streaming ? 'Thinking...' : '(empty)'}</span>}
+            {shown ? richText(shown, message.customData, { draw, drawing: new Set([...drawing, ...drawingImages(message.customData)]), keep: (prompt, kept) => props.onKeepImage(message.id, prompt, kept), remove: (prompt) => props.onRemoveImage(message.id, prompt), save: (prompt) => props.onSaveImage(message.id, prompt) }) : thought || attachments.length > 0 ? null : <span className="hint">{streaming ? 'Thinking...' : '(empty)'}</span>}
           </div>
         ) : (
           <div className="message-edit">

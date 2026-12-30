@@ -35,6 +35,14 @@ export default function ImagesPage({ draft, set, setDraft, persist }: Props) {
   return (
     <>
       <label>
+        Images you attach to a message
+        <select value={draft.imageAttachMode} onChange={(event) => set('imageAttachMode', event.target.value as Settings['imageAttachMode'])}>
+          <option value="send">Send them to the chat model (needs a model that reads images)</option>
+          <option value="caption">Have the background model caption them and send the text</option>
+        </select>
+      </label>
+      <p className="hint">The size limit for attached images is on the Limits page.</p>
+      <label>
         SwarmUI address
         <input value={draft.imageUrl} onChange={(event) => set('imageUrl', event.target.value)} placeholder="http://localhost:7801" />
       </label>

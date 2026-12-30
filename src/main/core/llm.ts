@@ -6,6 +6,8 @@ import { createSseParser } from './sse';
 export interface ChatMsg {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  // Data URLs, sent as image parts after the text.
+  images?: string[];
 }
 
 export interface LlmConfig {
@@ -72,13 +74,15 @@ export function foldSystem(messages: ChatMsg[]): ChatMsg[] {
   const rest: ChatMsg[] = [];
   for (const message of messages) {
     if (message.role === 'system' && rest.length === 0) system.push(message.content);
-    else rest.push({ role: message.role === 'system' ? 'user' : message.role, content: message.content });
+    else rest.push({ ...message, role: message.role === 'system' ? 'user' : message.role });
   }
   const merged: ChatMsg[] = [];
   for (const message of rest) {
     const last = merged[merged.length - 1];
-    if (last && last.role === message.role) last.content += `\n\n${message.content}`;
-    else merged.push({ ...message });
+    if (last && last.role === message.role) {
+      last.content += `\n\n${message.content}`;
+      if (message.images) last.images = [...(last.images ?? []), ...message.images];
+    } else merged.push({ ...message });
   }
   if (system.length) {
     const preface = system.join('\n\n');
@@ -129,10 +133,15 @@ async function post(config: LlmConfig, path: string, body: unknown, signal: Abor
   return fetchImpl(`${apiBase(config)}${path}`, { method: 'POST', headers: headers(config), body: JSON.stringify(body), signal });
 }
 
+function wireMessage({ role, content, images }: ChatMsg) {
+  if (!images?.length) return { role, content };
+  return { role, content: [...(content ? [{ type: 'text', text: content }] : []), ...images.map((url) => ({ type: 'image_url', image_url: { url } }))] };
+}
+
 function chatBody(request: ChatRequest, messages: ChatMsg[], stream: boolean) {
   return {
     model: request.model,
-    messages,
+    messages: messages.map(wireMessage),
     stream,
     ...(stream ? { stream_options: { include_usage: true } } : {}),
     ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
@@ -159,7 +168,9 @@ function completionBody(config: LlmConfig, request: ChatRequest, stream: boolean
 }
 
 async function open(config: LlmConfig, request: ChatRequest, stream: boolean, fetchImpl: Fetch): Promise<Response> {
+  const hasImages = request.messages.some((message) => message.images?.length);
   if (config.mode === 'text') {
+    if (hasImages) throw new LlmError('The text-completion mode cannot send images. Set attached images to "caption" in Settings > Images.');
     const response = await post(config, '/completions', completionBody(config, request, stream), request.signal, fetchImpl);
     if (!response.ok) throw new LlmError(`Completion request failed: HTTP ${response.status} ${(await response.text()).slice(0, 300)}`, response.status);
     return response;
@@ -175,7 +186,8 @@ async function open(config: LlmConfig, request: ChatRequest, stream: boolean, fe
   }
   if (!response.ok) {
     const body = await response.text();
-    throw new LlmError(`Chat request failed: HTTP ${response.status} ${body.slice(0, 300)}`, response.status);
+    const hint = hasImages ? ' (the model may not accept images; Settings > Images can caption them instead)' : '';
+    throw new LlmError(`Chat request failed: HTTP ${response.status} ${body.slice(0, 300)}${hint}`, response.status);
   }
   return response;
 }
