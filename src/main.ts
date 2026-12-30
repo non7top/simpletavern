@@ -31,14 +31,14 @@ if (process.env.SIMPLETAVERN_REMOTE_DEBUGGING_PORT) {
 
 let mainWindow: BrowserWindow | null = null;
 
-function createWindow(): BrowserWindow {
+function createWindow(background: string): BrowserWindow {
   const win = new BrowserWindow({
     width: 1360,
     height: 880,
     minWidth: 900,
     minHeight: 560,
     title: 'simpletavern',
-    backgroundColor: '#f4f4f4',
+    backgroundColor: background,
     webPreferences: { preload: path.join(__dirname, '../preload/preload.js') },
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -138,7 +138,15 @@ async function boot(): Promise<void> {
             checked: settings.get().hideImages === true,
             click: (item) => {
               settings.save({ hideImages: item.checked });
-              emit('menu', 'hide-images');
+              emit('menu', 'reload-settings');
+            },
+          },
+          // The way back when custom CSS hides the controls that would turn it off.
+          {
+            label: 'Turn off custom CSS',
+            click: () => {
+              settings.save({ appearance: { ...settings.get().appearance, customCssEnabled: false } });
+              emit('menu', 'reload-settings');
             },
           },
           { type: 'separator' },
@@ -156,7 +164,7 @@ async function boot(): Promise<void> {
     ]),
   );
 
-  mainWindow = createWindow();
+  mainWindow = createWindow(settings.get().appearance.colors.bg ?? '#f4f6fb');
   if (process.env.SIMPLETAVERN_OPEN_PERCHANCE) openPerchanceWindow();
 }
 

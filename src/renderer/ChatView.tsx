@@ -117,18 +117,22 @@ export default function ChatView({ thread, character, characters, settings, onSe
   const userName = userNameFor(shownThread, character, settings.userName);
   const characterName = character?.name ?? 'Character';
   const systemName = thread.systemCharacter?.name?.trim() || character?.systemCharacter?.name?.trim() || 'Narrator';
+  const { avatarShape, avatarScale } = settings.appearance;
+  const lookOf = (avatar: { size?: unknown; shape?: string } | undefined) => ({
+    avatarScale: (Number(avatar?.size) > 0 ? Number(avatar?.size) : 1) * avatarScale,
+    avatarShape: avatarShape || avatar?.shape,
+  });
   const speakerFor = (message: Message): Speaker => {
     if (message.characterId === -1) {
       const avatar = shownThread.userCharacter?.avatar?.url ? shownThread.userCharacter.avatar : (character?.userCharacter?.avatar ?? {});
-      return { name: userName, avatarUrl: avatar.url ?? '', avatarScale: avatar.size, avatarShape: avatar.shape, kind: 'user' };
+      return { name: userName, avatarUrl: avatar.url ?? '', ...lookOf(avatar), kind: 'user' };
     }
     if (message.characterId === -2) return { name: message.name || systemName, avatarUrl: '', kind: 'narrator' };
     const speaker = characters.get(message.characterId) ?? character;
     return {
       name: message.name || speaker?.name || 'Character',
       avatarUrl: speaker?.avatar?.url ?? '',
-      avatarScale: speaker?.avatar?.size,
-      avatarShape: speaker?.avatar?.shape,
+      ...lookOf(speaker?.avatar),
       wrapperStyle: speaker?.messageWrapperStyle,
       kind: 'ai',
     };

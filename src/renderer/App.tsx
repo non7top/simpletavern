@@ -13,6 +13,7 @@ import type {
   ThreadSummary,
   WriteFailure,
 } from '../shared/types';
+import { applyAppearance } from './appearance';
 import Banners from './Banners';
 import CharacterDialog from './CharacterDialog';
 import ChatView from './ChatView';
@@ -109,7 +110,7 @@ export default function App() {
       if (command === 'import') void startImport();
       else if (command === 'export') void startExport();
       else if (command === 'settings') setDialog('settings');
-      else if (command === 'hide-images') void api.settings.get().then(setSettings);
+      else if (command === 'reload-settings') void api.settings.get().then(setSettings);
       else if (command === 'index') setIndexOpen(true);
       else setLoreLookup(true);
     });
@@ -124,6 +125,10 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('hide-images', settings?.hideImages === true);
   }, [settings?.hideImages]);
+
+  useEffect(() => {
+    if (settings) applyAppearance(settings.appearance);
+  }, [settings]);
 
   useEffect(() => {
     saveId('characterId', characterId);

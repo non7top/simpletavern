@@ -3,11 +3,13 @@ import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS } from '../shared/limits';
 import { EMPTY_LAYOUT } from '../shared/promptLayout';
 import { cleanSampler, type Sampler } from '../shared/sampler';
 import type { ConnectionTest, ModelInfo, Settings } from '../shared/types';
+import { applyAppearance } from './appearance';
 import Dialog from './Dialog';
 import { type LimitValues, limitValues, readLimits } from './LimitsSection';
 import AddonPage, { hasAddonPage } from './settings/AddonPage';
 import { ADDON_LIMITS, limitsOf } from './settings/addonLimits';
 import AddonsPage from './settings/AddonsPage';
+import AppearancePage from './settings/AppearancePage';
 import ConnectionPage from './settings/ConnectionPage';
 import GeneralPage from './settings/GeneralPage';
 import ImagesPage from './settings/ImagesPage';
@@ -28,6 +30,7 @@ interface Props {
 
 const CORE_PAGES = [
   { id: 'general', label: 'General' },
+  { id: 'appearance', label: 'Appearance' },
   { id: 'connection', label: 'Model server' },
   { id: 'sampling', label: 'Sampling' },
   { id: 'prompt', label: 'Prompt' },
@@ -61,6 +64,10 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
     void api.library.path().then(setLibrary);
   }, []);
 
+  // The draft look shows at once; custom CSS waits for Save so a half-typed rule cannot hide the dialog.
+  useEffect(() => applyAppearance({ ...draft.appearance, customCss: settings.appearance.customCss, allowRemoteCss: settings.appearance.allowRemoteCss }), [draft.appearance, settings.appearance]);
+  useEffect(() => () => applyAppearance(settings.appearance), [settings.appearance]);
+
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => setDraft((current) => ({ ...current, [key]: value }));
   const hasAddon = (id: string) => addons.some((addon) => addon.id === id);
 
@@ -73,6 +80,7 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
       const saved = await api.settings.save({
         ...readLimits(CORE_LIMIT_FIELDS, coreLimits),
         addonSettings,
+        appearance: draft.appearance,
         baseUrl: draft.baseUrl,
         apiKey: draft.apiKey,
         model: draft.model,
@@ -126,6 +134,7 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
           <div className="form">
             <h3 className="page-title">{pages.find((entry) => entry.id === current)?.label}</h3>
             {current === 'general' && <GeneralPage draft={draft} set={set} library={library} />}
+            {current === 'appearance' && <AppearancePage appearance={draft.appearance} onChange={(next) => set('appearance', next)} />}
             {current === 'connection' && (
               <ConnectionPage
                 draft={draft}
