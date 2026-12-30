@@ -3,6 +3,8 @@ import { estimateTokens } from '../../shared/tokens';
 export type DocumentScope = 'global' | 'character' | 'chat';
 
 export const MAX_DOCUMENT_CHARS = 2_000_000;
+export const MAX_PDF_BYTES = 20 * 1024 * 1024;
+export const MAX_PDF_PAGES = 1000;
 
 export interface NewDocument {
   scope: DocumentScope;
@@ -24,6 +26,8 @@ export function cleanDocument(value: unknown): NewDocument {
   if (text.length > MAX_DOCUMENT_CHARS) throw new Error(`${name} is longer than ${MAX_DOCUMENT_CHARS} characters.`);
   return { scope, ownerId: scope === 'global' ? 0 : Number(input.ownerId), name, text };
 }
+
+export const isPdf = (name: string): boolean => /\.pdf$/i.test(name.trim());
 
 export interface Passage {
   title: string;
