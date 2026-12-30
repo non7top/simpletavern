@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { cleanSampler, formatBias, parseBias, SAMPLER_FIELDS, type Sampler } from '../shared/sampler';
+import { cleanSampler, formatBias, parseBanned, parseBias, SAMPLER_FIELDS, type Sampler } from '../shared/sampler';
 
 interface Props {
   value: Sampler;
@@ -12,15 +12,18 @@ export default function SamplerEditor({ value, onChange }: Props) {
 
   const [biasText, setBiasText] = useState(() => formatBias(value.logitBias));
 
-  const emit = (fields: Record<string, string>, bias: string) => {
+  const [bannedText, setBannedText] = useState(() => (value.bannedStrings ?? []).join('\n'));
+  const [negativeText, setNegativeText] = useState(() => value.negativePrompt ?? '');
+
+  const emit = (fields: Record<string, string>, bias: string, banned: string, negativePrompt: string) => {
     const numbers: Record<string, unknown> = {};
     for (const field of SAMPLER_FIELDS) if (fields[field.key].trim() !== '') numbers[field.key] = Number(fields[field.key]);
-    onChange(cleanSampler({ ...numbers, logitBias: parseBias(bias) }));
+    onChange(cleanSampler({ ...numbers, logitBias: parseBias(bias), bannedStrings: parseBanned(banned), negativePrompt }));
   };
   const edit = (key: string, text: string) => {
     const next = { ...texts, [key]: text };
     setTexts(next);
-    emit(next, biasText);
+    emit(next, biasText, bannedText, negativeText);
   };
 
   return (
@@ -39,17 +42,41 @@ export default function SamplerEditor({ value, onChange }: Props) {
       })}
     </div>
     <label>
-      Token bias (one token id=bias per line, bias from -100 to 100)
+      Logit bias (one token id or word=bias per line, bias from -100 to 100)
       <textarea
         rows={3}
         value={biasText}
-        placeholder="15043=-100"
+        placeholder={'15043=-100\n suddenly=-5'}
         onChange={(event) => {
           setBiasText(event.target.value);
-          emit(texts, event.target.value);
+          emit(texts, event.target.value, bannedText, negativeText);
         }}
       />
-      <span className="hint">Sent as logit_bias, which llama.cpp servers and LM Studio list. -100 bans a token, a positive number favours it. Only token ids work: get them from your model's tokenizer, for example the /tokenize call of a llama.cpp server. Lines that do not fit are not sent.</span>
+      <span className="hint">Sent as logit_bias, which llama.cpp, LM Studio, KoboldCpp, TabbyAPI and text-generation-webui list. A negative number discourages, a positive one favours. Words work on llama.cpp, which applies the value to each token of the word; other servers need token ids from the model's tokenizer and may refuse a request with a word in it. Lines that do not fit are not sent.</span>
+    </label>
+    <label>
+      Banned strings (one per line)
+      <textarea
+        rows={3}
+        value={bannedText}
+        onChange={(event) => {
+          setBannedText(event.target.value);
+          emit(texts, biasText, event.target.value, negativeText);
+        }}
+      />
+      <span className="hint">Words or phrases the model should not write, spaces included. Sent as banned_strings, which KoboldCpp and TabbyAPI read. llama.cpp, LM Studio and text-generation-webui do not list it.</span>
+    </label>
+    <label>
+      Negative prompt
+      <textarea
+        rows={3}
+        value={negativeText}
+        onChange={(event) => {
+          setNegativeText(event.target.value);
+          emit(texts, biasText, bannedText, event.target.value);
+        }}
+      />
+      <span className="hint">What CFG steers away from, sent as written (macros are not filled in) as negative_prompt. Set a CFG scale other than 1 with it. Read by the same servers as CFG scale.</span>
     </label>
     </>
   );
