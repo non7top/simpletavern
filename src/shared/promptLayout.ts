@@ -1,5 +1,6 @@
 export type PartPlace = 'system' | 'beforeLast' | 'atDepth';
 export type PartRole = 'system' | 'user' | 'assistant';
+export type PartSide = 'system' | 'chat';
 
 export interface CustomPart {
   // Becomes `custom:<id>`.
@@ -21,6 +22,8 @@ export interface PromptLayout {
   // The user's wording by part id; {{original}} in it stands for the built-in text.
   text: Record<string, string>;
   custom: CustomPart[];
+  // Built-in and addon parts the user moved to the other side of the chat history.
+  sides?: Record<string, PartSide>;
 }
 
 export const EMPTY_LAYOUT: PromptLayout = { order: [], off: [], text: {}, custom: [] };
@@ -29,14 +32,14 @@ export interface KnownPart {
   id: string;
   label: string;
   // Where the part sits when it is sent, and its priority there, which gives the default order.
-  place: 'system' | 'chat';
+  place: PartSide;
   priority: number;
   editable?: boolean;
   // Has no built-in text: it is sent only when the layout gives it one.
   own?: boolean;
 }
 
-// The chat messages: they can be turned off, but their place is fixed between the system message and the notes.
+// The chat messages; moving them means moving a part from one side of them to the other.
 export const HISTORY_ID = 'chat:history';
 
 export const KNOWN_PARTS: KnownPart[] = [
@@ -50,17 +53,17 @@ export const KNOWN_PARTS: KnownPart[] = [
   { id: 'core:no-user', label: 'Note that nobody else takes part', place: 'system', priority: 25, editable: true },
   { id: 'core:paragraphs', label: 'Paragraph limit', place: 'system', priority: 30, editable: true },
   { id: 'core:authors-note', label: "Author's note", place: 'system', priority: 40, editable: true },
-  { id: 'lorebook:entries', label: 'Lorebook entries', place: 'system', priority: 40 },
-  { id: 'databank:passages', label: 'Parts of attached documents', place: 'system', priority: 43 },
-  { id: 'memories:notes', label: 'Memory notes', place: 'system', priority: 45 },
-  { id: 'recall:messages', label: 'Recalled messages', place: 'system', priority: 46 },
-  { id: 'summaries:story', label: 'Story summary', place: 'system', priority: 50 },
-  { id: 'websearch:results', label: 'Web search results', place: 'chat', priority: 60 },
+  { id: 'lorebook:entries', label: 'Lorebook entries', place: 'system', priority: 40, editable: true },
+  { id: 'databank:passages', label: 'Parts of attached documents', place: 'system', priority: 43, editable: true },
+  { id: 'memories:notes', label: 'Memory notes', place: 'system', priority: 45, editable: true },
+  { id: 'recall:messages', label: 'Recalled messages', place: 'system', priority: 46, editable: true },
+  { id: 'summaries:story', label: 'Story summary', place: 'system', priority: 50, editable: true },
+  { id: 'websearch:results', label: 'Web search results', place: 'chat', priority: 60, editable: true },
   { id: 'core:reminder', label: 'Character reminder', place: 'chat', priority: 0, editable: true },
-  { id: 'objective:task', label: 'Current objective', place: 'chat', priority: 30 },
+  { id: 'objective:task', label: 'Current objective', place: 'chat', priority: 30, editable: true },
   { id: 'core:user-reminder', label: 'Reminder about you', place: 'chat', priority: 5, editable: true },
   { id: 'core:post-history', label: 'Instruction after the chat history', place: 'chat', priority: 10, editable: true, own: true },
-  { id: 'lorebook:depth-*', label: 'Lorebook entries placed at a depth', place: 'chat', priority: 40 },
+  { id: 'lorebook:depth-*', label: 'Lorebook entries placed at a depth', place: 'chat', priority: 40, editable: true },
 ];
 
 export const CUSTOM_TEXT_MAX = 20000;
@@ -88,7 +91,10 @@ export function cleanLayout(value: unknown): PromptLayout {
     ];
   });
   const seen = new Set<string>();
+  const moved = input.sides && typeof input.sides === 'object' && !Array.isArray(input.sides) ? Object.entries(input.sides as Record<string, unknown>) : [];
+  const sides = Object.fromEntries(moved.filter((entry): entry is [string, PartSide] => entry[1] === 'system' || entry[1] === 'chat'));
   return {
+    ...(Object.keys(sides).length ? { sides } : {}),
     order: stringList(input.order, 200),
     off: stringList(input.off, 200),
     text: Object.fromEntries(texts.filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].trim() !== '').map(([id, text]) => [id, text.slice(0, CUSTOM_TEXT_MAX)])),
@@ -103,6 +109,8 @@ export function cleanLayouts(value: unknown): Record<string, PromptLayout> {
 
 const matches = (pattern: string, id: string): boolean => (pattern.endsWith('*') ? id.startsWith(pattern.slice(0, -1)) : pattern === id);
 
+const byPattern = <V>(record: Record<string, V> | undefined, id: string): V | undefined => Object.entries(record ?? {}).find(([pattern]) => matches(pattern, id))?.[1];
+
 export interface LayoutSection {
   id: string;
   text: string;
@@ -112,15 +120,20 @@ export interface LayoutSection {
   role?: PartRole;
 }
 
-// Runs on the sections that have text: it adds the user's own parts, drops the ones turned off and swaps in the user's wording.
+// Runs on the sections that have text: it adds the user's own parts, drops the ones turned off, moves and rewords the rest.
 export function applyLayout<T extends LayoutSection>(sections: T[], layout: PromptLayout): T[] {
   const own = KNOWN_PARTS.filter((part) => part.own && layout.text[part.id]?.trim()).map((part) => ({ id: part.id, text: '', position: part.place === 'system' ? 'system' : 'atDepth', depth: 0, priority: part.priority }) as T);
   const custom = layout.custom.filter((part) => part.text.trim()).map((part) => ({ id: `custom:${part.id}`, text: part.text, position: part.place, depth: part.depth, role: part.role, priority: 60 }) as T);
   return [...sections, ...own, ...custom]
     .filter((section) => !layout.off.some((pattern) => matches(pattern, section.id)))
     .map((section) => {
-      const replacement = layout.text[section.id];
+      const replacement = byPattern(layout.text, section.id);
       return replacement?.trim() ? { ...section, text: replacement.replace(/\{\{original\}\}/gi, () => section.text) } : section;
+    })
+    .map((section) => {
+      const side = byPattern(layout.sides, section.id);
+      if (side === 'system') return section.position === 'system' ? section : { ...section, position: 'system' as const };
+      return side === 'chat' && section.position === 'system' ? { ...section, position: 'atDepth' as const, depth: 0 } : section;
     })
     .filter((section) => section.text.trim());
 }
@@ -148,10 +161,24 @@ export function defaultOrder(layout: PromptLayout): string[] {
 }
 
 // Which side of the chat history a part of the manager is on.
-export function partPlace(id: string, layout: PromptLayout): 'system' | 'chat' {
+export function partPlace(id: string, layout: PromptLayout): PartSide {
   const custom = layout.custom.find((part) => `custom:${part.id}` === id);
   if (custom) return custom.place === 'system' ? 'system' : 'chat';
-  return KNOWN_PARTS.find((part) => part.id === id)?.place ?? 'chat';
+  return layout.sides?.[id] ?? KNOWN_PARTS.find((part) => part.id === id)?.place ?? 'chat';
+}
+
+// Puts a part on the other side of the chat history; it lands next to the history.
+export function crossHistory(layout: PromptLayout, id: string): PromptLayout {
+  const side: PartSide = partPlace(id, layout) === 'system' ? 'chat' : 'system';
+  const order = shownOrder(layout);
+  if (layout.custom.some((part) => `custom:${part.id}` === id)) {
+    return { ...layout, order, custom: layout.custom.map((part) => (`custom:${part.id}` !== id ? part : { ...part, place: side === 'system' ? 'system' : 'atDepth', depth: 0 })) };
+  }
+  const { [id]: _old, ...others } = layout.sides ?? {};
+  const home = KNOWN_PARTS.find((part) => part.id === id)?.place;
+  const sides = side === home ? others : { ...others, [id]: side };
+  const { sides: _sides, ...rest } = layout;
+  return { ...rest, order, ...(Object.keys(sides).length ? { sides } : {}) };
 }
 
 export function partLabel(id: string, layout: PromptLayout): string {
