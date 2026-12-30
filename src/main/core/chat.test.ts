@@ -39,6 +39,8 @@ function setup(respond: (body: { messages: { role: string; content: string }[] }
   const afterGenerate = vi.fn();
   const host = {
     sections: async () => [],
+    commands: () => [{ name: 'shout', usage: '/shout text', help: 'Uppercase.' }],
+    runCommand: async (_name: string, args: string) => args.toUpperCase(),
     transformHistory: async (_context: unknown, history: unknown) => history,
     fit: async (_context: unknown, history: unknown) => history,
     afterGenerate,
@@ -515,6 +517,42 @@ describe('chat service', () => {
   it('rejects unknown commands', async () => {
     const { chat } = setup(() => sseBody('x'));
     await expect(chat.send(1, '/bogus hi')).rejects.toThrow(/Unknown command/);
+  });
+
+  it('pipes a quiet generation into a variable and into a literal message, storing only that message', async () => {
+    const { store, chat, afterGenerate } = setup(() => sseBody('a red door'));
+    const before = store.listMessages(1).length;
+    const shown = await chat.send(1, '/gen what is ahead | /setvar seen | /sendas name="Guide" You see {{getvar::seen}}. | /echo {{pipe}}');
+    const added = store.listMessages(1).slice(before);
+    expect(added.map((message) => [message.characterId, message.name, message.message])).toEqual([[-2, 'Guide', 'You see a red door.']]);
+    expect(store.getThread(1)?.variables).toEqual({ seen: 'a red door' });
+    expect(shown).toEqual(['You see a red door.']);
+    expect(afterGenerate).not.toHaveBeenCalled();
+    expect(await chat.send(1, '/getvar seen')).toEqual(['a red door']);
+  });
+
+  it('lets a character reply on /trigger and writes more on /continue', async () => {
+    const { store, chat } = setup(() => sseBody(' more'));
+    const before = store.listMessages(1).length;
+    await chat.send(1, '/trigger | /continue');
+    const added = store.listMessages(1).slice(before);
+    expect(added).toHaveLength(1);
+    expect(added[0].characterId).toBe(1);
+    expect(added[0].message).toContain('more');
+  });
+
+  it('runs an addon command with the piped text and lists it in /help', async () => {
+    const { chat } = setup(() => sseBody('x'));
+    expect(await chat.send(1, '/shout hey | /echo')).toEqual(['HEY']);
+    expect((await chat.send(1, '/help'))[0]).toContain('/shout text');
+    expect(chat.isGenerating(1)).toBe(false);
+  });
+
+  it('runs nothing of a line with an unknown command in it', async () => {
+    const { store, chat } = setup(() => sseBody('x'));
+    const before = store.listMessages(1).length;
+    await expect(chat.send(1, '/sendas name=Guide hi | /help | /nar x')).resolves.toBeDefined();
+    expect(store.listMessages(1).length).toBe(before + 2);
   });
 
   it('/image has the narrator describe the scene once and draws every picture from that prompt', async () => {

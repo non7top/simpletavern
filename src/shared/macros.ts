@@ -6,6 +6,8 @@ export interface MacroContext {
   // The text of the newest message, and of the newest message the user wrote.
   lastMessage?: string;
   input?: string;
+  // The result of the command before this one.
+  pipe?: string;
   // Chat variables. setvar, incvar and decvar change this object.
   variables?: Record<string, string>;
 }
@@ -47,6 +49,7 @@ function one(match: string, name: string, separator: string | undefined, argumen
     }
     if (key === 'lastmessage') return context.lastMessage ?? '';
     if (key === 'input') return context.input ?? '';
+    if (key === 'pipe') return context.pipe ?? match;
     return match;
   }
   const arg = argument ?? '';

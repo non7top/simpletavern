@@ -1,4 +1,5 @@
 import type { Appearance, Theme } from './appearance';
+import type { QuickReplySet } from './quickReplies';
 import type { AuthorsNote } from './authorsNote';
 import type { GroupConfig } from './group';
 import type { ImagePromptStyle } from './imageStyles';
@@ -224,6 +225,9 @@ export interface Checkpoint {
 }
 
 export interface Settings {
+  quickReplies: QuickReplySet[];
+  // Changes to the default keys, by action id.
+  hotkeys: Record<string, string>;
   appearance: Appearance;
   baseUrl: string;
   apiKey: string;
@@ -484,7 +488,7 @@ export interface SimpletavernApi {
     swipe: (id: number, direction: -1 | 1) => Promise<void>;
   };
   chat: {
-    send: (threadId: number, text: string) => Promise<void>;
+    send: (threadId: number, text: string) => Promise<string[]>;
     regenerate: (threadId: number, mode?: 'retry' | 'reply') => Promise<void>;
     continueMessage: (threadId: number) => Promise<void>;
     autoRun: (threadId: number) => Promise<void>;

@@ -1,3 +1,4 @@
+import type { CommandInfo } from '../../shared/commands';
 import type { AddonInfo, Character, Message, ModelInfo, Settings, Thread } from '../../shared/types';
 import type { ChatMsg, LlmConfig } from '../core/llm';
 import type { Store } from '../core/store';
@@ -76,6 +77,11 @@ export interface ChatOptions {
   onProgress?: (progress: { reasoning: string; text: string }) => void;
 }
 
+export interface AddonCommand extends CommandInfo {
+  // `args` is the text after the name, or the piped result when there is none. What it returns is piped on.
+  run: (args: string, info: { threadId: number; pipe: string }) => string | void | Promise<string | void>;
+}
+
 export interface AddonContext {
   id: string;
   store: Store;
@@ -113,6 +119,8 @@ export interface AddonContext {
     // `name` is the full name, for example 'core:reply' or 'memories:written'.
     on: (name: string, listener: (payload: unknown) => void) => void;
   };
+  // Slash commands for the message box. A name the app already has is ignored.
+  commands: { register: (command: AddonCommand) => void };
   ipc: { handle: (verb: string, handler: (args: unknown) => unknown | Promise<unknown>) => void };
   notify: {
     threadChanged: (threadId: number) => void;

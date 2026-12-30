@@ -4,6 +4,7 @@ import Composer from './Composer';
 import ChatOptionsDialog from './ChatOptionsDialog';
 import ContextDialog from './ContextDialog';
 import ContextMeter from './ContextMeter';
+import Dialog from './Dialog';
 import MessageItem, { type Speaker } from './MessageItem';
 import ProfileSwitch from './ProfileSwitch';
 import ReplayDialog from './ReplayDialog';
@@ -11,6 +12,7 @@ import { Slot } from './slots';
 import { checkpointsOf } from '../shared/checkpoints';
 import { memberIds, readGroup } from '../shared/group';
 import { userNameFor } from '../shared/names';
+import { quickRepliesFor } from '../shared/quickReplies';
 import { withLibraryPersona } from '../shared/personas';
 import { imageStatus } from './images';
 import { backgroundImageStyle } from './scene';
@@ -38,6 +40,7 @@ export default function ChatView({ thread, character, characters, settings, onSe
   const [contextFor, setContextFor] = useState<Message | null>(null);
   const [replaying, setReplaying] = useState(false);
   const [options, setOptions] = useState(false);
+  const [commandOutput, setCommandOutput] = useState('');
   const [version, setVersion] = useState(0);
   const [usage, setUsage] = useState<ContextUsage | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -144,6 +147,7 @@ export default function ChatView({ thread, character, characters, settings, onSe
   const shortcuts = useMemo(() => thread.shortcutButtons ?? [], [thread.shortcutButtons]);
   const group = useMemo(() => readGroup(thread), [thread]);
   const lastId = messages.at(-1)?.id;
+  const quickReplies = useMemo(() => quickRepliesFor(settings.quickReplies ?? [], [thread.characterId, ...memberIds(thread)]), [settings.quickReplies, thread]);
   const status = imageStatus(messages, busy && stream ? { messageId: stream.messageId, text: stream.text } : null);
 
   return (
@@ -260,17 +264,33 @@ export default function ChatView({ thread, character, characters, settings, onSe
           <Composer
             threadId={thread.id}
             shortcuts={shortcuts}
+            quickReplies={quickReplies}
+            hotkeys={settings.hotkeys ?? {}}
+            onContinue={() => void run(() => api.chat.continueMessage(thread.id))}
+            onRetry={() => void run(() => api.chat.regenerate(thread.id, 'retry'))}
             characterName={characterName}
             userName={userName}
             placeholder={character?.messageInputPlaceholder}
             busy={busy}
-            onSend={(text) => run(() => api.chat.send(thread.id, text))}
+            onSend={(text) =>
+              run(async () => {
+                const shown = (await api.chat.send(thread.id, text)).join('\n');
+                // A long result, such as /help, would not fit the notice.
+                if (shown.includes('\n') || shown.length > 200) setCommandOutput(shown);
+                else if (shown) onNotice(shown);
+              })
+            }
             onStop={() => void api.chat.stop(thread.id)}
             onAuto={group.order !== 'manual' && group.turns > 0 && memberIds(thread).length > 1 ? () => void run(() => api.chat.autoRun(thread.id)) : undefined}
             onSaveShortcuts={(list) => api.threads.setShortcuts(thread.id, list)}
           />
         </div>
         {options && <ChatOptionsDialog thread={thread} character={character} characters={characters} onClose={() => setOptions(false)} onNotice={onNotice} />}
+        {commandOutput && (
+          <Dialog title="Command result" onClose={() => setCommandOutput('')} wide>
+            <pre className="command-output">{commandOutput}</pre>
+          </Dialog>
+        )}
         {replaying && <ReplayDialog thread={thread} settings={settings} onClose={() => setReplaying(false)} onNotice={onNotice} />}
         {contextFor && <ContextDialog message={contextFor} messages={messages} nameOf={(message) => speakerFor(message).name} onClose={() => setContextFor(null)} />}
         {panel && (

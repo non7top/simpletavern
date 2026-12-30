@@ -1,16 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { COMMAND_PATTERN, isCommand } from './commands';
+import { isCommand, parseCommands } from './commands';
 
 describe('commands', () => {
   it('recognises a command with text after its name, also after leading spaces', () => {
     expect(isCommand('/user waves hello')).toBe(true);
     expect(isCommand('  /nar a storm')).toBe(true);
-    expect(COMMAND_PATTERN.exec('/ai @Bob#2 laughs')?.[2]).toBe('@Bob#2 laughs');
+    expect(parseCommands('/ai @Bob#2 laughs')).toEqual([{ name: 'ai', args: '@Bob#2 laughs' }]);
   });
 
-  it('treats a bare name, plain text and a path in the middle as ordinary messages', () => {
+  it('runs a bare name only for the commands that need no text', () => {
+    expect(parseCommands('/continue')).toEqual([{ name: 'continue', args: '' }]);
+    expect(isCommand('/help ')).toBe(true);
     expect(isCommand('/nar')).toBe(false);
     expect(isCommand('hello /user there')).toBe(false);
+    expect(isCommand('/unknown')).toBe(false);
     expect(isCommand('')).toBe(false);
+  });
+
+  it('splits on a pipe only when a known command follows', () => {
+    expect(parseCommands('/gen a | b |c | /setvar x|/echo {{pipe}}')).toEqual([
+      { name: 'gen', args: 'a | b |c' },
+      { name: 'setvar', args: 'x' },
+      { name: 'echo', args: '{{pipe}}' },
+    ]);
+    expect(parseCommands('/user | ai | /echoes')).toEqual([{ name: 'user', args: '| ai | /echoes' }]);
+    expect(parseCommands('/trigger | /echo done')).toEqual([
+      { name: 'trigger', args: '' },
+      { name: 'echo', args: 'done' },
+    ]);
   });
 });

@@ -58,6 +58,8 @@ call; chat keeps working.
   `background`, the latter using the background model from Settings when one is set.
 - `jobs.enqueue({ key, label, run })`: a serial queue shared by all addons. A job whose key is
   already queued or running is not added again.
+- `commands.register({ name, usage, help, bare, run })`: a slash command for the message box. `run(args, { threadId, pipe })` returns the
+  text piped to the next command. `bare` lets it run with nothing after its name. A name the app already has is ignored.
 - `ipc.handle(verb, fn)`: reachable from the UI as `api.addons.call(id, verb, args)`.
 - `services.provide(name, impl)` and `services.use(name)`: how one addon serves another with objects and methods.
   Look a service up when it is used, not at register time, because the providing addon may start later.

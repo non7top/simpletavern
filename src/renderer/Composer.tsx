@@ -5,12 +5,18 @@ import ShortcutDialog from './ShortcutDialog';
 import { Slot } from './slots';
 import { macros } from './format';
 import { isCommand } from '../shared/commands';
+import { comboOf, hotkeyMap } from '../shared/hotkeys';
 import { type ComposerAction, actionForKey } from './keys';
 import { clampToViewport, placeholderRange } from './template';
 
 interface Props {
   threadId: number;
   shortcuts: Shortcut[];
+  // Buttons from the sets in Settings, shown after the chat's own.
+  quickReplies: Shortcut[];
+  hotkeys: Record<string, string>;
+  onContinue: () => void;
+  onRetry: () => void;
   characterName: string;
   userName: string;
   placeholder?: string;
@@ -29,14 +35,11 @@ const TITLES: Record<ComposerAction, string> = {
   impersonate: 'Let the model write your next message; any text you typed is the instruction',
 };
 
-// F11 toggles full screen and F12 the dev console.
-const MAX_FUNCTION_KEYS = 10;
-
 function loadDefault(): ComposerAction {
   return localStorage.getItem('composerDefault') === 'impersonate' ? 'impersonate' : 'send';
 }
 
-export default function Composer({ threadId, shortcuts, characterName, userName, placeholder, busy, onSend, onStop, onAuto, onSaveShortcuts }: Props) {
+export default function Composer({ threadId, shortcuts, quickReplies, hotkeys, onContinue, onRetry, characterName, userName, placeholder, busy, onSend, onStop, onAuto, onSaveShortcuts }: Props) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const [defaultAction, setDefaultAction] = useState<ComposerAction>(loadDefault);
@@ -100,14 +103,21 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
     input.current?.focus();
   };
 
+  const buttons = [...shortcuts, ...quickReplies];
+  const keys = hotkeyMap(hotkeys);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const match = /^F(\d+)$/.exec(event.key);
-      if (!match || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
-      const shortcut = shortcuts[Number(match[1]) - 1];
-      if (Number(match[1]) > MAX_FUNCTION_KEYS || !shortcut) return;
+      const combo = comboOf(event);
+      const action = combo && Object.keys(keys).find((id) => keys[id] === combo);
+      if (!action || event.repeat) return;
+      const button = /^button(\d+)$/.exec(action);
+      const shortcut = button ? buttons[Number(button[1]) - 1] : undefined;
+      if (button && !shortcut) return;
       event.preventDefault();
-      activate(shortcut);
+      if (shortcut) activate(shortcut);
+      else if (action === 'stop') busy && onStop();
+      else if (!busy) action === 'continue' ? onContinue() : onRetry();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -152,17 +162,18 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
         <button type="button" className="icon-btn" title="Edit shortcuts" onClick={() => setEditing(true)}>
           <Icon name="pencil" />
         </button>
-        {shortcuts.map((shortcut, index) => (
+        {buttons.map((shortcut, index) => (
           <button
-            key={shortcut.name}
+            key={`${index}:${shortcut.name}`}
             type="button"
             disabled={busy}
             className={holdsTemplate(shortcut) ? 'armed' : ''}
-            title={`${shortcut.message}\nClick to fill the box, click again to send${index < MAX_FUNCTION_KEYS ? ` (F${index + 1})` : ''}.`}
+            title={`${shortcut.message}\nClick to fill the box, click again to send${keys[`button${index + 1}`] ? ` (${keys[`button${index + 1}`]})` : ''}.`}
             onClick={() => activate(shortcut)}
             onContextMenu={(event) => {
               event.preventDefault();
-              setMenu({ x: event.clientX, y: event.clientY, shortcut: index });
+              // Auto-reply belongs to the chat's own shortcuts.
+              if (index < shortcuts.length) setMenu({ x: event.clientX, y: event.clientY, shortcut: index });
             }}
           >
             {macros(shortcut.name, characterName, userName)}
@@ -171,7 +182,7 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
                 (A)
               </span>
             )}
-            {index < MAX_FUNCTION_KEYS && <kbd>F{index + 1}</kbd>}
+            {keys[`button${index + 1}`] && <kbd>{keys[`button${index + 1}`]}</kbd>}
           </button>
         ))}
       </div>
@@ -180,7 +191,7 @@ export default function Composer({ threadId, shortcuts, characterName, userName,
           ref={input}
           value={text}
           rows={2}
-          placeholder={placeholder?.trim() || "Write a message. Enter and Ctrl+Enter use the two buttons, Shift+Enter adds a line. /ai, /user and /nar write one message with an optional instruction."}
+          placeholder={placeholder?.trim() || "Write a message. Enter and Ctrl+Enter use the two buttons, Shift+Enter adds a line. /ai, /user and /nar write one message; /help lists the other commands."}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             const action = actionForKey({ ...event, isComposing: event.nativeEvent.isComposing }, defaultAction);
