@@ -41,6 +41,27 @@ export const setPromptSlots = (customData: unknown, slots: string[]): Data => se
 export const readPrompt = (customData: unknown, count: number, active: number): string => promptSlots(customData, count, active)[active] ?? '';
 export const withPrompt = (customData: unknown, count: number, active: number, text: string): Data => withSlot(customData, PROMPT_KEY, count, active, text);
 
+// The parts of the prompt a reply was written from, in the order they were sent. One entry per version of the reply.
+export const PARTS_KEY = '__simpletavernParts';
+
+export interface PromptPart {
+  label: string;
+  tokens: number;
+}
+
+export const partsSlots = (customData: unknown, count: number, active: number): string[] => slotsAt(customData, PARTS_KEY, count, active);
+export const setPartsSlots = (customData: unknown, slots: string[]): Data => setSlotsAt(customData, PARTS_KEY, slots);
+export const withParts = (customData: unknown, count: number, active: number, parts: PromptPart[]): Data => withSlot(customData, PARTS_KEY, count, active, parts.length ? JSON.stringify(parts) : '');
+
+export function readParts(customData: unknown, count: number, active: number): PromptPart[] {
+  try {
+    const value: unknown = JSON.parse(partsSlots(customData, count, active)[active] || '[]');
+    return Array.isArray(value) ? value.filter((part): part is PromptPart => typeof part?.label === 'string' && typeof part?.tokens === 'number') : [];
+  } catch {
+    return [];
+  }
+}
+
 export interface GenerationInfo {
   model: string;
   responseModel: string | null;

@@ -5,7 +5,7 @@ import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
 import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS, limitOr } from '../../shared/limits';
 import { memberIds, nextSpeaker, readGroup } from '../../shared/group';
 import { mergeSamplers, samplerInfo } from '../../shared/sampler';
-import { GENERATION_KEY, type GenerationInfo, readGeneration, tokensPerSecond, withPrompt, withReasoning } from '../../shared/generation';
+import { GENERATION_KEY, type GenerationInfo, type PromptPart, readGeneration, tokensPerSecond, withParts, withPrompt, withReasoning } from '../../shared/generation';
 import type { Character, ContextUsage, Message, Settings, StreamEvent, Thread } from '../../shared/types';
 import { expandMacros, type MacroContext, readVariables } from '../../shared/macros';
 import { userNameFor } from '../../shared/names';
@@ -571,6 +571,7 @@ export class ChatService {
     let failure: unknown = null;
     let usedIds: number[] = [];
     let usedBrief = '';
+    let usedParts: PromptPart[] = [];
     let cutOffThought = '';
     try {
       const characters = new Map(store.allCharacters().map((candidate) => [candidate.id, candidate]));
@@ -593,6 +594,7 @@ export class ChatService {
       });
       usedIds = prompt.historyIds;
       usedBrief = prompt.brief;
+      usedParts = prompt.parts;
       emitText(true);
       startedAt = Date.now();
       const attempt = (reasoningEffort?: 'none') =>
@@ -687,7 +689,8 @@ export class ChatService {
       if (!saved) return false;
       const data = { ...(saved.customData && typeof saved.customData === 'object' ? (saved.customData as Record<string, unknown>) : {}), [GENERATION_KEY]: info };
       const withThought = withReasoning(data, saved.variants.length, activeIndex(saved), thought);
-      saved.customData = usedBrief ? withPrompt(withThought, saved.variants.length, activeIndex(saved), usedBrief) : withThought;
+      const withBrief = usedBrief ? withPrompt(withThought, saved.variants.length, activeIndex(saved), usedBrief) : withThought;
+      saved.customData = withParts(withBrief, saved.variants.length, activeIndex(saved), usedParts);
       saved.message = text;
       saved.messageIdsUsed = usedIds;
       fixTypes(saved);

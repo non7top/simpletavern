@@ -406,6 +406,54 @@ describe('prompt assembly', () => {
       expect((await withLayout({})).messages).toEqual(plain.messages);
     });
 
+    it('sends the same bytes by default, with the new parts listed but empty', async () => {
+      for (const kind of ['ai', 'user', 'narrator', 'image'] as const) {
+        const plain = await assemblePrompt(host(), input({ kind }));
+        const set = await withLayout({ text: { 'core:main': '  ' }, order: [], off: [] }, (data) => { data.kind = kind; });
+        expect(JSON.stringify(set.messages)).toBe(JSON.stringify(plain.messages));
+      }
+    });
+
+    it('puts the main instruction first, the scenario after the persona and the post-history text after the chat', async () => {
+      const text = { 'core:main': 'Main for {{char}}.', 'core:scenario': 'At sea.', 'core:post-history': 'Be brief.' };
+      const prompt = await withLayout({ text });
+      const system = prompt.messages[0].content;
+      expect(system.startsWith('Main for Character 1.')).toBe(true);
+      expect(system.indexOf('At sea.')).toBeGreaterThan(system.indexOf('The user is called Sam.'));
+      const after = prompt.messages.findIndex((message) => message.content === 'Be brief.');
+      expect(after).toBeGreaterThan(prompt.messages.findIndex((message) => message.content === 'Stay in character.') + 1);
+      const saved = await withLayout({ text, order: ['core:user'] });
+      expect(saved.messages[0].content.startsWith('Main for Character 1.')).toBe(true);
+    });
+
+    it('rewrites a built-in part around its own text', async () => {
+      const wrapped = (await withLayout({ text: { 'core:user': '<me>{{original}}</me>' } })).messages[0].content;
+      expect(wrapped).toContain('<me>The user is called Sam.</me>');
+    });
+
+    it('sends a custom part near the end with its role', async () => {
+      const prompt = await withLayout({ custom: [{ id: 'a', text: 'Noted.', place: 'beforeLast', role: 'assistant' }] });
+      expect(prompt.messages.find((message) => message.content === 'Noted.')?.role).toBe('assistant');
+    });
+
+    it('leaves the chat out when the history is turned off', async () => {
+      const prompt = await withLayout({ off: ['chat:history'] });
+      expect(prompt.historyIds).toEqual([]);
+      expect(prompt.droppedMessages).toBe(0);
+      expect(prompt.messages.map((message) => message.role)).not.toContain('user');
+      const user = await withLayout({ off: ['chat:history'] }, (data) => { data.kind = 'user'; });
+      expect(user.messages[1].content).not.toContain('Chat so far');
+    });
+
+    it('lists what was sent in order, with the chat between the system message and the notes', async () => {
+      const prompt = await withLayout({ text: { 'core:main': 'Main.' }, order: ['core:user'] });
+      const labels = prompt.parts.map((entry) => entry.label);
+      expect(labels.slice(0, 2)).toEqual(['Main instruction', 'Your persona']);
+      const history = labels.findIndex((label) => label.startsWith('Chat history'));
+      expect(labels.indexOf('Character description')).toBeLessThan(history);
+      expect(labels.indexOf('Character reminder (1 from the end)')).toBeGreaterThan(history);
+    });
+
     it('leaves a part out when it is turned off and sends a custom part where it was put', async () => {
       const plain = (await assemblePrompt(host(), input())).messages[0].content;
       expect(plain).toContain('The user is called Sam.');
