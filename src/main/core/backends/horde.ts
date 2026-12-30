@@ -57,7 +57,7 @@ async function chatStream(config: LlmConfig, req: ChatRequest, onDelta: (text: s
   const maxLength = req.maxTokens ? Math.max(req.maxTokens, 16) : undefined;
   // JSON leaves out the undefined fields.
   const body = {
-    prompt: formatInstructPrompt(req.messages, template),
+    prompt: formatInstructPrompt(req.messages as Parameters<typeof formatInstructPrompt>[0], template),
     models: [req.model],
     // The default context is 2048 and a longer prompt would be cut from the front.
     context_fit: 'grow',

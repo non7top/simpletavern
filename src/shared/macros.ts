@@ -19,7 +19,7 @@ const MACRO = /^\{\{\s*([a-z]+)\s*(?:(::|:)([\s\S]*))?\}\}$/i;
 
 const two = (value: number) => String(value).padStart(2, '0');
 
-function roll(spec: string, random: () => number): string | null {
+export function rollDice(spec: string, random: () => number): string | null {
   const match = /^\s*(?:(\d*)d(\d+)\s*([+-]\s*\d+)?|(\d+))\s*$/i.exec(spec);
   if (!match) return null;
   const count = match[4] !== undefined ? 1 : match[1] ? Number(match[1]) : 1;
@@ -57,7 +57,7 @@ function one(match: string, name: string, separator: string | undefined, argumen
     const options = (separator === '::' ? arg.split('::') : arg.split(',')).map((option) => option.trim());
     return options.length > 0 && options.some(Boolean) ? options[Math.floor(random() * options.length)] : match;
   }
-  if (key === 'roll' && separator === ':') return roll(arg, random) ?? match;
+  if (key === 'roll' && separator === ':') return rollDice(arg, random) ?? match;
   if (separator !== '::') return match;
   if (key === 'getvar') return variables[arg.trim()] ?? '';
   if (key === 'setvar') {

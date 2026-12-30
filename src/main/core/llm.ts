@@ -8,7 +8,8 @@ import { apiBase, headers, openai, post } from './backends/openai';
 import { type Backend, type ChatMeta, type ChatRequest, type Fetch, type LlmConfig, LlmError } from './backends/types';
 
 export { foldSystem, resetFoldCache } from './backends/openai';
-export { type ChatMeta, type ChatMsg, type ChatRequest, type LlmConfig, LlmError } from './backends/types';
+export { wireTools } from './backends/openai';
+export { type ChatMeta, type ChatMsg, type ChatRequest, type LlmConfig, LlmError, type ToolCall, type ToolDefinition } from './backends/types';
 
 const BY_TYPE: Record<BackendType, Backend> = { openai, anthropic, gemini, kobold, horde };
 const backendOf = (config: LlmConfig) => BY_TYPE[cleanBackend(config.backend)];
@@ -23,6 +24,7 @@ export async function listModels(config: LlmConfig, fetchImpl: Fetch = fetch): P
 }
 
 export async function chatStream(config: LlmConfig, request: ChatRequest, onDelta: (text: string) => void, fetchImpl: Fetch = fetch, meta: ChatMeta = {}): Promise<string> {
+  if (request.tools?.length) onlyOpenAi(config, 'tools (turn them off in Chat options)');
   return backendOf(config).chatStream(config, request, onDelta, fetchImpl, meta);
 }
 

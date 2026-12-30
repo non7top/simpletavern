@@ -15,6 +15,7 @@ import type {
   HistoryMessage,
   PromptContext,
   PromptSection,
+  ToolSpec,
 } from './api';
 import { JobQueue } from './jobs';
 
@@ -41,6 +42,7 @@ export class AddonHost {
   private services = new Map<string, { owner: string; implementation: unknown }>();
   private errorLog: AddonError[] = [];
   private slashCommands = new Map<string, { owner: string; command: AddonCommand }>();
+  private toolSpecs = new Map<string, { owner: string; tool: ToolSpec }>();
   private listeners = new Map<string, { owner: string; listener: (payload: unknown) => void }[]>();
 
   constructor(
@@ -64,6 +66,7 @@ export class AddonHost {
     this.services.clear();
     this.listeners.clear();
     this.slashCommands.clear();
+    this.toolSpecs.clear();
     const pending = this.modules.filter((module) => this.isEnabled(module));
     let progressed = true;
     while (pending.length && progressed) {
@@ -157,6 +160,11 @@ export class AddonHost {
         register: (command) => {
           const name = command.name.toLowerCase();
           if (/^\w+$/.test(name)) this.slashCommands.set(name, { owner: id, command: { ...command, name } });
+        },
+      },
+      tools: {
+        register: (tool) => {
+          if (/^[\w-]{1,64}$/.test(tool.name) && !this.toolSpecs.has(tool.name)) this.toolSpecs.set(tool.name, { owner: id, tool });
         },
       },
       ipc: { handle: (verb, handler) => void handlers.set(verb, handler) },
@@ -309,6 +317,21 @@ export class AddonHost {
       return await entry.command.run(args, info);
     } catch (error) {
       this.fail(entry.owner, `command /${name}`, error);
+      throw error;
+    }
+  }
+
+  tools(): ToolSpec[] {
+    return [...this.toolSpecs.values()].map((entry) => entry.tool);
+  }
+
+  async runTool(name: string, args: Record<string, unknown>, info: Parameters<ToolSpec['run']>[1]): Promise<string> {
+    const entry = this.toolSpecs.get(name);
+    if (!entry) throw new Error(`Unknown tool ${name}`);
+    try {
+      return String(await entry.tool.run(args, info));
+    } catch (error) {
+      this.fail(entry.owner, `tool ${name}`, error);
       throw error;
     }
   }

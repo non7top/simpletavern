@@ -22,6 +22,7 @@ export interface ReplayOptions {
 // No addon adds lore or summaries, so every model is given the same prompt from the chat alone.
 const plainHost = {
   commands: () => [],
+  tools: () => [],
   beforeGenerate: async () => undefined,
   sections: async () => [],
   transformHistory: async (_context: unknown, history: unknown) => history,

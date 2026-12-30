@@ -35,6 +35,7 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
   }, []);
   const [group, setGroup] = useState<GroupConfig>(() => readGroup(thread));
   const [pick, setPick] = useState('');
+  const [tools, setTools] = useState(() => thread.tools === true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (key: Exclude<keyof ChatPersona, 'withoutUser' | 'withoutCharacter'>, value: string) => setFields((old) => ({ ...old, [key]: value }));
@@ -65,6 +66,7 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
       await api.threads.setAuthorsNote(thread.id, note);
       await api.threads.setPromptPreset(thread.id, preset);
       await api.threads.setGroup(thread.id, group);
+      await api.threads.setTools(thread.id, tools);
       onNotice('Chat options saved.');
       onClose();
     } catch (failure) {
@@ -89,6 +91,13 @@ export default function ChatOptionsDialog({ thread, character, characters, onClo
           <span>
             No character in this chat
             <span className="hint block">The narrator answers your messages and the characters stay quiet. The character buttons and /ai instructions still make a character write.</span>
+          </span>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={tools} onChange={(event) => setTools(event.target.checked)} />
+          <span>
+            Let the model use tools
+            <span className="hint block">Such as rolling dice, chat variables and lore search, in replies of characters and the narrator. Needs the chat mode and a model and server that support tool calls. You are asked before a tool changes anything.</span>
           </span>
         </label>
         <label>

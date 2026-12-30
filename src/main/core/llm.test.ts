@@ -222,3 +222,18 @@ describe('chat client', () => {
     expect((await listModels(config, fake)).map((m) => m.key)).toEqual(['x']);
   });
 });
+
+describe('tools on other connection types', () => {
+  it('refuses them without sending a request', async () => {
+    let requests = 0;
+    const fetchImpl = (async () => {
+      requests++;
+      return new Response();
+    }) as typeof fetch;
+    const request = { model: 'm', messages: [], tools: [{ name: 'roll', description: '', parameters: {} }] };
+    for (const backend of ['anthropic', 'gemini', 'kobold', 'horde'] as const) {
+      await expect(chatStream({ baseUrl: 'http://x', apiKey: '', backend }, request, () => undefined, fetchImpl)).rejects.toThrow('Chat options');
+    }
+    expect(requests).toBe(0);
+  });
+});

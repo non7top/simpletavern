@@ -34,6 +34,8 @@ export interface PromptInput {
   continueText?: string;
   // The model may think. A reply that starts from a prefilled speaker label makes most chat templates skip the thinking, so the label is not prefilled.
   allowThinking?: boolean;
+  // Tokens the request uses besides the messages, such as tool definitions.
+  reservedTokens?: number;
 }
 
 // A model that is not given the label may still write it.
@@ -236,7 +238,7 @@ export async function assemblePrompt(host: AddonHost, given: PromptInput): Promi
   const task = transcript ? transcriptTask(input.kind, userName, character.name, input.instruction, input.imageInstruction ?? NATURAL_INSTRUCTION) : '';
   const tail = transcript ? task : generationNote(input.kind, character, userName, input.instruction, character.id !== input.thread.characterId, needsUserTurn);
 
-  const fixedTokens = estimateTokens(systemText) + estimateTokens(noteTexts.join('\n')) + estimateTokens(tail) + SLACK_TOKENS;
+  const fixedTokens = estimateTokens(systemText) + estimateTokens(noteTexts.join('\n')) + estimateTokens(tail) + SLACK_TOKENS + (input.reservedTokens ?? 0);
   const budget = Math.max(input.contextTokens - input.responseTokens - fixedTokens, 0);
   const withHistory = !layout.off.includes(HISTORY_ID);
   const before = withHistory ? transformed.length : 0;

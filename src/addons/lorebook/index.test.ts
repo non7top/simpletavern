@@ -14,6 +14,7 @@ async function sections(rows: ReturnType<typeof row>[], recent: (string | Partia
     services: { use: () => service },
     log,
     ipc: { handle: () => undefined },
+    tools: { register: () => undefined },
   } as unknown as AddonContext;
   const hooks = lorebook.register(context) ?? {};
   const prompt = {

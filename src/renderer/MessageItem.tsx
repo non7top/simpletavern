@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { attachmentsOf } from '../shared/attachments';
-import { describeGeneration, formatRate, readGeneration, readReasoning } from '../shared/generation';
+import { describeGeneration, formatRate, readGeneration, readReasoning, readToolCalls } from '../shared/generation';
+import type { ToolRecord } from '../shared/toolCalls';
 import type { ListedMessage, Message } from '../shared/types';
 import Avatar from './Avatar';
 import { Slot } from './slots';
@@ -21,6 +22,7 @@ interface Props {
   message: ListedMessage;
   text: string;
   liveReasoning: string;
+  liveTools?: ToolRecord[];
   speaker: Speaker;
   characterName: string;
   userName: string;
@@ -132,6 +134,7 @@ export default function MessageItem(props: Props) {
   const generation = readGeneration(message.customData);
   const attachments = attachmentsOf(message.customData);
   const thought = streaming ? props.liveReasoning : readReasoning(message.customData, variants, position - 1);
+  const toolCalls = streaming && props.liveTools ? props.liveTools : readToolCalls(message.customData, variants, position - 1);
   const bubble = useRef<HTMLDivElement>(null);
   const wrapperStyle = [speaker.wrapperStyle, message.wrapperStyle].filter(Boolean).join(';');
 
@@ -169,6 +172,17 @@ export default function MessageItem(props: Props) {
             <div className="thinking-text">{thought}</div>
           </details>
         )}
+        {editing === null && toolCalls.length > 0 && (
+          <details className="thinking tool-calls">
+            <summary>Tools used ({toolCalls.length})</summary>
+            {toolCalls.map((call, index) => (
+              <div className="thinking-text" key={index}>
+                <strong>{call.name}</strong> {call.arguments}
+                {`\n${call.status === 'ok' ? '' : `${call.status}: `}${call.result}`}
+              </div>
+            ))}
+          </details>
+        )}
         {attachments.length > 0 && (
           <div className="attachments">
             {attachments.map((attachment, index) => (
@@ -194,7 +208,7 @@ export default function MessageItem(props: Props) {
         )}
         {editing === null ? (
           <div className="message-text">
-            {shown ? richText(shown, message.customData, { draw, drawing: new Set([...drawing, ...drawingImages(message.customData)]), keep: (prompt, kept) => props.onKeepImage(message.id, prompt, kept), remove: (prompt) => props.onRemoveImage(message.id, prompt), save: (prompt) => props.onSaveImage(message.id, prompt) }) : thought || attachments.length > 0 ? null : <span className="hint">{streaming ? 'Thinking...' : '(empty)'}</span>}
+            {shown ? richText(shown, message.customData, { draw, drawing: new Set([...drawing, ...drawingImages(message.customData)]), keep: (prompt, kept) => props.onKeepImage(message.id, prompt, kept), remove: (prompt) => props.onRemoveImage(message.id, prompt), save: (prompt) => props.onSaveImage(message.id, prompt) }) : thought || attachments.length > 0 || toolCalls.length > 0 ? null : <span className="hint">{streaming ? 'Thinking...' : '(empty)'}</span>}
           </div>
         ) : (
           <div className="message-edit">
