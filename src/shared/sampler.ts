@@ -11,7 +11,10 @@ export interface Sampler {
   mirostat?: number;
   mirostatTau?: number;
   mirostatEta?: number;
-  // Token id to bias, sent as logit_bias. A word has to be turned into token ids with the model's own tokenizer first.
+  cfgScale?: number;
+  negativePrompt?: string;
+  bannedStrings?: string[];
+  // Token id or word to bias, sent as logit_bias. Only llama.cpp turns a word into token ids itself.
   logitBias?: Record<string, number>;
 }
 
@@ -20,7 +23,7 @@ export const BIAS_MAX = 100;
 export const BIAS_TOKENS_MAX = 300;
 
 export interface SamplerField {
-  key: Exclude<keyof Sampler, 'logitBias'>;
+  key: Exclude<keyof Sampler, 'logitBias' | 'negativePrompt' | 'bannedStrings'>;
   // Name of the field in the request body.
   body: string;
   label: string;
@@ -40,22 +43,25 @@ export const SAMPLER_FIELDS: SamplerField[] = [
   { key: 'presencePenalty', body: 'presence_penalty', label: 'Presence penalty', hint: 'Lowers the chance of any word that appeared at all.', min: -2, max: 2, step: 0.01, integer: false },
   { key: 'seed', body: 'seed', label: 'Seed', hint: 'The same seed and prompt give the same reply on servers that support it.', min: 0, max: 2147483647, step: 1, integer: true },
   { key: 'typicalP', body: 'typical_p', label: 'Typical P', hint: 'Locally typical sampling. 1 turns it off. Documented by llama.cpp servers; LM Studio does not list it for chat requests.', min: 0, max: 1, step: 0.01, integer: false },
-  { key: 'mirostat', body: 'mirostat', label: 'Mirostat mode', hint: '0 off, 1 or 2 keeps the surprise of the text steady. Documented by llama.cpp servers; LM Studio does not list it for chat requests.', min: 0, max: 2, step: 1, integer: true },
+  { key: 'mirostat', body: 'mirostat', label: 'Mirostat mode', hint: '0 off, 1 or 2 keeps the surprise of the text steady. Sent as mirostat (llama.cpp) and mirostat_mode (KoboldCpp, text-generation-webui). LM Studio does not list either.', min: 0, max: 2, step: 1, integer: true },
   { key: 'mirostatTau', body: 'mirostat_tau', label: 'Mirostat tau', hint: 'The target surprise. llama.cpp defaults to 5.', min: 0, max: 20, step: 0.1, integer: false },
   { key: 'mirostatEta', body: 'mirostat_eta', label: 'Mirostat eta', hint: 'How fast Mirostat adjusts. llama.cpp defaults to 0.1.', min: 0, max: 1, step: 0.01, integer: false },
+  { key: 'cfgScale', body: 'guidance_scale', label: 'CFG scale', hint: 'Classifier-free guidance; 1 is off. Sent as guidance_scale: read by KoboldCpp, and by text-generation-webui with its Transformers and ExLlamav3_HF loaders. llama.cpp, LM Studio and TabbyAPI do not list it.', min: 0, max: 10, step: 0.05, integer: false },
 ];
 
-// Lines of `token id=bias`, and back. Bad lines are skipped.
+const inRange = (bias: unknown): boolean => typeof bias === 'number' && Number.isFinite(bias) && bias >= BIAS_MIN && bias <= BIAS_MAX;
+
+// Lines of `token id or word=bias`, and back. A space before a word is part of it. Bad lines are skipped.
 export function parseBias(text: string): Record<string, number> {
-  const result: Record<string, number> = {};
-  for (const line of text.split('\n')) {
-    const at = line.indexOf('=');
+  const entries: [string, number][] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const at = line.lastIndexOf('=');
     if (at < 0) continue;
-    const token = line.slice(0, at).trim();
-    const bias = Number(line.slice(at + 1).trim());
-    if (/^\d+$/.test(token) && line.slice(at + 1).trim() !== '' && Number.isFinite(bias) && bias >= BIAS_MIN && bias <= BIAS_MAX) result[token] = bias;
+    const word = line.slice(0, at).trimEnd();
+    const number = line.slice(at + 1).trim();
+    if (word && number !== '' && inRange(Number(number))) entries.push([/^\d+$/.test(word.trim()) ? word.trim() : word, Number(number)]);
   }
-  return result;
+  return Object.fromEntries(entries);
 }
 
 export const formatBias = (bias: Record<string, number> | undefined): string =>
@@ -65,11 +71,14 @@ export const formatBias = (bias: Record<string, number> | undefined): string =>
 
 function cleanBias(value: unknown): Record<string, number> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  const entries = Object.entries(value as Record<string, unknown>).filter(([token, bias]) => /^\d+$/.test(token) && typeof bias === 'number' && Number.isFinite(bias) && bias >= BIAS_MIN && bias <= BIAS_MAX);
+  const entries = Object.entries(value as Record<string, unknown>).filter(([token, bias]) => token.trim() !== '' && inRange(bias));
   return Object.fromEntries(entries.slice(0, BIAS_TOKENS_MAX) as [string, number][]);
 }
 
-// Only known fields with a number in range survive; anything else is dropped.
+// One string per line; spaces are part of a string, blank lines are not.
+export const parseBanned = (text: string): string[] => text.split(/\r?\n/).filter((line) => line.trim() !== '');
+
+// Only known fields with a usable value survive; anything else is dropped.
 export function cleanSampler(value: unknown): Sampler {
   const source = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
   const clean: Sampler = {};
@@ -81,28 +90,43 @@ export function cleanSampler(value: unknown): Sampler {
   }
   const bias = cleanBias(source.logitBias);
   if (Object.keys(bias).length) clean.logitBias = bias;
+  if (typeof source.negativePrompt === 'string' && source.negativePrompt.trim() !== '') clean.negativePrompt = source.negativePrompt;
+  const banned = Array.isArray(source.bannedStrings) ? source.bannedStrings.filter((item): item is string => typeof item === 'string' && item.trim() !== '') : [];
+  if (banned.length) clean.bannedStrings = banned;
   return clean;
 }
 
 // A value in `override` replaces the one in `base`; a field missing from `override` keeps the base value.
 export const mergeSamplers = (base: Sampler | undefined, override: Sampler | undefined): Sampler => ({ ...cleanSampler(base), ...cleanSampler(override) });
 
+type BodyValue = number | string | string[] | Record<string, number>;
+
 // The request body fields of a sampler.
-export function samplerBody(sampler: Sampler | undefined): Record<string, number | Record<string, number>> {
+export function samplerBody(sampler: Sampler | undefined): Record<string, BodyValue> {
   const clean = cleanSampler(sampler);
-  const body: Record<string, number | Record<string, number>> = {};
+  const body: Record<string, BodyValue> = {};
   for (const field of SAMPLER_FIELDS) {
     const value = clean[field.key];
     if (value !== undefined) body[field.body] = value;
   }
+  // KoboldCpp's OpenAI endpoints overwrite mirostat with mirostat_mode, and text-generation-webui only knows the latter.
+  if (clean.mirostat !== undefined) body.mirostat_mode = clean.mirostat;
   if (clean.logitBias) body.logit_bias = clean.logitBias;
+  if (clean.negativePrompt) body.negative_prompt = clean.negativePrompt;
+  if (clean.bannedStrings) body.banned_strings = clean.bannedStrings;
   return body;
 }
 
-// What is kept with a reply about the sampler: the numbers, and how many tokens had a bias.
+// What is kept with a reply about the sampler: the numbers, and the size of the token bias, banned list and negative prompt.
 export function samplerInfo(sampler: Sampler | undefined): Record<string, number> {
   const info: Record<string, number> = {};
-  for (const [name, value] of Object.entries(samplerBody(sampler))) info[name === 'logit_bias' ? 'logit_bias_tokens' : name] = typeof value === 'number' ? value : Object.keys(value).length;
+  for (const [name, value] of Object.entries(samplerBody(sampler))) {
+    if (name === 'mirostat_mode') continue;
+    if (typeof value === 'number') info[name] = value;
+    else if (typeof value === 'string') info[`${name}_chars`] = value.length;
+    else if (Array.isArray(value)) info[`${name}_count`] = value.length;
+    else info[`${name}_entries`] = Object.keys(value).length;
+  }
   return info;
 }
 
