@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyLayout, cleanLayout, defaultOrder, EMPTY_LAYOUT, type LayoutSection, sectionOrder, shownOrder } from './promptLayout';
+import { applyLayout, cleanLayout, defaultOrder, EMPTY_LAYOUT, type LayoutSection, partLabel, partPlace, sectionOrder, shownOrder } from './promptLayout';
 
 const section = (id: string, priority: number, text = id): LayoutSection => ({ id, text, position: 'system', priority });
 const ids = (list: LayoutSection[]) => list.map((entry) => entry.id);
@@ -37,12 +37,22 @@ describe('prompt layout', () => {
     expect(cleaned.custom).toEqual([{ id: 'xy', label: 'xy', text: 't', place: 'system', depth: 0 }]);
   });
 
+  it('keeps the system parts ahead of the ones near the chat in the manager, and names each part', () => {
+    const layout = cleanLayout({ order: ['core:reminder', 'core:user'], custom: [{ id: 'late', label: 'Late', text: 't', place: 'atDepth', role: 'user' }] });
+    const shown = shownOrder(layout);
+    expect(shown.indexOf('core:user')).toBeLessThan(shown.indexOf('core:reminder'));
+    expect(shown.indexOf('custom:late')).toBeGreaterThan(shown.indexOf('core:reminder'));
+    expect(layout.custom[0].role).toBe('user');
+    expect(partLabel('lorebook:depth-3', layout)).toBe('Lorebook entries placed at a depth');
+    expect(partLabel('custom:late', layout)).toBe('Late');
+  });
+
   it('lists the parts for the manager: the saved order first, then the rest in default order', () => {
     const layout = cleanLayout({ order: ['core:user', 'custom:gone', 'core:role'], custom: [{ id: 'mine', text: 't' }] });
     const shown = shownOrder(layout);
-    expect(shown.slice(0, 2)).toEqual(['core:user', 'core:role']);
+    expect(shown.slice(0, 3)).toEqual(['core:main', 'core:user', 'core:role']);
     expect(shown).not.toContain('custom:gone');
-    expect(shown.at(-1)).toBe('custom:mine');
+    expect(shown.filter((id) => partPlace(id, layout) === 'system').at(-1)).toBe('custom:mine');
     expect(new Set(shown).size).toBe(shown.length);
     expect(shown.length).toBe(defaultOrder(layout).length);
   });

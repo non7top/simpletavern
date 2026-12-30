@@ -5,7 +5,8 @@ import type { ChatMsg } from './llm';
 import { reminderFor, userDescriptionFor, userNameFor, userReminderFor, writingInstructionText } from '../../shared/names';
 import { noteIsDue, readAuthorsNote } from '../../shared/authorsNote';
 import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
-import { applyLayout, cleanLayout, type PromptLayout, sectionOrder } from '../../shared/promptLayout';
+import { applyLayout, cleanLayout, HISTORY_ID, partLabel, type PartRole, type PromptLayout, sectionOrder } from '../../shared/promptLayout';
+import type { PromptPart } from '../../shared/generation';
 import { expandMacros, readVariables } from '../../shared/macros';
 import { withoutThoughts } from '../../shared/thoughts';
 import { withLibraryPersona } from '../../shared/personas';
@@ -50,6 +51,8 @@ export interface AssembledPrompt {
   stop: string[];
   // For a user, narrator or image message, or a reply in a chat where other characters have spoken: the system text and the task, without the chat. Empty otherwise.
   brief: string;
+  // What was sent, in order, for the context view.
+  parts: PromptPart[];
 }
 
 const SLACK_TOKENS = 64;
@@ -123,13 +126,13 @@ function layoutFor(settings: Settings, thread: Thread): PromptLayout {
 }
 
 // Each note goes `depth` messages from the end of the body; notes for the same place keep their order. An empty body gets them all.
-export function insertNotes(body: ChatMsg[], notes: { text: string; depth: number }[]): ChatMsg[] {
+export function insertNotes(body: ChatMsg[], notes: { text: string; depth: number; role?: PartRole }[]): ChatMsg[] {
   const result: ChatMsg[] = [];
   body.forEach((message, index) => {
-    for (const note of notes) if (Math.max(0, body.length - note.depth) === index) result.push({ role: 'system', content: note.text });
+    for (const note of notes) if (Math.max(0, body.length - note.depth) === index) result.push({ role: note.role ?? 'system', content: note.text });
     result.push(message);
   });
-  for (const note of notes) if (body.length === 0 || note.depth === 0) result.push({ role: 'system', content: note.text });
+  for (const note of notes) if (body.length === 0 || note.depth === 0) result.push({ role: note.role ?? 'system', content: note.text });
   return result;
 }
 
@@ -217,17 +220,14 @@ export async function assemblePrompt(host: AddonHost, given: PromptInput): Promi
     });
   }
   const layout = layoutFor(settings, input.thread);
-  const sections = applyLayout([...base, ...(await host.sections(context))].filter((section) => section.text.trim()), layout);
+  const sections = applyLayout<PromptSection & { role?: PartRole }>([...base, ...(await host.sections(context))].filter((section) => section.text.trim()), layout);
   const bySectionOrder = sectionOrder<PromptSection>(layout);
-  const systemText = sections
-    .filter((section) => section.position === 'system')
-    .sort(bySectionOrder)
-    .map((section) => section.text.trim())
-    .join('\n\n');
+  const systemSections = sections.filter((section) => section.position === 'system').sort(bySectionOrder);
+  const systemText = systemSections.map((section) => section.text.trim()).join('\n\n');
   const notes = sections
     .filter((section) => section.position === 'beforeLast' || section.position === 'atDepth')
     .sort(bySectionOrder)
-    .map((section) => ({ text: section.text.trim(), depth: section.position === 'atDepth' ? Math.max(0, Math.floor(section.depth ?? 1)) : 1 }));
+    .map((section) => ({ id: section.id, role: section.role, text: section.text.trim(), depth: section.position === 'atDepth' ? Math.max(0, Math.floor(section.depth ?? 1)) : 1 }));
   const noteTexts = notes.map((note) => note.text);
   const imageTokens = settings.imageAttachMode === 'caption' ? undefined : limitOr(settings.imageAttachTokens, CORE_LIMIT_DEFAULTS.imageAttachTokens, CORE_LIMIT_FIELDS[3]);
   const transformed = await host.transformHistory(context, toHistory({ ...input, speakerId: character.id, transcript, captioned: true, imageTokens }, userName));
@@ -238,9 +238,9 @@ export async function assemblePrompt(host: AddonHost, given: PromptInput): Promi
 
   const fixedTokens = estimateTokens(systemText) + estimateTokens(noteTexts.join('\n')) + estimateTokens(tail) + SLACK_TOKENS;
   const budget = Math.max(input.contextTokens - input.responseTokens - fixedTokens, 0);
-  let history = transformed;
-  const before = history.length;
-  history = await host.fit(context, history, budget);
+  const withHistory = !layout.off.includes(HISTORY_ID);
+  const before = withHistory ? transformed.length : 0;
+  const history = withHistory ? await host.fit(context, transformed, budget) : [];
 
   // The reply starts after a speaker label the app writes, as Perchance does, so the model cannot answer as the other character.
   const speakerLabel = asUser ? userName : input.kind === 'narrator' ? 'Narrator' : crowded ? character.name : '';
@@ -274,7 +274,8 @@ export async function assemblePrompt(host: AddonHost, given: PromptInput): Promi
         return `[[${message.name}]]: ${[names(message.content), ...marks].filter(Boolean).join(' ')}`;
       })
       .join('\n\n');
-    messages.push({ role: 'user', content: ['Chat so far:', chat || '(nothing has been said yet)', '---', ...notesOut.map((note) => note.text), taskOut].join('\n\n'), ...(images.length ? { images } : {}) });
+    const soFar = withHistory ? ['Chat so far:', chat || '(nothing has been said yet)', '---'] : [];
+    messages.push({ role: 'user', content: [...soFar, ...notesOut.map((note) => note.text), taskOut].join('\n\n'), ...(images.length ? { images } : {}) });
     if (prefilled) messages.push({ role: 'assistant', content: names(continueText ? `${prefill} ${continueText}` : prefill) });
   } else {
     const body: ChatMsg[] = history.map((message) => ({ role: message.role, content: names(message.content), ...(message.images ? { images: message.images } : {}) }));
@@ -284,13 +285,30 @@ export async function assemblePrompt(host: AddonHost, given: PromptInput): Promi
   }
 
   const brief = transcript ? names(`System message:\n${systemOut}\n\nTask, after the chat:\n${[...notesOut.map((note) => note.text), taskOut].join('\n\n')}${prefilled ? `\n\nThe reply starts after: ${prefill}` : ''}`) : '';
+  const historyTokens = history.reduce((sum, message) => sum + message.tokens, 0);
+  const part = (label: string, text: string): PromptPart => ({ label, tokens: estimateTokens(text) });
+  const notePart = (note: (typeof notes)[number]) => {
+    const where = transcript ? '' : note.depth === 0 ? ' (after the newest message)' : ` (${note.depth} from the end)`;
+    return part(`${partLabel(note.id, layout)}${where}`, note.text);
+  };
+  // Notes go by depth among the messages; one deeper than the chat goes before all of it.
+  const deepestFirst = transcript ? notes : [...notes].sort((a, b) => b.depth - a.depth);
+  const above = (note: (typeof notes)[number]) => !transcript && history.length > 0 && note.depth >= history.length;
+  const parts = [
+    ...systemSections.map((section) => part(partLabel(section.id, layout), section.text.trim())),
+    ...deepestFirst.filter(above).map(notePart),
+    ...(withHistory ? [{ label: `Chat history (${history.length} ${history.length === 1 ? 'message' : 'messages'})`, tokens: historyTokens }] : []),
+    ...deepestFirst.filter((note) => !above(note)).map(notePart),
+    ...(tail && (transcript || !continueText) ? [part(transcript ? 'Task' : 'Closing instruction', tail)] : []),
+  ];
   return {
+    parts,
     brief,
     stop: prefill ? STOP_AT_NEXT_SPEAKER : [],
     messages,
     historyIds: history.map((message) => message.id),
     systemTokens: fixedTokens,
-    historyTokens: history.reduce((sum, message) => sum + message.tokens, 0),
+    historyTokens,
     droppedMessages: before - history.length,
   };
 }

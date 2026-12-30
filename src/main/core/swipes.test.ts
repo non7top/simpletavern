@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Message } from '../../shared/types';
-import { readReasoning, withReasoning } from '../../shared/generation';
+import { readParts, readReasoning, withParts, withReasoning } from '../../shared/generation';
 import { newMessageRow } from './rows';
 import { activeIndex, discardActiveVariant, startNewVariant, switchVariant } from './swipes';
 
@@ -45,6 +45,22 @@ describe('thinking kept per variant', () => {
     think(message, 'x');
     think(message, '');
     expect('__simpletavernReasoning' in (message.customData as object)).toBe(false);
+  });
+});
+
+describe('prompt parts kept per variant', () => {
+  it('follows each version', () => {
+    const message = make('first');
+    const seen = () => readParts(message.customData, message.variants.length, activeIndex(message)).map((part) => part.label);
+    message.customData = withParts(message.customData, message.variants.length, activeIndex(message), [{ label: 'one', tokens: 1 }]);
+    startNewVariant(message);
+    message.message = 'second';
+    expect(seen()).toEqual([]);
+    switchVariant(message, -1);
+    expect(seen()).toEqual(['one']);
+    switchVariant(message, 1);
+    discardActiveVariant(message);
+    expect(seen()).toEqual(['one']);
   });
 });
 

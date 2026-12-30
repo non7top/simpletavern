@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { describeGeneration, readGeneration, readPrompt } from '../shared/generation';
+import { describeGeneration, readGeneration, readParts, readPrompt } from '../shared/generation';
 import type { Message } from '../shared/types';
 import Dialog from './Dialog';
 import { api } from './util';
@@ -35,7 +35,10 @@ export default function ContextDialog({ message, messages, nameOf, onClose }: Pr
     return text ? [{ key: `${use.messageId}-${use.level}`, level: use.level, text }] : [];
   });
   const generation = readGeneration(message.customData);
-  const prompt = readPrompt(message.customData, Math.max(message.variants.length, 1), message.variants.indexOf(null) === -1 ? message.variants.length : message.variants.indexOf(null));
+  const count = Math.max(message.variants.length, 1);
+  const active = message.variants.indexOf(null) === -1 ? message.variants.length : message.variants.indexOf(null);
+  const prompt = readPrompt(message.customData, count, active);
+  const parts = readParts(message.customData, count, active);
   const used = (message.messageIdsUsed ?? []).filter((id) => id !== -1).map((id) => byId.get(id));
 
   return (
@@ -50,6 +53,19 @@ export default function ContextDialog({ message, messages, nameOf, onClose }: Pr
           </ul>
         ) : (
           <p className="hint">Not recorded for this message.</p>
+        )}
+
+        <h3>Prompt parts, in the order sent</h3>
+        {parts.length === 0 ? (
+          <p className="hint">Not recorded for this message.</p>
+        ) : (
+          <ol className="context-parts">
+            {parts.map((part, index) => (
+              <li key={index}>
+                {part.label} <span className="hint">about {part.tokens} tokens</span>
+              </li>
+            ))}
+          </ol>
         )}
 
         <h3>Instruction used</h3>

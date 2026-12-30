@@ -243,6 +243,7 @@ html.hide-images [style*="background-image"] { background-image: none !important
 details.prompt-part > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 details.prompt-part[open] > summary { margin-bottom: 6px; }
 .prompt-part { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; }
+.context-parts { margin: 4px 0; padding-left: 22px; }
 .settings-footer { border-top: 1px solid var(--border); padding: 10px 16px; display: flex; flex-direction: column; gap: 6px; }
 @media (max-width: 640px) { .settings-layout { grid-template-columns: 1fr; } .settings-nav { flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--border); } }
 

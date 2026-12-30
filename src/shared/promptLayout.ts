@@ -1,4 +1,5 @@
 export type PartPlace = 'system' | 'beforeLast' | 'atDepth';
+export type PartRole = 'system' | 'user' | 'assistant';
 
 export interface CustomPart {
   // Becomes `custom:<id>`.
@@ -7,6 +8,8 @@ export interface CustomPart {
   text: string;
   place: PartPlace;
   depth: number;
+  // Only for a part outside the system message; missing means system.
+  role?: 'user' | 'assistant';
 }
 
 // What the user changes about the prompt. An empty layout leaves the prompt as the app builds it.
@@ -15,7 +18,7 @@ export interface PromptLayout {
   order: string[];
   // Part ids that are left out. A trailing * matches every id with that start.
   off: string[];
-  // Replacement text of the parts that allow it, by part id.
+  // The user's wording by part id; {{original}} in it stands for the built-in text.
   text: Record<string, string>;
   custom: CustomPart[];
 }
@@ -28,28 +31,35 @@ export interface KnownPart {
   // Where the part sits when it is sent, and its priority there, which gives the default order.
   place: 'system' | 'chat';
   priority: number;
-  // Its wording can be replaced; the replacement may use {{char}} and {{user}}.
   editable?: boolean;
+  // Has no built-in text: it is sent only when the layout gives it one.
+  own?: boolean;
 }
 
+// The chat messages: they can be turned off, but their place is fixed between the system message and the notes.
+export const HISTORY_ID = 'chat:history';
+
 export const KNOWN_PARTS: KnownPart[] = [
-  { id: 'core:impersonate', label: 'Instruction for writing as the user, the narrator or a crowd', place: 'system', priority: 0 },
-  { id: 'core:role', label: 'Character description', place: 'system', priority: 0 },
+  { id: 'core:main', label: 'Main instruction', place: 'system', priority: -1, editable: true, own: true },
+  { id: 'core:impersonate', label: 'Instruction for writing as the user, the narrator or a crowd', place: 'system', priority: 0, editable: true },
+  { id: 'core:role', label: 'Character description', place: 'system', priority: 0, editable: true },
   { id: 'core:awareness', label: 'Awareness of the other characters', place: 'system', priority: 6, editable: true },
-  { id: 'core:writing', label: 'Writing instructions', place: 'system', priority: 10 },
-  { id: 'core:user', label: 'Your persona', place: 'system', priority: 20 },
+  { id: 'core:writing', label: 'Writing instructions', place: 'system', priority: 10, editable: true },
+  { id: 'core:user', label: 'Your persona', place: 'system', priority: 20, editable: true },
+  { id: 'core:scenario', label: 'Scenario', place: 'system', priority: 22, editable: true, own: true },
   { id: 'core:no-user', label: 'Note that nobody else takes part', place: 'system', priority: 25, editable: true },
-  { id: 'core:paragraphs', label: 'Paragraph limit', place: 'system', priority: 30 },
-  { id: 'core:authors-note', label: "Author's note", place: 'system', priority: 40 },
+  { id: 'core:paragraphs', label: 'Paragraph limit', place: 'system', priority: 30, editable: true },
+  { id: 'core:authors-note', label: "Author's note", place: 'system', priority: 40, editable: true },
   { id: 'lorebook:entries', label: 'Lorebook entries', place: 'system', priority: 40 },
   { id: 'databank:passages', label: 'Parts of attached documents', place: 'system', priority: 43 },
-  { id: 'memories:notes',label: 'Memory notes', place: 'system', priority: 45 },
+  { id: 'memories:notes', label: 'Memory notes', place: 'system', priority: 45 },
   { id: 'recall:messages', label: 'Recalled messages', place: 'system', priority: 46 },
   { id: 'summaries:story', label: 'Story summary', place: 'system', priority: 50 },
   { id: 'websearch:results', label: 'Web search results', place: 'chat', priority: 60 },
-  { id: 'core:reminder', label: 'Character reminder', place: 'chat', priority: 0 },
+  { id: 'core:reminder', label: 'Character reminder', place: 'chat', priority: 0, editable: true },
   { id: 'objective:task', label: 'Current objective', place: 'chat', priority: 30 },
-  { id: 'core:user-reminder', label: 'Reminder about you', place: 'chat', priority: 5 },
+  { id: 'core:user-reminder', label: 'Reminder about you', place: 'chat', priority: 5, editable: true },
+  { id: 'core:post-history', label: 'Instruction after the chat history', place: 'chat', priority: 10, editable: true, own: true },
   { id: 'lorebook:depth-*', label: 'Lorebook entries placed at a depth', place: 'chat', priority: 40 },
 ];
 
@@ -73,6 +83,7 @@ export function cleanLayout(value: unknown): PromptLayout {
         text: typeof part.text === 'string' ? part.text.slice(0, CUSTOM_TEXT_MAX) : '',
         place: part.place === 'beforeLast' || part.place === 'atDepth' ? part.place : 'system',
         depth,
+        ...(part.role === 'user' || part.role === 'assistant' ? { role: part.role } : {}),
       },
     ];
   });
@@ -98,24 +109,29 @@ export interface LayoutSection {
   position: PartPlace;
   depth?: number;
   priority: number;
+  role?: PartRole;
 }
 
-// Runs on the sections that have text: it adds the custom parts, then drops the ones turned off and swaps in replacement wording.
+// Runs on the sections that have text: it adds the user's own parts, drops the ones turned off and swaps in the user's wording.
 export function applyLayout<T extends LayoutSection>(sections: T[], layout: PromptLayout): T[] {
-  const added = layout.custom.filter((part) => part.text.trim()).map((part) => ({ id: `custom:${part.id}`, text: part.text, position: part.place, depth: part.depth, priority: 60 }) as T);
-  return [...sections, ...added]
+  const own = KNOWN_PARTS.filter((part) => part.own && layout.text[part.id]?.trim()).map((part) => ({ id: part.id, text: '', position: part.place === 'system' ? 'system' : 'atDepth', depth: 0, priority: part.priority }) as T);
+  const custom = layout.custom.filter((part) => part.text.trim()).map((part) => ({ id: `custom:${part.id}`, text: part.text, position: part.place, depth: part.depth, role: part.role, priority: 60 }) as T);
+  return [...sections, ...own, ...custom]
     .filter((section) => !layout.off.some((pattern) => matches(pattern, section.id)))
     .map((section) => {
       const replacement = layout.text[section.id];
-      return replacement?.trim() ? { ...section, text: replacement } : section;
-    });
+      return replacement?.trim() ? { ...section, text: replacement.replace(/\{\{original\}\}/gi, () => section.text) } : section;
+    })
+    .filter((section) => section.text.trim());
 }
 
 // The order of sections: parts the layout lists first, in its order, then the rest by priority.
 export function sectionOrder<T extends LayoutSection>(layout: PromptLayout): (a: T, b: T) => number {
   const rank = (section: T): number => {
     const at = layout.order.findIndex((pattern) => matches(pattern, section.id));
-    return at < 0 ? Number.POSITIVE_INFINITY : at;
+    if (at >= 0) return at;
+    // A saved order from before the main instruction existed must not push it to the end.
+    return section.id === 'core:main' ? -1 : Number.POSITIVE_INFINITY;
   };
   return (a, b) => {
     const left = rank(a);
@@ -131,9 +147,22 @@ export function defaultOrder(layout: PromptLayout): string[] {
   return [...known, ...layout.custom.map((part) => `custom:${part.id}`)];
 }
 
-// The ids to show in the manager: the layout's own order, then the parts it does not list, in default order.
+// Which side of the chat history a part of the manager is on.
+export function partPlace(id: string, layout: PromptLayout): 'system' | 'chat' {
+  const custom = layout.custom.find((part) => `custom:${part.id}` === id);
+  if (custom) return custom.place === 'system' ? 'system' : 'chat';
+  return KNOWN_PARTS.find((part) => part.id === id)?.place ?? 'chat';
+}
+
+export function partLabel(id: string, layout: PromptLayout): string {
+  return layout.custom.find((part) => `custom:${part.id}` === id)?.label ?? KNOWN_PARTS.find((part) => matches(part.id, id))?.label ?? id;
+}
+
+// The ids to show in the manager: system message parts then the ones near the end, each in the layout's order, then default order.
 export function shownOrder(layout: PromptLayout): string[] {
   const all = defaultOrder(layout);
   const listed = layout.order.filter((id) => all.includes(id));
-  return [...listed, ...all.filter((id) => !listed.includes(id))];
+  if (!listed.includes('core:main')) listed.unshift('core:main');
+  const ordered = [...listed, ...all.filter((id) => !listed.includes(id))];
+  return [...ordered.filter((id) => partPlace(id, layout) === 'system'), ...ordered.filter((id) => partPlace(id, layout) === 'chat')];
 }
