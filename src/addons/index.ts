@@ -8,6 +8,7 @@ import { memories } from './memories';
 import { recall } from './recall';
 import { speech } from './speech';
 import { summaries } from './summaries';
+import { websearch } from './websearch';
 
 // Base addons shipped with the app, in registration order.
-export const ADDONS: AddonModule[] = [contextWindow, embeddings, summaries, memories, recall, databank, lorebook, lookup, speech];
+export const ADDONS: AddonModule[] = [contextWindow, embeddings, summaries, memories, recall, databank, lorebook, lookup, speech, websearch];

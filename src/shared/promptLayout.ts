@@ -46,6 +46,7 @@ export const KNOWN_PARTS: KnownPart[] = [
   { id: 'memories:notes',label: 'Memory notes', place: 'system', priority: 45 },
   { id: 'recall:messages', label: 'Recalled messages', place: 'system', priority: 46 },
   { id: 'summaries:story', label: 'Story summary', place: 'system', priority: 50 },
+  { id: 'websearch:results', label: 'Web search results', place: 'chat', priority: 60 },
   { id: 'core:reminder', label: 'Character reminder', place: 'chat', priority: 0 },
   { id: 'core:user-reminder', label: 'Reminder about you', place: 'chat', priority: 5 },
   { id: 'lorebook:depth-*', label: 'Lorebook entries placed at a depth', place: 'chat', priority: 40 },

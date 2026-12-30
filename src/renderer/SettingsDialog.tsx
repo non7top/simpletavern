@@ -76,8 +76,10 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
   const persist = async () => {
     try {
       const addonSettings: Settings['addonSettings'] = {};
+      // An addon's own controls save at once, so merge the limits into what is stored now, not what the dialog opened with.
+      const stored = (await api.settings.get()).addonSettings;
       for (const entry of ADDON_LIMITS) {
-        if (hasAddon(entry.addonId)) addonSettings[entry.addonId] = { ...settings.addonSettings[entry.addonId], ...readLimits(entry.fields, addonLimits[entry.addonId]) };
+        if (hasAddon(entry.addonId)) addonSettings[entry.addonId] = { ...stored[entry.addonId], ...readLimits(entry.fields, addonLimits[entry.addonId]) };
       }
       const saved = await api.settings.save({
         ...readLimits(CORE_LIMIT_FIELDS, coreLimits),

@@ -39,6 +39,7 @@ function setup(respond: (body: { messages: { role: string; content: string }[] }
   const afterGenerate = vi.fn();
   const host = {
     sections: async () => [],
+    beforeGenerate: async () => undefined,
     commands: () => [{ name: 'shout', usage: '/shout text', help: 'Uppercase.' }],
     runCommand: async (_name: string, args: string) => args.toUpperCase(),
     transformHistory: async (_context: unknown, history: unknown) => history,

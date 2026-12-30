@@ -265,6 +265,12 @@ export class AddonHost {
     return history;
   }
 
+  async beforeGenerate(event: Pick<GenerationEvent, 'threadId' | 'messageId'>): Promise<void> {
+    await this.each('beforeGenerate', async (hooks) => {
+      await hooks.beforeGenerate?.(event);
+    });
+  }
+
   async afterGenerate(event: GenerationEvent): Promise<void> {
     this.publish('core:reply', event);
     await this.each('afterGenerate', async (hooks) => {
