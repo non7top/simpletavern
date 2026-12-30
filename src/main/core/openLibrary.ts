@@ -18,7 +18,7 @@ export interface OpenProblem {
 export type OpenMode = 'normal' | 'readonly' | 'anyway';
 
 export type OpenOutcome =
-  | { ok: true; db: Db; readOnly: boolean; reason: string | null; warnings: string[] }
+  | { ok: true; db: Db; readOnly: boolean; created: boolean; reason: string | null; warnings: string[] }
   | { ok: false; problem: OpenProblem };
 
 export interface OpenRequest {
@@ -46,7 +46,7 @@ function openReadOnly(file: string, reason: string): OpenOutcome {
     if (fs.existsSync(wal) && fs.statSync(wal).size > 0) {
       warnings.push('The library was not closed cleanly; the newest changes are in a log file that a read-only open cannot read.');
     }
-    return { ok: true, db, readOnly: true, reason, warnings };
+    return { ok: true, db, readOnly: true, created: false, reason, warnings };
   } catch (error) {
     return problem(error instanceof LibraryError ? 'newer' : 'unusable', `The library cannot be opened read-only either: ${describeStorageError(error) ?? message(error)}`);
   }
@@ -69,6 +69,7 @@ export function openLibraryFolder(request: OpenRequest): OpenOutcome {
     }
   }
 
+  const created = !fs.existsSync(file);
   let db: Db;
   try {
     db = openDb(file);
@@ -101,5 +102,5 @@ export function openLibraryFolder(request: OpenRequest): OpenOutcome {
   } catch (error) {
     warnings.push(`The daily backup was not made: ${describeStorageError(error) ?? message(error)}`);
   }
-  return { ok: true, db, readOnly: false, reason: null, warnings };
+  return { ok: true, db, readOnly: false, created, reason: null, warnings };
 }

@@ -398,7 +398,19 @@ export interface GeneratedCharacterImage {
   model: string;
 }
 
+export interface WelcomeState {
+  // The first-run panel is still to be shown.
+  panel: boolean;
+  // The default character of the first run, while it exists.
+  assistant: { characterId: number; threadId: number | null } | null;
+}
+
 export interface SimpletavernApi {
+  welcome: {
+    get: () => Promise<WelcomeState>;
+    dismiss: () => Promise<void>;
+    quickChat: () => Promise<Thread>;
+  };
   settings: {
     get: () => Promise<Settings>;
     save: (patch: Partial<Settings>) => Promise<Settings>;

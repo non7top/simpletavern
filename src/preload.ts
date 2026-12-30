@@ -19,6 +19,7 @@ const api: SimpletavernApi = {
     listModels: call('settings:models'),
     testConnection: call('settings:test'),
   },
+  welcome: { get: call('welcome:get'), dismiss: call('welcome:dismiss'), quickChat: call('welcome:quick-chat') },
   library: { path: call('library:path'), status: call('library:status'), choose: call('library:choose') },
   dump: { pick: call('dump:pick'), apply: call('dump:apply'), export: call('dump:export') },
   images: { generate: call('images:generate'), recommend: call('images:recommend'), keep: call('images:keep'), remove: call('images:remove'), save: call('images:save'), models: call('images:models'), test: call('images:test') },

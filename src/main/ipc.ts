@@ -50,6 +50,7 @@ import { generateSwarmImage, listSwarmModels, recommendSwarmStyle } from './core
 import { imageInstructionFor, type ResolvedImageStyle } from '../shared/imageStyles';
 import type { SettingsService } from './core/settings';
 import type { Store } from './core/store';
+import { dismissWelcome, hasUserData, quickChat, welcomeState } from './core/welcome';
 
 export interface IpcDeps {
   window: () => BrowserWindow | null;
@@ -271,6 +272,17 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     return picked.filePath;
   });
 
+  handle('welcome:get', () => {
+    const state = welcomeState(store);
+    return { ...state, panel: state.panel && !deps.status().readOnly };
+  });
+  handle('welcome:dismiss', () => write('welcome', 'First-run panel', () => dismissWelcome(store)));
+  handle('welcome:quick-chat', () => {
+    const thread = write('thread:new', 'New chat', () => quickChat(store));
+    emit('library-changed', null);
+    return thread;
+  });
+
   handle('library:path', () => deps.libraryPath);
   handle('library:status', () => deps.status());
   handle('library:choose', () => deps.chooseLibrary());
@@ -299,13 +311,13 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     const file = picked.filePaths[0];
     const dump = parseDumpBuffer(fs.readFileSync(file));
     pending = { dump, fileName: path.basename(file) };
-    return previewDump(dump, pending.fileName, store.hasData());
+    return previewDump(dump, pending.fileName, hasUserData(store));
   });
   handle('dump:apply', (mode): ImportResult => {
     if (!pending) throw new Error('No export was picked');
     if (mode !== 'merge' && mode !== 'replace') throw new Error('Unknown import mode');
     writable();
-    if (mode === 'replace' && store.hasData()) {
+    if (mode === 'replace' && hasUserData(store)) {
       const directory = backupDirFor(databaseFile(deps.libraryPath));
       try {
         backupDb(store.db, directory, `before-import-${stamp()}`);

@@ -11,12 +11,14 @@ import type {
   Settings,
   Thread,
   ThreadSummary,
+  WelcomeState,
   WriteFailure,
 } from '../shared/types';
 import { applyAppearance } from './appearance';
 import Banners from './Banners';
 import CharacterDialog from './CharacterDialog';
 import ChatView from './ChatView';
+import FirstRunPanel from './FirstRunPanel';
 import ImportDialog from './ImportDialog';
 import LinkImportDialog from './LinkImportDialog';
 import SettingsDialog from './SettingsDialog';
@@ -51,6 +53,7 @@ export default function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [loreLookup, setLoreLookup] = useState(false);
   const [indexOpen, setIndexOpen] = useState(false);
+  const [welcome, setWelcome] = useState<WelcomeState | null>(null);
   const [jumpTo, setJumpTo] = useState<number | null>(null);
   const jumped = useCallback(() => setJumpTo(null), []);
 
@@ -121,6 +124,17 @@ export default function App() {
       offMenu();
     };
   }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a changed list can mean the assistant is gone
+  useEffect(() => void api.welcome.get().then(setWelcome), [characters]);
+
+  // While the panel is pending and nothing is open, the assistant's chat is.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: closing that chat must not reopen it
+  useEffect(() => {
+    if (!welcome?.panel || !welcome.assistant || characterId !== null || threadId !== null) return;
+    setCharacterId(welcome.assistant.characterId);
+    setThreadId(welcome.assistant.threadId);
+  }, [welcome?.panel, welcome?.assistant?.threadId]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('hide-images', settings?.hideImages === true);
@@ -198,6 +212,21 @@ export default function App() {
     setCharacterId(created.characterId);
     setThreadId(created.id);
   };
+
+  const startQuickChat = async () => {
+    const created = await api.welcome.quickChat();
+    await loadThreads();
+    await loadCharacters();
+    setCharacterId(created.characterId);
+    setThreadId(created.id);
+  };
+
+  const dismissWelcome = () =>
+    void api.welcome
+      .dismiss()
+      .then(() => api.welcome.get())
+      .then(setWelcome)
+      .catch((error) => say(errorText(error)));
 
   const charactersById = useMemo(() => allCharacters, [allCharacters]);
 
@@ -288,6 +317,7 @@ export default function App() {
         />
         <main className="main">
           <Banners status={library} failures={failures} onNotice={say} />
+          {welcome?.panel && <FirstRunPanel settings={settings} onSettings={setSettings} onDone={dismissWelcome} />}
           {editor !== null ? (
             <CharacterDialog
               key={editor}
@@ -319,7 +349,14 @@ export default function App() {
                     ? 'Pick a character on the left.'
                     : 'Pick a chat, or start a new one.'}
               </p>
-              {!settings.model && <p className="hint">Open Settings to set the model server address and a model.</p>}
+              {welcome?.assistant && (
+                <p>
+                  <button type="button" className="btn-primary" onClick={() => void startQuickChat().catch((error) => say(errorText(error)))}>
+                    Quick chat with the assistant
+                  </button>
+                </p>
+              )}
+              {!settings.model && !welcome?.panel && <p className="hint">Open Settings to set the model server address and a model.</p>}
             </div>
           )}
         </main>

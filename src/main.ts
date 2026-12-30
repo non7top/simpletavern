@@ -9,6 +9,7 @@ import { WriteFailures } from './main/core/failures';
 import { SettingsService } from './main/core/settings';
 import { freeBytes, MB } from './main/core/storage';
 import { Store } from './main/core/store';
+import { seedWelcome } from './main/core/welcome';
 import { registerIpc } from './main/ipc';
 import { getLibraryPath, setLibraryPath } from './main/library';
 import { openPerchanceWindow, perchanceWindowFocused, togglePerchanceDevConsole } from './main/perchanceWindow';
@@ -63,13 +64,22 @@ function toggleDevConsole(): void {
 }
 
 async function boot(): Promise<void> {
-  const opened = await openLibraryInteractive(getLibraryPath());
+  const location = getLibraryPath();
+  const opened = await openLibraryInteractive(location);
   if (!opened) {
     app.quit();
     return;
   }
   const libraryPath = opened.path;
   const store = new Store(opened.db);
+  // First run only: the default folder with no library in it yet.
+  if (opened.created && !location.configured) {
+    try {
+      seedWelcome(store);
+    } catch (error) {
+      opened.warnings.push(`The default assistant was not created: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
   const settings = new SettingsService(store, opened.readOnly);
   const context = new ContextInfo(settings);
   let emit: (channel: string, payload: unknown) => void = () => undefined;
