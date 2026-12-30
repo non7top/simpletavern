@@ -142,6 +142,15 @@ html.hide-images [style*="background-image"] { background-image: none !important
 .chat-panel { width: 320px; flex: none; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--border); padding: 10px; }
 .messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .empty { margin: auto; }
+.messages-frame { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.messages-frame .messages { position: relative; }
+.scene-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.expression-side { width: 240px; flex: none; display: flex; align-items: flex-end; background: var(--panel); border-left: 1px solid var(--border); padding: 8px; min-height: 0; }
+.expression-side img { width: 100%; max-height: 100%; object-fit: contain; object-position: bottom; border-radius: 8px; }
+.expression-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.expression-grid figure { margin: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.expression-grid img { max-width: 100%; max-height: 120px; border-radius: 6px; }
+.expression-grid input { max-width: 100%; font-size: 0.75rem; }
 
 .message { display: flex; gap: 10px; max-width: var(--chat-width, 1100px); width: 100%; margin: 0 auto; }
 .message-main { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--ai); }

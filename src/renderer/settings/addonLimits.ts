@@ -1,6 +1,8 @@
 import {
   DATABANK_LIMIT_DEFAULTS,
   DATABANK_LIMIT_FIELDS,
+  EXPRESSION_LIMIT_DEFAULTS,
+  EXPRESSION_LIMIT_FIELDS,
   LOOKUP_LIMIT_DEFAULTS,
   LOOKUP_LIMIT_FIELDS,
   LOREBOOK_LIMIT_DEFAULTS,
@@ -36,6 +38,7 @@ export const ADDON_LIMITS: AddonLimits[] = [
   { addonId: 'websearch', fields: WEBSEARCH_LIMIT_FIELDS, defaults: WEBSEARCH_LIMIT_DEFAULTS },
   { addonId: 'translate', fields: TRANSLATE_LIMIT_FIELDS, defaults: TRANSLATE_LIMIT_DEFAULTS },
   { addonId: 'objective', fields: OBJECTIVE_LIMIT_FIELDS, defaults: OBJECTIVE_LIMIT_DEFAULTS },
+  { addonId: 'expressions', fields: EXPRESSION_LIMIT_FIELDS, defaults: EXPRESSION_LIMIT_DEFAULTS },
   { addonId: 'lookup',fields: LOOKUP_LIMIT_FIELDS, defaults: LOOKUP_LIMIT_DEFAULTS },
 ];
 

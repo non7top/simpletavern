@@ -26,6 +26,7 @@ OpenAI-compatible local server such as LM Studio.
 - Ambient music (off by default): a character's scene music (web addresses or local file paths, one per line) plays in its chats after you press Music, with volume, mute, a playlist and an option to stop when the window loses focus.
 - Swipes: retry adds a version to the newest reply; arrows switch between versions.
 - Export back to the same format. The export of an imported file is byte-identical until you change something.
+- Expressions (addon): add a picture per mood in the character dialog and the one that fits the newest reply shows beside the chat, chosen by the background model or by words in the reply. A video URL as chat background plays muted.
 - Addons for everything beyond the core: sliding context window, summaries, lorebook. See [docs/ADDONS.md](docs/ADDONS.md).
 - Everything local: one library folder holding a SQLite file. It is checked on start, backed up daily (last 7) and before a replacing import or a schema update (`backups/` in the library folder), and opens read-only when the folder cannot be written. A write that fails (disk full, permissions) is listed in a banner with a retry, and a reply that could not be saved stays on screen marked "not saved".
 

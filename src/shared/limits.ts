@@ -34,6 +34,8 @@ export const TRANSLATE_LIMIT_DEFAULTS = { maxTokens: 4000 };
 
 export const OBJECTIVE_LIMIT_DEFAULTS = { maxTasks: 8, checkMessages: 6, planTokens: 2000, checkTokens: 1000 };
 
+export const EXPRESSION_LIMIT_DEFAULTS = { replyChars: 2000, pickTokens: 1000 };
+
 export const LOOKUP_LIMIT_DEFAULTS = { sourceShownChars: 200000, sourceSentChars: 100000, entryTokens: 16000 };
 
 export interface LimitField {
@@ -106,6 +108,11 @@ export const OBJECTIVE_LIMIT_FIELDS: LimitField[] = [
   { key: 'checkMessages', label: 'Newest messages read to check a task', hint: 'What the model sees when it decides whether the task is done.', min: 1, max: 50, step: 1 },
   { key: 'planTokens', label: 'Tokens for splitting a goal', hint: 'Thinking counts too.', min: 64, max: 100000, step: 64 },
   { key: 'checkTokens', label: 'Tokens for checking a task', hint: 'Thinking counts too.', min: 16, max: 100000, step: 16 },
+];
+
+export const EXPRESSION_LIMIT_FIELDS: LimitField[] = [
+  { key: 'replyChars', label: 'Characters of the reply read to choose a face', hint: 'Counted from the end of the reply.', min: 100, max: 100000, step: 100 },
+  { key: 'pickTokens', label: 'Tokens for choosing a face', hint: 'Thinking counts too.', min: 16, max: 100000, step: 16 },
 ];
 
 export const LOOKUP_LIMIT_FIELDS: LimitField[] = [

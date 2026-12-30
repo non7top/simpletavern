@@ -17,7 +17,7 @@ import { userNameFor } from '../shared/names';
 import { quickRepliesFor } from '../shared/quickReplies';
 import { withLibraryPersona } from '../shared/personas';
 import { imageStatus } from './images';
-import { backgroundImageStyle } from './scene';
+import { backgroundImageStyle, backgroundVideoUrl } from './scene';
 import { api, errorText } from './util';
 
 interface Props {
@@ -152,6 +152,8 @@ export default function ChatView({ thread, character, characters, settings, onSe
   const quickReplies = useMemo(() => quickRepliesFor(settings.quickReplies ?? [], [thread.characterId, ...memberIds(thread)]), [settings.quickReplies, thread]);
   const status = imageStatus(messages, busy && stream ? { messageId: stream.messageId, text: stream.text } : null);
 
+  const video = backgroundVideoUrl(character?.scene?.background);
+
   return (
     <div className="chat">
       <div className="chat-head">
@@ -219,46 +221,49 @@ export default function ChatView({ thread, character, characters, settings, onSe
       </div>
       <div className="chat-body">
         <div className="chat-main">
-          <div
-            className="messages"
-            style={backgroundImageStyle(character?.scene?.background)}
-            ref={scroller}
-            onScroll={(event) => {
-              const element = event.currentTarget;
-              stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
-            }}
-          >
-            {messages.length === 0 && <div className="empty hint">No messages yet. Write one below, or press Send to let {characterName} start.</div>}
-            {messages.map((message) => (
-              <MessageItem
-                key={message.id}
-                message={message}
-                text={stream?.messageId === message.id ? (stream.shown ?? stream.text) : (message.shown ?? message.message)}
-                liveReasoning={stream?.messageId === message.id ? stream.reasoning : ''}
-                liveTools={stream?.messageId === message.id ? stream.toolCalls : undefined}
-                speaker={speakerFor(message)}
-                characterName={characterName}
-                userName={userName}
-                isLast={message.id === lastId}
-                busy={busy}
-                streaming={busy && stream?.messageId === message.id}
-                liveRate={stream?.messageId === message.id ? stream.tokensPerSecond : null}
-                onEdit={(id, text) => void api.messages.edit(id, text).catch((error) => onNotice(errorText(error)))}
-                onDelete={(id) => void api.messages.delete(id).catch((error) => onNotice(errorText(error)))}
-                onRetry={(mode) => void run(() => api.chat.regenerate(thread.id, mode))}
-                onContinue={() => void run(() => api.chat.continueMessage(thread.id))}
-                onSwipe={(id, direction) => void api.messages.swipe(id, direction)}
-                checkpoint={checkpoints.find((item) => item.messageId === message.id)?.name}
-                onBranch={branchFrom}
-                onCheckpoint={(id, name) => void api.threads.setCheckpoint(thread.id, id, name).catch((error) => onNotice(errorText(error)))}
-                onShowContext={setContextFor}
-                onGenerateImage={(id, prompt) => api.images.generate(id, prompt).catch((error) => onNotice(errorText(error)))}
-                onKeepImage={(id, prompt, kept) => void api.images.keep(id, prompt, kept).catch((error) => onNotice(errorText(error)))}
-                onRemoveImage={(id, prompt) => void api.images.remove(id, prompt).catch((error) => onNotice(errorText(error)))}
-                onSaveImage={(id, prompt) => void api.images.save(id, prompt).catch((error) => onNotice(errorText(error)))}
-                onAttachment={(id, index, action) => void api.messages.attachment(id, index, action).catch((error) => onNotice(errorText(error)))}
-              />
-            ))}
+          <div className="messages-frame">
+            {video && <video key={video} className="scene-video" src={video} autoPlay loop muted playsInline aria-hidden="true" />}
+            <div
+              className="messages"
+              style={backgroundImageStyle(character?.scene?.background)}
+              ref={scroller}
+              onScroll={(event) => {
+                const element = event.currentTarget;
+                stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+              }}
+            >
+              {messages.length === 0 && <div className="empty hint">No messages yet. Write one below, or press Send to let {characterName} start.</div>}
+              {messages.map((message) => (
+                <MessageItem
+                  key={message.id}
+                  message={message}
+                  text={stream?.messageId === message.id ? (stream.shown ?? stream.text) : (message.shown ?? message.message)}
+                  liveReasoning={stream?.messageId === message.id ? stream.reasoning : ''}
+                  liveTools={stream?.messageId === message.id ? stream.toolCalls : undefined}
+                  speaker={speakerFor(message)}
+                  characterName={characterName}
+                  userName={userName}
+                  isLast={message.id === lastId}
+                  busy={busy}
+                  streaming={busy && stream?.messageId === message.id}
+                  liveRate={stream?.messageId === message.id ? stream.tokensPerSecond : null}
+                  onEdit={(id, text) => void api.messages.edit(id, text).catch((error) => onNotice(errorText(error)))}
+                  onDelete={(id) => void api.messages.delete(id).catch((error) => onNotice(errorText(error)))}
+                  onRetry={(mode) => void run(() => api.chat.regenerate(thread.id, mode))}
+                  onContinue={() => void run(() => api.chat.continueMessage(thread.id))}
+                  onSwipe={(id, direction) => void api.messages.swipe(id, direction)}
+                  checkpoint={checkpoints.find((item) => item.messageId === message.id)?.name}
+                  onBranch={branchFrom}
+                  onCheckpoint={(id, name) => void api.threads.setCheckpoint(thread.id, id, name).catch((error) => onNotice(errorText(error)))}
+                  onShowContext={setContextFor}
+                  onGenerateImage={(id, prompt) => api.images.generate(id, prompt).catch((error) => onNotice(errorText(error)))}
+                  onKeepImage={(id, prompt, kept) => void api.images.keep(id, prompt, kept).catch((error) => onNotice(errorText(error)))}
+                  onRemoveImage={(id, prompt) => void api.images.remove(id, prompt).catch((error) => onNotice(errorText(error)))}
+                  onSaveImage={(id, prompt) => void api.images.save(id, prompt).catch((error) => onNotice(errorText(error)))}
+                  onAttachment={(id, index, action) => void api.messages.attachment(id, index, action).catch((error) => onNotice(errorText(error)))}
+                />
+              ))}
+            </div>
           </div>
           {status && (
             <div className="status-line" role="status">
@@ -292,6 +297,7 @@ export default function ChatView({ thread, character, characters, settings, onSe
             onSaveShortcuts={(list) => api.threads.setShortcuts(thread.id, list)}
           />
         </div>
+        <Slot name="chat.side" props={{ threadId: thread.id, refreshKey: version }} />
         {options && <ChatOptionsDialog thread={thread} character={character} characters={characters} onClose={() => setOptions(false)} onNotice={onNotice} />}
         {commandOutput && (
           <Dialog title="Command result" onClose={() => setCommandOutput('')} wide>
