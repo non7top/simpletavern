@@ -15,6 +15,7 @@ JSON-friendly so that could be added later.
 | `embeddings` | Makes vectors with a backend (the server's `/embeddings` by default) and keeps an index of messages, summaries, characters and whatever other addons offer (the lorebook offers its entries, memories its notes). Tracks per item whether it is up to date, stale or missing, indexes in the background, and answers searches by meaning, also mixed with keywords. Does nothing until a model name is set. Page: Tools, Search index. |
 | `recall` | Off by default. Requires `embeddings`. Adds earlier messages of the chat that are close in meaning to the latest ones, from the index. |
 | `memories` | Requires `embeddings`. Writes short notes about the chat in the background with the background model (table `a_memories_notes`, text only), and adds the ones closest in meaning to the latest messages to the prompt, within a token budget. The notes are the `memory` source of the shared index, which holds their vectors; until the index has them (right after an upgrade) the notes are embedded when the prompt is built. Panel: list, write now, remove. |
+| `databank` | Requires `embeddings`. Text files (txt, md) attached to a chat, a character or all chats (table `a_databank_documents`). The documents are the `document` source of the shared index; the parts closest in meaning to the latest messages are added to the prompt, under their file names, within a token budget. Deleting a chat or character removes its documents. Panel beside the chat, the character dialog, and the addon's page in Settings. |
 | `speech` | Off by default. Reads replies aloud (button on each message, or every new reply) with the system voices or a text-to-speech server, with a voice per character and a narrator voice, skipping actions, thoughts, image prompts and HTML. A microphone button in the message box records speech and turns it into text with a speech-to-text server. Servers are used only when a model name is set. |
 | `lookup` | Requires `lorebook`. A panel that searches Wikipedia and AniList for a title and writes lore entries from the chosen result into the chat's lorebook, using the model. Nothing is sent to those sites until you press Search. |
 
@@ -66,7 +67,7 @@ call; chat keeps working.
   `GenerationEvent`) after every saved reply. Every event also reaches the UI. A throwing listener is logged
   and does not stop the others.
 - The `embeddings` service (`services.use('embeddings')`): `available()`, `model()`, `embed(texts)`, `search(query, { sources, chatId, itemIds, limit, min, keywords })`,
-  `indexed(source)` and `requestSync(scope?)`. It is pluggable in two ways:
+  `indexed(source)`, `indexedItems(source)` and `requestSync(scope?)`. It is pluggable in two ways:
   `registerBackend({ id, label, model, available, embed })` offers another way to make vectors (selected in Settings), and
   `registerSource({ id, label, perChat?, items(scope?), read(ids) })` offers text to index in the source's own format. The index keeps
   the hash of each chunk and the backend and model that made its vector, so a changed text or model shows as stale.

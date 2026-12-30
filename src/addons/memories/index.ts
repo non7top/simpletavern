@@ -45,6 +45,10 @@ export const memories: AddonModule = {
       'CREATE INDEX a_memories_notes_thread ON a_memories_notes (thread_id)',
       // The vectors live in the shared index now; the index makes them again from the note text on its next sync.
       'ALTER TABLE a_memories_notes DROP COLUMN vector',
+      // The id of a deleted chat is used again, so its notes go with it, also while the addon is off.
+      `CREATE TRIGGER a_memories_chat_gone AFTER DELETE ON threads BEGIN
+        DELETE FROM a_memories_notes WHERE thread_id = OLD.id;
+      END`,
     ]);
     const { db } = context.store;
     db.prepare('DELETE FROM a_memories_notes WHERE thread_id NOT IN (SELECT id FROM threads)').run();

@@ -119,7 +119,7 @@ function Section({ events }: { events: UiRegistry['events'] }) {
       <label className="check">
         <input type="checkbox" checked={auto} onChange={(event) => setAuto(event.target.checked)} /> Index imported and new text in the background
       </label>
-      <span className="hint">While this is on and a model is set or picked, your characters, chats, summaries and lore are sent to that model's server to be indexed.</span>
+      <span className="hint">While this is on and a model is set or picked, your characters, chats, summaries, lore and attached documents are sent to that model's server to be indexed.</span>
       <div className="row">
         <button type="button" disabled={model.trim() === saved && backend === savedBackend && auto === savedAuto} onClick={() => void save()}>
           Save

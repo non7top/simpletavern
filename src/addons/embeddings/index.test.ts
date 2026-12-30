@@ -177,6 +177,22 @@ describe('embedding index', () => {
     expect(manual.jobs).toHaveLength(1);
   });
 
+  it('indexes what is added while a pass runs, without queueing a second job', async () => {
+    const { service, runJobs, embed, listeners, jobs } = setup('m', true);
+    const texts = ['first'];
+    const items = () => texts.map((text, id) => ({ id: String(id), title: text, text }));
+    service.registerSource({ id: 'late', label: 'Late', items, read: () => items() });
+    await settle();
+    embed.mockImplementationOnce(async (_model, input) => {
+      texts.push('second');
+      listeners.get('core:imported')?.({});
+      expect(jobs).toHaveLength(0);
+      return input.map((text) => [text.length, 1]);
+    });
+    await runJobs();
+    expect(service.indexed('late')).toBe(2);
+  });
+
   it('pauses between batches and continues from where it stopped', async () => {
     const { call, runJobs, embed } = setup('m', true);
     await settle();

@@ -63,6 +63,8 @@ export interface EmbeddingService {
   requestSync: (scope?: { chatId: number }) => void;
   // How many chunks of a source are in the index for the current model.
   indexed: (source: string) => number;
+  // The same, for each item of the source that has any.
+  indexedItems: (source: string) => Map<string, number>;
   // The indexed chunks closest in meaning to the query, with the text read back from the source.
   search: (query: string, options: SearchOptions) => Promise<SearchHit[]>;
 }
@@ -242,9 +244,14 @@ export const embeddings: AddonModule = {
       progress({ state: 'idle', done, total });
     };
 
+    // Work asked for while a pass runs: one chat stays one chat, anything more becomes a full pass.
+    const markDirty = (scope?: { chatId: number }) => {
+      dirty = !scope || dirty === 'all' || (dirty && dirty.chatId !== scope.chatId) ? 'all' : scope;
+    };
+
     const runSync = async (scope?: { chatId: number }): Promise<void> => {
       if (running) {
-        dirty = dirty === 'all' || !scope ? 'all' : scope;
+        markDirty(scope);
         return;
       }
       running = true;
@@ -265,6 +272,8 @@ export const embeddings: AddonModule = {
 
     const requestSync = (scope?: { chatId: number }) => {
       if (!settings().auto || !available()) return;
+      // The queue drops a job whose key is running, so hand the request to that pass.
+      if (running) return markDirty(scope);
       context.jobs.enqueue({ key: scope ? `sync:${scope.chatId}` : 'sync', label: 'Indexing', run: () => runSync(scope) });
     };
 
@@ -317,6 +326,12 @@ export const embeddings: AddonModule = {
       },
       requestSync,
       indexed: (source) => (db.prepare('SELECT COUNT(*) AS count FROM a_embeddings_index WHERE source = ? AND model = ?').get(source, modelKey()) as { count: number }).count,
+      indexedItems: (source) =>
+        new Map(
+          (db.prepare('SELECT item_id, COUNT(*) AS count FROM a_embeddings_index WHERE source = ? AND model = ? GROUP BY item_id').all(source, modelKey()) as { item_id: string; count: number }[]).map(
+            (row) => [row.item_id, row.count],
+          ),
+        ),
       search,
     };
     context.services.provide('embeddings', service);

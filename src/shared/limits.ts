@@ -21,6 +21,8 @@ export const MEMORIES_LIMIT_DEFAULTS = { everyMessages: 8, skipRecent: 10, maxNo
 
 export const RECALL_LIMIT_DEFAULTS = { maxMessages: 4, skipRecent: 20, maxTokens: 500, minSimilarity: 0.5 };
 
+export const DATABANK_LIMIT_DEFAULTS = { maxChunks: 5, maxTokens: 1500, minSimilarity: 0.5 };
+
 export const LOOKUP_LIMIT_DEFAULTS = { sourceShownChars: 200000, sourceSentChars: 100000, entryTokens: 16000 };
 
 export interface LimitField {
@@ -68,6 +70,12 @@ export const RECALL_LIMIT_FIELDS: LimitField[] = [
   { key: 'skipRecent', label: 'Newest messages never recalled', hint: 'These are normally still in the prompt, so they are not repeated.', min: 0, max: 500, step: 1 },
   { key: 'maxTokens', label: 'Tokens of recalled messages', hint: 'Also limited to an eighth of the context size.', min: 50, max: 20000, step: 50 },
   { key: 'minSimilarity', label: 'Least similarity for a message to be recalled', hint: 'From 0 to 1. Higher recalls only close matches.', min: 0, max: 1, step: 0.05 },
+];
+
+export const DATABANK_LIMIT_FIELDS: LimitField[] = [
+  { key: 'maxChunks', label: 'Parts of documents added to a prompt', hint: 'The parts closest in meaning to the latest messages.', min: 1, max: 50, step: 1 },
+  { key: 'maxTokens', label: 'Tokens of documents added to a prompt', hint: 'Also limited to a quarter of the context size.', min: 100, max: 50000, step: 100 },
+  { key: 'minSimilarity', label: 'Least similarity for a part to be added', hint: 'From 0 to 1. Higher adds only close matches.', min: 0, max: 1, step: 0.05 },
 ];
 
 export const LOOKUP_LIMIT_FIELDS: LimitField[] = [

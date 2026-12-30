@@ -141,6 +141,14 @@ describe('memories addon', () => {
     expect((before as { text: string }[])[0].text).toContain('Ada hid the key.');
   });
 
+  it('drops the notes of a deleted chat, so a new chat with its id does not get them', async () => {
+    const { hooks, call, pending, store } = setup();
+    hooks.afterGenerate?.({ threadId: 1, messageId: 1, contextTokens: 8192, responseTokens: 200 });
+    await Promise.all(pending);
+    store.deleteThread(1);
+    expect(call('list', { threadId: 1 })).toEqual([]);
+  });
+
   it('leaves out notes about messages that are still in the prompt', async () => {
     const settings: Record<string, unknown> = { skipRecent: 0 };
     const { hooks, pending, store, prompt } = setup(settings);
