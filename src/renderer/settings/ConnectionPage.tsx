@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { BACKENDS, cleanBackend } from '../../shared/backends';
 import { profileOf } from '../../shared/profiles';
 import type { ConnectionTest, ModelInfo, Settings } from '../../shared/types';
 import { formatSize } from '../format';
@@ -17,6 +18,8 @@ interface Props {
 export default function ConnectionPage({ draft, setDraft, set, models, test, onClearModels, onSaveAndTest }: Props) {
   const [profileName, setProfileName] = useState('');
   const name = profileName.trim();
+  const backend = cleanBackend(draft.backend);
+  const info = BACKENDS[backend];
   return (
     <>
       <div className="row row-end">
@@ -51,10 +54,27 @@ export default function ConnectionPage({ draft, setDraft, set, models, test, onC
           Delete profile
         </button>
       </div>
-      <span className="hint">A profile keeps the address, key, models, context size and request type below, so one click in the chat header switches them. Save the settings to keep a new profile.</span>
+      <span className="hint">A profile keeps the connection type, address, key, models, context size and request type below, so one click in the chat header switches them. Save the settings to keep a new profile.</span>
       <label>
-        Base URL (OpenAI compatible)
-        <input value={draft.baseUrl} onChange={(event) => set('baseUrl', event.target.value)} placeholder="http://localhost:1234/v1" />
+        Connection type
+        <select
+          value={backend}
+          onChange={(event) => {
+            set('backend', cleanBackend(event.target.value));
+            onClearModels();
+          }}
+        >
+          {Object.entries(BACKENDS).map(([key, entry]) => (
+            <option key={key} value={key}>
+              {entry.label}
+            </option>
+          ))}
+        </select>
+        {info.hint && <span className="hint">{info.hint}</span>}
+      </label>
+      <label>
+        Base URL (usually {info.url})
+        <input value={draft.baseUrl} onChange={(event) => set('baseUrl', event.target.value)} placeholder={info.url} />
       </label>
       <label>
         API key (optional)
@@ -79,21 +99,23 @@ export default function ConnectionPage({ draft, setDraft, set, models, test, onC
         Context size in tokens (0 asks the server)
         <input type="number" min="0" step="1024" value={draft.contextTokens} onChange={(event) => set('contextTokens', Number(event.target.value))} />
       </label>
-      <label>
-        Request type
-        <select value={draft.mode} onChange={(event) => set('mode', event.target.value === 'text' ? 'text' : 'chat')}>
-          <option value="chat">Chat (the server applies the model's chat template)</option>
-          <option value="text">Text completion (this app writes the prompt with the template below)</option>
-        </select>
-      </label>
-      {draft.mode === 'text' && <InstructEditor value={draft.instruct} onChange={(next) => set('instruct', next)} />}
+      {backend === 'openai' && (
+        <label>
+          Request type
+          <select value={draft.mode} onChange={(event) => set('mode', event.target.value === 'text' ? 'text' : 'chat')}>
+            <option value="chat">Chat (the server applies the model's chat template)</option>
+            <option value="text">Text completion (this app writes the prompt with the template below)</option>
+          </select>
+        </label>
+      )}
+      {(info.template || (backend === 'openai' && draft.mode === 'text')) && <InstructEditor value={draft.instruct} onChange={(next) => set('instruct', next)} />}
       <label>
         Model thinking
         <select value={draft.thinking} onChange={(event) => set('thinking', event.target.value as Settings['thinking'])}>
           <option value="default">Model default (reasoning models may think first)</option>
           <option value="off">Off (asks the server for no thinking, also for summaries)</option>
         </select>
-        <span className="hint">Off sends reasoning_effort none. A server that ignores it keeps the model thinking.</span>
+        <span className="hint">Off asks for no thinking, or as little as the service allows. A server that ignores it keeps the model thinking.</span>
       </label>
       <div className="row">
         <button type="button" onClick={onSaveAndTest}>

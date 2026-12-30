@@ -14,8 +14,8 @@ export class ContextInfo {
   ) {}
 
   config(): LlmConfig {
-    const { baseUrl, apiKey, mode, instruct } = this.settings.get();
-    return { baseUrl, apiKey, mode, instruct };
+    const { backend, baseUrl, apiKey, mode, instruct } = this.settings.get();
+    return { backend, baseUrl, apiKey, mode, instruct };
   }
 
   async models() {
