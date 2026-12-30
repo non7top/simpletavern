@@ -1,3 +1,5 @@
+import { parseToolRecords, TOOL_CALLS_KEY, type ToolRecord } from './toolCalls';
+
 // What a reply was written with. Stored in the message's customData, which Perchance keeps through an export and import.
 export const GENERATION_KEY = '__simpletavernGeneration';
 
@@ -61,6 +63,11 @@ export function readParts(customData: unknown, count: number, active: number): P
     return [];
   }
 }
+
+export const toolCallSlots = (customData: unknown, count: number, active: number): string[] => slotsAt(customData, TOOL_CALLS_KEY, count, active);
+export const setToolCallSlots = (customData: unknown, slots: string[]): Data => setSlotsAt(customData, TOOL_CALLS_KEY, slots);
+export const readToolCalls = (customData: unknown, count: number, active: number): ToolRecord[] => parseToolRecords(toolCallSlots(customData, count, active)[active] ?? '');
+export const withToolCalls = (customData: unknown, count: number, active: number, records: ToolRecord[]): Data => withSlot(customData, TOOL_CALLS_KEY, count, active, records.length ? JSON.stringify(records) : '');
 
 export interface GenerationInfo {
   model: string;

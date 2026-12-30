@@ -2,7 +2,7 @@ import { limitOr, LOREBOOK_LIMIT_DEFAULTS } from '../../shared/limits';
 import type { AddonModule, PromptSection } from '../../main/addons/api';
 import { estimateTokens } from '../../main/core/tokens';
 import type { EmbeddingService } from '../embeddings';
-import { bookKey, cleanOptions, entriesForThread, isEligible, linkedBooks, type LoreEntry, parseLore, rankEntries, semanticEntries } from './logic';
+import { bookKey, cleanOptions, entriesForThread, isEligible, linkedBooks, type LoreEntry, parseLore, rankEntries, searchEntries, semanticEntries } from './logic';
 
 export const DEFAULTS = LOREBOOK_LIMIT_DEFAULTS;
 const SEMANTIC_MESSAGES = 3;
@@ -12,6 +12,7 @@ const SEMANTIC_POOL = 300;
 const MAX_TEXT = 4000;
 const MAX_TRIGGERS = 40;
 const MAX_TRIGGER = 80;
+const SEARCH_RESULTS = 5;
 
 export const lorebook: AddonModule = {
   manifest: {
@@ -73,6 +74,30 @@ export const lorebook: AddonModule = {
         return [];
       }
     };
+
+    context.tools.register({
+      name: 'search_lore',
+      description: 'Search the lore entries of this chat for facts about a person, place or thing.',
+      parameters: { type: 'object', properties: { query: { type: 'string', description: 'What to look for' } }, required: ['query'] },
+      run: async ({ query }, { threadId, characterId }) => {
+        const wanted = typeof query === 'string' ? query.trim().slice(0, SEMANTIC_QUERY_CHARS) : '';
+        if (!wanted) throw new Error('Say what to search for');
+        const thread = context.store.getThread(threadId);
+        const character = context.store.getCharacter(characterId);
+        if (!thread || !character) throw new Error('Thread not found');
+        const settings = context.settings.get(DEFAULTS);
+        const available = entriesForThread(entries(), thread, character);
+        const byWords = searchEntries(available, wanted);
+        const byMeaning = await similarEntries(
+          available.filter((entry) => !entry.options.disabled && !byWords.includes(entry)),
+          [wanted],
+          limitOr(settings.semanticEntries, DEFAULTS.semanticEntries),
+          limitOr(settings.semanticMin, DEFAULTS.semanticMin),
+        );
+        const found = [...byWords, ...byMeaning].slice(0, SEARCH_RESULTS);
+        return found.length ? found.map((entry) => `- ${entry.text}`).join('\n') : 'Nothing about that in the lore.';
+      },
+    });
 
     context.ipc.handle('stats', () => ({ entries: entries().length }));
     // Books are the chats' own lorebooks and the URL books of characters; a chat with no entries yet is listed too.

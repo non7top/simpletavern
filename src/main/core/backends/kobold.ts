@@ -28,7 +28,7 @@ async function chatStream(config: LlmConfig, req: ChatRequest, onDelta: (text: s
   const genkey = `ST${Math.random().toString(36).slice(2, 10)}`;
   // JSON leaves out the undefined fields.
   const body = {
-    prompt: formatInstructPrompt(req.messages, template),
+    prompt: formatInstructPrompt(req.messages as Parameters<typeof formatInstructPrompt>[0], template),
     genkey,
     // Left out, the server picks its own smaller limit and cuts the prompt.
     max_context_length: await contextLength(config, fetchImpl, req.signal),

@@ -11,7 +11,8 @@ JSON-friendly so that could be added later.
 |---|---|
 | `context-window` | Keeps the newest messages that fit the context budget. Required, cannot be disabled. |
 | `summaries` | Uses the summaries stored in a chat (`summariesEndingHere`, levels 1 and up) instead of old messages. Writes new ones in the background with the background model when the history outgrows the context. Panel: list, summarize now, remove. |
-| `lorebook` | Reads the dump's `lore` rows. Adds an entry when one of its triggers appears in the last few messages; an entry without triggers is always added. |
+| `lorebook` | Reads the dump's `lore` rows. Adds an entry when one of its triggers appears in the last few messages; an entry without triggers is always added. Offers the `search_lore` tool. |
+| `tools` | The `roll_dice`, `get_variable` and `set_variable` tools. |
 | `embeddings` | Makes vectors with a backend (the server's `/embeddings` by default) and keeps an index of messages, summaries, characters and whatever other addons offer (the lorebook offers its entries, memories its notes). Tracks per item whether it is up to date, stale or missing, indexes in the background, and answers searches by meaning, also mixed with keywords. Does nothing until a model name is set. Page: Tools, Search index. |
 | `recall` | Off by default. Requires `embeddings`. Adds earlier messages of the chat that are close in meaning to the latest ones, from the index. |
 | `memories` | Requires `embeddings`. Writes short notes about the chat in the background with the background model (table `a_memories_notes`, text only), and adds the ones closest in meaning to the latest messages to the prompt, within a token budget. The notes are the `memory` source of the shared index, which holds their vectors; until the index has them (right after an upgrade) the notes are embedded when the prompt is built. Panel: list, write now, remove. |
@@ -68,6 +69,8 @@ call; chat keeps working.
   already queued or running is not added again.
 - `commands.register({ name, usage, help, bare, run })`: a slash command for the message box. `run(args, { threadId, pipe })` returns the
   text piped to the next command. `bare` lets it run with nothing after its name. A name the app already has is ignored.
+- `tools.register({ name, description, parameters, sideEffect, run })`: a tool the model can call in chats with tools on
+  (see below). `parameters` is a JSON schema, `run(args, { threadId, characterId, signal })` returns the result as text.
 - `ipc.handle(verb, fn)`: reachable from the UI as `api.addons.call(id, verb, args)`.
 - `services.provide(name, impl)` and `services.use(name)`: how one addon serves another with objects and methods.
   Look a service up when it is used, not at register time, because the providing addon may start later.
@@ -85,6 +88,17 @@ call; chat keeps working.
 - `llm.transcribe(model, audio, mime)` and `llm.synthesize(model, voice, text)`: `/audio/transcriptions` and `/audio/speech` of the configured server.
 - `migrate(statements)`: SQL for addon-owned tables named `a_<id>_*`, applied once per list position.
 - `notify.threadChanged(threadId)`: tells the open chat to reload.
+
+## Tools
+
+A chat with tools on sends the registered tools with its character and narrator replies (not `/gen`, not messages
+written for the user, not Continue) in the OpenAI `tools` format. The calls the model makes are run, the results are sent
+back and the reply goes on, for at most 5 rounds (8 calls each). Results are cut at 4000 characters and kept with that
+version of the message.
+
+The arguments come from the model, so `run` must check them. Set `sideEffect: true` for anything that changes data or
+reaches outside: the user is then asked before every call, and the call is refused when nobody can be asked. A thrown
+error goes back to the model as the result. The text-completion mode cannot use tools.
 
 ## Manifest
 

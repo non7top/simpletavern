@@ -91,6 +91,18 @@ export interface AddonCommand extends CommandInfo {
   run: (args: string, info: { threadId: number; pipe: string }) => string | void | Promise<string | void>;
 }
 
+export interface ToolSpec {
+  // Letters, digits, _ and -, at most 64. A name that is already taken is ignored.
+  name: string;
+  description: string;
+  // JSON schema of the arguments object.
+  parameters: Record<string, unknown>;
+  // Changes something, so the user is asked before each call.
+  sideEffect?: boolean;
+  // The arguments come from the model: check them. What is returned or thrown goes back to the model.
+  run: (args: Record<string, unknown>, info: { threadId: number; characterId: number; signal: AbortSignal }) => string | Promise<string>;
+}
+
 export interface AddonContext {
   id: string;
   store: Store;
@@ -130,6 +142,8 @@ export interface AddonContext {
   };
   // Slash commands for the message box. A name the app already has is ignored.
   commands: { register: (command: AddonCommand) => void };
+  // Offered to the model in chats that have tools turned on.
+  tools: { register: (tool: ToolSpec) => void };
   ipc: { handle: (verb: string, handler: (args: unknown) => unknown | Promise<unknown>) => void };
   notify: {
     threadChanged: (threadId: number) => void;

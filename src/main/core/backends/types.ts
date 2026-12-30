@@ -3,9 +3,25 @@ import type { InstructTemplate } from '../../../shared/instruct';
 import type { Sampler } from '../../../shared/sampler';
 import type { ModelInfo } from '../../../shared/types';
 
+export interface ToolCall {
+  id: string;
+  name: string;
+  // JSON text as the model wrote it.
+  arguments: string;
+}
+
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
 export interface ChatMsg {
-  role: 'system' | 'user' | 'assistant';
+  role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
+  // The calls an assistant message made, and the call a tool message answers.
+  toolCalls?: ToolCall[];
+  toolCallId?: string;
   // Data URLs, sent as image parts after the text.
   images?: string[];
 }
@@ -33,6 +49,9 @@ export interface ChatRequest {
   // Called with each piece of the reply as it arrives; chatOnce still returns the whole text.
   onText?: (text: string) => void;
   signal?: AbortSignal;
+  tools?: ToolDefinition[];
+  // 'none' keeps the definitions but asks for a plain answer.
+  toolChoice?: 'none';
 }
 
 // What the server said about a streamed reply besides its text.
@@ -43,6 +62,8 @@ export interface ChatMeta {
   completionTokens?: number;
   // Reasoning text the server streamed apart from the reply.
   reasoning?: string;
+  // Calls of the last streamed reply.
+  toolCalls?: ToolCall[];
 }
 
 export class LlmError extends Error {

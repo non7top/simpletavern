@@ -7,23 +7,26 @@ import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS, limitOr } from '../../shared/li
 import { memberIds, nextSpeaker, readGroup } from '../../shared/group';
 import { BACKENDS, cleanBackend, supportedSampler } from '../../shared/backends';
 import { mergeSamplers, samplerInfo } from '../../shared/sampler';
-import { GENERATION_KEY, type GenerationInfo, type PromptPart, readGeneration, tokensPerSecond, withParts, withPrompt, withReasoning } from '../../shared/generation';
+import { GENERATION_KEY, type GenerationInfo, type PromptPart, readGeneration, tokensPerSecond, withParts, withPrompt, withReasoning, withToolCalls } from '../../shared/generation';
 import type { Character, ContextUsage, Message, Settings, StreamEvent, Thread } from '../../shared/types';
 import { expandMacros, type MacroContext, readVariables } from '../../shared/macros';
 import { userNameFor } from '../../shared/names';
+import type { ToolRecord } from '../../shared/toolCalls';
 import type { ScriptRole } from '../../shared/regexScripts';
 import { applyScripts, hasScriptsFor } from './regexRun';
 import { fixTypes } from './rows';
+import type { ToolSpec } from '../addons/api';
 import type { AddonHost } from '../addons/host';
 import { captionImages } from './captions';
 import type { ContextInfo } from './context';
 import type { WriteFailures } from './failures';
-import { type ChatMeta, chatStream, stripThinking } from './llm';
+import { type ChatMeta, type ChatMsg, chatStream, stripThinking, wireTools } from './llm';
 import { assemblePrompt, type GenerationKind, stripSpeakerLabel } from './prompt';
 import type { SettingsService } from './settings';
 import type { Store } from './store';
 import { activeIndex, discardActiveVariant, startNewVariant, switchVariant } from './swipes';
 import { estimateTokens } from './tokens';
+import { MAX_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, runToolCall, type ToolConfirmer } from './tools';
 
 export interface ChatDeps {
   store: Store;
@@ -58,6 +61,7 @@ function replyBudget(character: Character, current: Settings, contextTokens: num
 
 const cutOffNote = (limit: number | undefined) =>
   `(The model used up ${limit ? `all ${limit} tokens of "Max tokens per message"` : 'the token limit of the server'} while thinking, so the reply was written again with thinking off. This is the thinking that was cut off.)`;
+const toolTokens = (tools: ToolSpec[]) => (tools.length ? estimateTokens(JSON.stringify(wireTools(tools))) : 0);
 const PLACEHOLDER = /<optional (?:writing )?instruction>/gi;
 const MENTION = /^@(.+?)#(\d+)(?=\s|$)\s*/;
 const IMAGE_TEMPERATURE = 0.6;
@@ -69,6 +73,7 @@ export class ChatService {
   private drawImage: ((messageId: number, prompt: string) => Promise<void>) | null = null;
   private imageInstruction: (() => Promise<string>) | null = null;
   private stopped = new Set<number>();
+  private confirmTool: ToolConfirmer | null = null;
   // Chats with a command line running, between its commands too.
   private scripting = new Set<number>();
 
@@ -89,6 +94,15 @@ export class ChatService {
 
   setImageInstruction(instruction: () => Promise<string>): void {
     this.imageInstruction = instruction;
+  }
+
+  // Without one, tools with side effects are refused.
+  setToolConfirmer(confirm: ToolConfirmer): void {
+    this.confirmTool = confirm;
+  }
+
+  private toolsFor(thread: Thread) {
+    return thread.tools === true ? this.deps.host.tools() : [];
   }
 
   private macrosFor(thread: Thread, speaker?: Character): MacroContext {
@@ -139,6 +153,7 @@ export class ChatService {
       responseTokens,
       kind: 'ai',
       instruction: '',
+      reservedTokens: context.config().mode === 'text' ? 0 : toolTokens(this.toolsFor(thread)),
     });
     const lastPromptTokens = [...messages].reverse().map((message) => readGeneration(message.customData)?.promptTokens).find((value) => typeof value === 'number') ?? null;
     return {
@@ -560,6 +575,10 @@ export class ChatService {
     const contextTokens = await context.tokens(model);
     const { limit, responseTokens } = replyBudget(character, current, contextTokens);
     const sampler = supportedSampler(current.backend, mergeSamplers(current.sampler, character.sampler));
+    const tools = (kind === 'ai' || kind === 'narrator') && continueFrom === undefined ? this.toolsFor(thread) : [];
+    if (tools.length && context.config().mode === 'text') {
+      return fail(new Error('Tools are on for this chat, but the text-completion mode cannot use them. Turn tools off in Chat options, or use the chat mode in Settings.'));
+    }
 
     const controller = new AbortController();
     this.running.set(threadId, controller);
@@ -569,6 +588,10 @@ export class ChatService {
     let firstAt: number | null = null;
     let chunks = 0;
     const meta: ChatMeta = {};
+    const records: ToolRecord[] = [];
+    let rounds = 0;
+    // Completion tokens of the rounds that ended in tool calls; undefined once a server leaves one out.
+    let roundTokens: number | undefined = 0;
     // Chunks stand in for tokens while streaming; the exact count arrives with the server's usage report.
     const liveRate = (now: number) => (firstAt !== null && chunks > 1 && now - firstAt >= LIVE_RATE_MIN_MS ? ((chunks - 1) * 1000) / (now - firstAt) : null);
     const displayScripts = kind === 'image' ? [] : current.regexScripts;
@@ -583,7 +606,7 @@ export class ChatService {
       if (!force && now - lastEmit < EMIT_INTERVAL_MS) return;
       lastEmit = now;
       const text = kind === 'image' ? IMAGE_STATUS : written;
-      emit('stream', { threadId, messageId: targetId, text, shown: kind === 'image' ? undefined : shownFor(text), reasoning: meta.reasoning ?? '', tokensPerSecond: liveRate(now) } satisfies StreamEvent);
+      emit('stream', { threadId, messageId: targetId, text, shown: kind === 'image' ? undefined : shownFor(text), reasoning: meta.reasoning ?? '', tokensPerSecond: liveRate(now), ...(records.length ? { toolCalls: records } : {}) } satisfies StreamEvent);
     };
 
     let failure: unknown = null;
@@ -608,27 +631,83 @@ export class ChatService {
         instruction,
         imageInstruction: image?.instruction,
         continueText: continueFrom,
-        allowThinking: current.thinking !== 'off',
+        // A prefilled speaker label cannot be followed by tool calls.
+        allowThinking: current.thinking !== 'off' || tools.length > 0,
+        reservedTokens: toolTokens(tools),
       });
       usedIds = prompt.historyIds;
       usedBrief = prompt.brief;
       usedParts = prompt.parts;
       emitText(true);
       startedAt = Date.now();
-      const attempt = (reasoningEffort?: 'none') =>
-        chatStream(
-          context.config(),
-          { model, messages: prompt.messages, temperature: kind === 'image' ? IMAGE_TEMPERATURE : character.temperature, maxTokens: limit, sampler, stop: prompt.stop, reasoningEffort, onReasoning: () => emitText(false), signal: controller.signal },
-          (delta) => {
-            const now = Date.now();
-            firstAt ??= now;
-            chunks++;
-            written += delta;
-            emitText(false);
-          },
-          this.deps.fetchImpl,
-          meta,
-        );
+      // Kept across the retry below, so a tool never runs twice for one reply.
+      const convo: ChatMsg[] = [...prompt.messages];
+      const attempt = async (reasoningEffort?: 'none') => {
+        for (;;) {
+          const from = written.length;
+          const gap = rounds > 0 && written ? '\n\n' : '';
+          let part = '';
+          meta.finishReason = null;
+          meta.completionTokens = undefined;
+          await chatStream(
+            context.config(),
+            {
+              model,
+              messages: convo,
+              temperature: kind === 'image' ? IMAGE_TEMPERATURE : character.temperature,
+              maxTokens: limit,
+              sampler,
+              stop: prompt.stop,
+              reasoningEffort,
+              onReasoning: () => emitText(false),
+              signal: controller.signal,
+              ...(tools.length ? { tools, toolChoice: rounds >= MAX_TOOL_ROUNDS ? ('none' as const) : undefined } : {}),
+            },
+            (delta) => {
+              const now = Date.now();
+              firstAt ??= now;
+              chunks++;
+              written += part ? delta : gap + delta;
+              part += delta;
+              emitText(false);
+            },
+            this.deps.fetchImpl,
+            meta,
+          );
+          if (!tools.length) return;
+          const calls = meta.toolCalls ?? [];
+          // Thinking written inline would otherwise end up in the middle of the reply.
+          const inline = rounds > 0 || calls.length ? /^\s*<think>([\s\S]*?)<\/think>\s*/i.exec(part) : null;
+          if (inline) {
+            meta.reasoning = (meta.reasoning ?? '') + inline[1];
+            part = part.slice(inline[0].length);
+            written = written.slice(0, from) + (part ? gap + part : '');
+          }
+          // Calls cut off by the length limit have broken arguments.
+          if (!calls.length || rounds >= MAX_TOOL_ROUNDS || meta.finishReason === 'length' || controller.signal.aborted) return;
+          rounds++;
+          roundTokens = roundTokens === undefined || meta.completionTokens === undefined ? undefined : roundTokens + meta.completionTokens;
+          const numbered = calls.map((call, index) => ({ ...call, id: call.id || `call_${rounds}_${index}` }));
+          convo.push({ role: 'assistant', content: part, toolCalls: numbered });
+          const pausedAt = Date.now();
+          for (const [index, call] of numbered.entries()) {
+            if (controller.signal.aborted) return;
+            if (index >= MAX_CALLS_PER_ROUND) {
+              convo.push({ role: 'tool', toolCallId: call.id, content: 'Not run: too many calls at once.' });
+              continue;
+            }
+            const record = await runToolCall(host, tools, call, { threadId, characterId: character.id, chatName: thread.name, signal: controller.signal, confirm: this.confirmTool });
+            records.push(record);
+            convo.push({ role: 'tool', toolCallId: call.id, content: record.result });
+            emitText(true);
+          }
+          if (controller.signal.aborted) return;
+          // The speed is about writing, not about waiting for tools and dialogs.
+          const paused = Date.now() - pausedAt;
+          startedAt += paused;
+          if (firstAt !== null) firstAt += paused;
+        }
+      };
       await attempt(current.thinking === 'off' ? 'none' : undefined);
       // A reasoning model can spend the whole token budget thinking and send no reply; try once more without thinking.
       if (!stripThinking(written) && meta.finishReason === 'length' && (meta.reasoning?.length ?? 0) > 0 && current.thinking !== 'off' && !controller.signal.aborted) {
@@ -637,7 +716,6 @@ export class ChatService {
         chunks = 0;
         firstAt = null;
         meta.reasoning = '';
-        meta.finishReason = null;
         startedAt = Date.now();
         await attempt('none');
       }
@@ -663,17 +741,20 @@ export class ChatService {
       throw new Error(`The model had nothing to add to this message (finish reason: ${meta.finishReason ?? 'none'}).`);
     }
     if (!text) {
-      const keepThought = thought !== '';
+      // A tool that ran may have changed something, so its record stays with the empty message.
+      const keepThought = thought !== '' || records.length > 0;
       if (keepThought) {
         const saved = store.getMessage(targetId);
         if (saved) {
           saved.customData = withReasoning(saved.customData, saved.variants.length, activeIndex(saved), thought);
+          if (records.length) saved.customData = withToolCalls(saved.customData, saved.variants.length, activeIndex(saved), records);
           fixTypes(saved);
           store.saveMessage(saved);
         }
       }
       if (failure) return fail(failure, !keepThought);
       if (!controller.signal.aborted) {
+        if (rounds >= MAX_TOOL_ROUNDS && meta.toolCalls) return fail(new Error(`The model kept asking for tools after ${MAX_TOOL_ROUNDS} rounds and wrote no reply.`), !keepThought);
         const thinking = (meta.reasoning?.length ?? 0) > 0 && meta.finishReason === 'length';
         const used = limit ? ` The model used all ${limit} tokens thinking.` : ' The model ran into the length limit of the server while thinking.';
         const hint = !thinking ? ' Try again.' : current.thinking === 'off' ? `${used} Thinking is off in Settings but this model kept going. Raise "Max tokens per message".` : `${used} Raise "Max tokens per message" or turn thinking off in Settings.`;
@@ -684,7 +765,8 @@ export class ChatService {
       return;
     }
     const finishedAt = Date.now();
-    const completionTokens = meta.completionTokens ?? estimateTokens(written);
+    const reported = meta.completionTokens === undefined || roundTokens === undefined ? undefined : roundTokens + meta.completionTokens;
+    const completionTokens = reported ?? estimateTokens(written);
     const firstTokenMs = firstAt === null ? null : firstAt - startedAt;
     const totalMs = finishedAt - startedAt;
     const info: GenerationInfo = {
@@ -695,7 +777,7 @@ export class ChatService {
       sampler: samplerInfo(sampler),
       promptTokens: meta.promptTokens ?? null,
       completionTokens,
-      tokensEstimated: meta.completionTokens === undefined,
+      tokensEstimated: reported === undefined,
       firstTokenMs,
       totalMs,
       tokensPerSecond: tokensPerSecond(completionTokens, firstTokenMs, totalMs),
@@ -709,6 +791,7 @@ export class ChatService {
       const withThought = withReasoning(data, saved.variants.length, activeIndex(saved), thought);
       const withBrief = usedBrief ? withPrompt(withThought, saved.variants.length, activeIndex(saved), usedBrief) : withThought;
       saved.customData = withParts(withBrief, saved.variants.length, activeIndex(saved), usedParts);
+      if (records.length) saved.customData = withToolCalls(saved.customData, saved.variants.length, activeIndex(saved), records);
       saved.message = text;
       saved.messageIdsUsed = usedIds;
       fixTypes(saved);

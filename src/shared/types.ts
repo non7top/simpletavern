@@ -1,3 +1,4 @@
+import type { ToolRecord } from './toolCalls';
 import type { Appearance, Theme } from './appearance';
 import type { QuickReplySet } from './quickReplies';
 import type { AuthorsNote } from './authorsNote';
@@ -371,6 +372,8 @@ export interface StreamEvent {
   reasoning: string;
   // Tokens per second so far; null until enough has arrived to measure.
   tokensPerSecond: number | null;
+  // Tools run so far for this reply.
+  toolCalls?: ToolRecord[];
 }
 
 export type NewCharacter = Partial<Omit<Character, 'id'>> & { name: string };
@@ -487,6 +490,7 @@ export interface SimpletavernApi {
     setPersonaId: (id: number, personaId: string) => Promise<void>;
     // An empty name goes back to the layout in Settings.
     setPromptPreset: (id: number, name: string) => Promise<void>;
+    setTools: (id: number, on: boolean) => Promise<void>;
     setGroup: (id: number, group: GroupConfig) => Promise<void>;
     exportReplay: (id: number) => Promise<string | null>;
     search: (query: string) => Promise<MessageSearch>;

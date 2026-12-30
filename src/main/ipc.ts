@@ -203,6 +203,22 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     emit('thread-changed', message.threadId);
   };
   chat.setImageDrawer(drawImage);
+  chat.setToolConfirmer(async (request, signal) => {
+    const win = deps.window();
+    if (!win || win.isDestroyed()) return false;
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question',
+      title: 'Allow a tool?',
+      message: `The model wants to use "${request.tool}" in the chat "${request.chatName}".`,
+      detail: `${request.description}\n\n${request.arguments}`,
+      buttons: ['Deny', 'Allow'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      signal,
+    });
+    return response === 1 && !signal.aborted;
+  });
   chat.setImageInstruction(async () => {
     const config = settings.get();
     let recommended: ResolvedImageStyle = 'natural';
@@ -646,6 +662,13 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     const name = settings.get().promptPresets[asked] ? asked : '';
     const { promptPreset: _old, ...rest } = thread;
     write(`thread:${thread.id}`, 'Saving the prompt preset of a chat', () => store.saveThread((name ? { ...rest, promptPreset: name } : rest) as typeof thread));
+    emit('thread-changed', thread.id);
+  });
+  handle('threads:set-tools', (id, on) => {
+    const thread = store.getThread(num(id));
+    if (!thread) throw new Error('Thread not found');
+    const { tools: _old, ...rest } = thread;
+    write(`thread:${thread.id}`, 'Saving the tool setting of a chat', () => store.saveThread((on === true ? { ...rest, tools: true } : rest) as typeof thread));
     emit('thread-changed', thread.id);
   });
   handle('threads:set-authors-note', (id, raw) => {

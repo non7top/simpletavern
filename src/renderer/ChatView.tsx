@@ -233,6 +233,7 @@ export default function ChatView({ thread, character, characters, settings, onSe
                 message={message}
                 text={stream?.messageId === message.id ? (stream.shown ?? stream.text) : (message.shown ?? message.message)}
                 liveReasoning={stream?.messageId === message.id ? stream.reasoning : ''}
+                liveTools={stream?.messageId === message.id ? stream.toolCalls : undefined}
                 speaker={speakerFor(message)}
                 characterName={characterName}
                 userName={userName}

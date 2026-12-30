@@ -193,3 +193,18 @@ export function rankEntries(entries: LoreEntry[], messages: string[], context: R
     .sort((a, b) => (a.item.entry.options.order ?? DEFAULT_ORDER) - (b.item.entry.options.order ?? DEFAULT_ORDER) || a.position - b.position)
     .map(({ item }) => item.entry);
 }
+
+// For a lookup by the model: entries whose triggers are in the query, then entries that hold the most of its words.
+export function searchEntries(entries: LoreEntry[], query: string): LoreEntry[] {
+  const words = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [])];
+  return entries
+    .filter((entry) => !entry.options.disabled)
+    .map((entry) => {
+      const text = entry.text.toLowerCase();
+      const triggered = entry.triggers.filter((trigger) => triggerMatches(trigger, query, entry.options)).length;
+      return { entry, triggered, found: words.filter((word) => text.includes(word)).length };
+    })
+    .filter((scored) => scored.triggered || scored.found)
+    .sort((a, b) => b.triggered - a.triggered || b.found - a.found)
+    .map((scored) => scored.entry);
+}
