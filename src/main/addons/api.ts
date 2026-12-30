@@ -56,6 +56,9 @@ export interface GenerationEvent {
   responseTokens: number;
 }
 
+// Thrown by `beforeGenerate` when writing the reply would be wrong; the reply is dropped and the message shows. Other errors are only logged.
+export class StopReply extends Error {}
+
 export interface AddonHooks {
   promptSections?(context: PromptContext): PromptSection[] | Promise<PromptSection[]>;
   // Runs before the context fit, in addon order; drop or rewrite messages here.
@@ -65,6 +68,8 @@ export interface AddonHooks {
   // Runs once before a reply is written, not when the context is only counted. The place for slow or outside work.
   beforeGenerate?(event: Pick<GenerationEvent, 'threadId' | 'messageId'>): void | Promise<void>;
   afterGenerate?(event: GenerationEvent): void | Promise<void>;
+  // Text to show in place of a stored message, or null to show it as it is. Called for every listed message, so it must be quick.
+  displayText?(message: Message): string | null;
 }
 
 export interface JobSpec {

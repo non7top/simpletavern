@@ -1,10 +1,11 @@
-import type { AddonError, AddonInfo, JobInfo, Settings } from '../../shared/types';
+import type { AddonError, AddonInfo, JobInfo, Message, Settings } from '../../shared/types';
 import type { ContextInfo } from '../core/context';
 import type { CommandInfo } from '../../shared/commands';
 import { inTransaction } from '../core/db';
 import { type ChatMsg, chatOnce, embed, synthesize, transcribe } from '../core/llm';
 import type { SettingsService } from '../core/settings';
 import type { Store } from '../core/store';
+import { StopReply } from './api';
 import type {
   AddonCommand,
   AddonContext,
@@ -266,9 +267,28 @@ export class AddonHost {
   }
 
   async beforeGenerate(event: Pick<GenerationEvent, 'threadId' | 'messageId'>): Promise<void> {
+    let stop: StopReply | null = null;
     await this.each('beforeGenerate', async (hooks) => {
-      await hooks.beforeGenerate?.(event);
+      try {
+        await hooks.beforeGenerate?.(event);
+      } catch (error) {
+        if (error instanceof StopReply) stop = error;
+        throw error;
+      }
     });
+    if (stop) throw stop;
+  }
+
+  displayText(message: Message): string | null {
+    for (const [id, addon] of this.active) {
+      try {
+        const text = addon.hooks.displayText?.(message) ?? null;
+        if (text !== null) return text;
+      } catch (error) {
+        this.fail(id, 'displayText', error);
+      }
+    }
+    return null;
   }
 
   async afterGenerate(event: GenerationEvent): Promise<void> {

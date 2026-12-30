@@ -690,7 +690,11 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     const scripts = settings.get().regexScripts;
     if (!thread) return listed;
     const main = store.getCharacter(thread.characterId);
-    return withDisplayText(scripts, listed, thread.characterId, { char: main?.name ?? '', user: userNameFor(thread, main ?? null, settings.get().userName), variables: readVariables(thread) });
+    const scripted = withDisplayText(scripts, listed, thread.characterId, { char: main?.name ?? '', user: userNameFor(thread, main ?? null, settings.get().userName), variables: readVariables(thread) });
+    return scripted.map((message) => {
+      const shown = host.displayText(message);
+      return shown === null ? message : { ...message, shown };
+    });
   });
   handle('regex:test', (rawScript, sample) => {
     const script = cleanScript(rawScript, 'test');
