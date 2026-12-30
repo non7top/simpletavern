@@ -128,6 +128,8 @@ html.hide-images [style*="background-image"] { background-image: none !important
 .chat { display: flex; flex-direction: column; height: 100%; }
 .chat-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
 .chat-head-buttons { display: flex; gap: 8px; }
+.ambient-music { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ambient-music input[type='range'] { width: 8rem; padding: 0; }
 .replay-models { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; max-height: 220px; overflow-y: auto; }
 .replay-controls { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
 .replay-controls input[type='number'] { width: 4rem; }

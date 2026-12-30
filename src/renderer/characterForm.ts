@@ -8,6 +8,7 @@ import {
 import { formatTags, parseTags } from '../shared/characterLibrary';
 import { formatInitialMessages, parseInitialMessages } from '../shared/initialMessages';
 import type { AiGenerationNotes, Avatar, Character, Persona, Shortcut } from '../shared/types';
+import { musicEntries, musicValue } from './music';
 import { sceneUrl } from './scene';
 
 export interface CharacterForm {
@@ -79,7 +80,7 @@ export function toForm(character: Partial<Character> | null): CharacterForm {
     initial: formatInitialMessages(c.initialMessages ?? []),
     messageStyle: text(c.messageWrapperStyle),
     background: sceneUrl(c.scene?.background),
-    music: sceneUrl(c.scene?.music),
+    music: musicEntries(c.scene?.music).join('\n'),
     imagePrefix: text(c.imagePromptPrefix),
     imageSuffix: text(c.imagePromptSuffix),
     imageTriggers: text(c.imagePromptTriggers),
@@ -176,7 +177,7 @@ export function applyForm(base: Partial<Character>, form: CharacterForm): Partia
     generalWritingInstructions: form.writing,
     initialMessages: parseInitialMessages(form.initial),
     messageWrapperStyle: form.messageStyle,
-    scene: { ...scene, background: urlObject(scene.background, form.background), music: urlObject(scene.music, form.music) },
+    scene: { ...scene, background: urlObject(scene.background, form.background), music: musicValue(scene.music, form.music) },
     imagePromptPrefix: form.imagePrefix,
     imagePromptSuffix: form.imageSuffix,
     imagePromptTriggers: form.imageTriggers,
