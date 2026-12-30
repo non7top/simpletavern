@@ -862,3 +862,47 @@ describe('regex scripts in a chat', () => {
     expect(store.listMessages(1).at(-1)?.message).toBe('Hello *waves*.');
   });
 });
+
+describe('command scripts', () => {
+  it('loops and branches with the chat variables, and shows the last quiet result', async () => {
+    const { chat, store } = setup(() => sseBody('x'));
+    expect(await chat.send(1, '/setvar n 0 | /while {{getvar::n}} < 3 {: /echo {{incvar::n}} :}')).toEqual(['1', '2', '3']);
+    expect(store.getThread(1)?.variables).toEqual({ n: '3' });
+    expect(await chat.send(1, '/if {{getvar::n}} == 3 {: /getvar n :}')).toEqual(['3']);
+    expect(chat.isGenerating(1)).toBe(false);
+  });
+
+  it('runs nothing when a block has a mistake', async () => {
+    const { chat, store } = setup(() => sseBody('x'));
+    const before = store.listMessages(1).length;
+    await expect(chat.send(1, '/sendas name=G hi | /if 1 {: /nope x :}')).rejects.toThrow(/Unknown command \/nope/);
+    expect(store.listMessages(1)).toHaveLength(before);
+  });
+
+  it('is ended by Stop while it waits for nothing', async () => {
+    const { chat, store } = setup(() => sseBody('x'));
+    const before = store.listMessages(1).length;
+    const running = chat.send(1, '/times 100 {: /sendas name=G hi :}');
+    setImmediate(() => chat.stop(1));
+    await running;
+    expect(store.listMessages(1).length).toBeLessThan(before + 100);
+    expect(chat.isGenerating(1)).toBe(false);
+  });
+
+  it('is ended by Stop during a reply in a loop', async () => {
+    const running: { stop?: () => void } = {};
+    const { chat, requests } = setup(() => {
+      running.stop?.();
+      return sseBody('a');
+    });
+    running.stop = () => chat.stop(1);
+    await chat.send(1, '/while 1 {: /trigger :}');
+    expect(requests).toHaveLength(1);
+  });
+
+  it('refuses a variable grown inside a macro', async () => {
+    const { chat, store } = setup(() => sseBody('x'));
+    await expect(chat.send(1, `/setvar v ${'x'.repeat(1000)} | /while 1 {: /echo {{setvar::v::{{getvar::v}}{{getvar::v}}}} :}`)).rejects.toThrow(/grew over/);
+    expect((store.getThread(1)?.variables as Record<string, string> | undefined)?.v.length).toBeLessThanOrEqual(200_000);
+  });
+});
