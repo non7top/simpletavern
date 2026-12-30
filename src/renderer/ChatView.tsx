@@ -12,6 +12,7 @@ import { Slot } from './slots';
 import { checkpointsOf } from '../shared/checkpoints';
 import { memberIds, readGroup } from '../shared/group';
 import { userNameFor } from '../shared/names';
+import { quickRepliesFor } from '../shared/quickReplies';
 import { withLibraryPersona } from '../shared/personas';
 import { imageStatus } from './images';
 import { backgroundImageStyle } from './scene';
@@ -146,6 +147,7 @@ export default function ChatView({ thread, character, characters, settings, onSe
   const shortcuts = useMemo(() => thread.shortcutButtons ?? [], [thread.shortcutButtons]);
   const group = useMemo(() => readGroup(thread), [thread]);
   const lastId = messages.at(-1)?.id;
+  const quickReplies = useMemo(() => quickRepliesFor(settings.quickReplies ?? [], [thread.characterId, ...memberIds(thread)]), [settings.quickReplies, thread]);
   const status = imageStatus(messages, busy && stream ? { messageId: stream.messageId, text: stream.text } : null);
 
   return (
@@ -262,6 +264,10 @@ export default function ChatView({ thread, character, characters, settings, onSe
           <Composer
             threadId={thread.id}
             shortcuts={shortcuts}
+            quickReplies={quickReplies}
+            hotkeys={settings.hotkeys ?? {}}
+            onContinue={() => void run(() => api.chat.continueMessage(thread.id))}
+            onRetry={() => void run(() => api.chat.regenerate(thread.id, 'retry'))}
             characterName={characterName}
             userName={userName}
             placeholder={character?.messageInputPlaceholder}

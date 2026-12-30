@@ -1,4 +1,5 @@
 import type { Appearance, Theme } from './appearance';
+import type { QuickReplySet } from './quickReplies';
 import type { AuthorsNote } from './authorsNote';
 import type { GroupConfig } from './group';
 import type { ImagePromptStyle } from './imageStyles';
@@ -224,6 +225,9 @@ export interface Checkpoint {
 }
 
 export interface Settings {
+  quickReplies: QuickReplySet[];
+  // Changes to the default keys, by action id.
+  hotkeys: Record<string, string>;
   appearance: Appearance;
   baseUrl: string;
   apiKey: string;

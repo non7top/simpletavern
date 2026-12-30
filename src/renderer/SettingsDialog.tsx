@@ -10,6 +10,7 @@ import AddonPage, { hasAddonPage } from './settings/AddonPage';
 import { ADDON_LIMITS, limitsOf } from './settings/addonLimits';
 import AddonsPage from './settings/AddonsPage';
 import AppearancePage from './settings/AppearancePage';
+import CommandsPage from './settings/CommandsPage';
 import ConnectionPage from './settings/ConnectionPage';
 import GeneralPage from './settings/GeneralPage';
 import ImagesPage from './settings/ImagesPage';
@@ -36,6 +37,7 @@ const CORE_PAGES = [
   { id: 'prompt', label: 'Prompt' },
   { id: 'personas', label: 'Personas' },
   { id: 'regex', label: 'Regex' },
+  { id: 'commands', label: 'Commands' },
   { id: 'images', label: 'Images' },
   { id: 'limits', label: 'Limits' },
   { id: 'addons', label: 'Addons' },
@@ -81,6 +83,8 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
         ...readLimits(CORE_LIMIT_FIELDS, coreLimits),
         addonSettings,
         appearance: draft.appearance,
+        quickReplies: draft.quickReplies,
+        hotkeys: draft.hotkeys,
         baseUrl: draft.baseUrl,
         apiKey: draft.apiKey,
         model: draft.model,
@@ -158,6 +162,7 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
             {current === 'prompt' && <PromptPage layout={draft.promptLayout ?? EMPTY_LAYOUT} presets={draft.promptPresets ?? {}} onLayout={(next) => set('promptLayout', next)} onPresets={(next) => set('promptPresets', next)} />}
             {current === 'personas' && <PersonasPage personas={draft.personas ?? []} defaultId={draft.defaultPersonaId ?? ''} locks={draft.personaByCharacter ?? {}} onChange={(next) => setDraft((old) => ({ ...old, ...next }))} />}
             {current === 'regex' && <RegexPage scripts={draft.regexScripts ?? []} onScripts={(next) => set('regexScripts', next)} />}
+            {current === 'commands' && <CommandsPage sets={draft.quickReplies ?? []} hotkeys={draft.hotkeys ?? {}} onSets={(next) => set('quickReplies', next)} onHotkeys={(next) => set('hotkeys', next)} />}
             {current === 'images' && <ImagesPage draft={draft} set={set} setDraft={setDraft} persist={persist} />}
             {current === 'limits' && <LimitsPage draft={draft} set={set} values={coreLimits} onChange={(key, value) => setCoreLimits((all) => ({ ...all, [key]: value }))} />}
             {current === 'addons' && <AddonsPage onChanged={onAddonsChanged} onOpen={(id) => setPage(`addon:${id}`)} />}

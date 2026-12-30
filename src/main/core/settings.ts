@@ -1,6 +1,8 @@
 import { cleanAppearance, DEFAULT_APPEARANCE } from '../../shared/appearance';
 import { CORE_LIMIT_DEFAULTS } from '../../shared/limits';
 import { cleanTemplate, DEFAULT_INSTRUCT_PRESET, INSTRUCT_PRESETS } from '../../shared/instruct';
+import { cleanHotkeys } from '../../shared/hotkeys';
+import { cleanQuickReplies } from '../../shared/quickReplies';
 import { cleanLibrary } from '../../shared/personas';
 import { cleanProfiles } from '../../shared/profiles';
 import { cleanScripts } from '../../shared/regexScripts';
@@ -35,6 +37,8 @@ export const DEFAULT_SETTINGS: Settings = {
   ignoreCharacterLimits: true,
   hideImages: false,
   appearance: DEFAULT_APPEARANCE,
+  quickReplies: [],
+  hotkeys: {},
   ...CORE_LIMIT_DEFAULTS,
   addonsEnabled: {},
   addonSettings: {},
@@ -85,6 +89,8 @@ export class SettingsService {
         : cleanLibrary({ personas: patch.personas ?? current.personas, defaultPersonaId: patch.defaultPersonaId ?? current.defaultPersonaId, personaByCharacter: patch.personaByCharacter ?? current.personaByCharacter })),
       regexScripts: patch.regexScripts === undefined ? current.regexScripts : cleanScripts(patch.regexScripts),
       appearance: patch.appearance === undefined ? current.appearance : cleanAppearance(patch.appearance),
+      quickReplies: patch.quickReplies === undefined ? current.quickReplies : cleanQuickReplies(patch.quickReplies),
+      hotkeys: patch.hotkeys === undefined ? current.hotkeys : cleanHotkeys(patch.hotkeys),
       addonsEnabled: { ...current.addonsEnabled, ...patch.addonsEnabled },
       addonSettings: { ...current.addonSettings, ...patch.addonSettings },
     };
