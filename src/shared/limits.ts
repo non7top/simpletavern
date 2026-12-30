@@ -32,6 +32,8 @@ export const WEBSEARCH_LIMIT_DEFAULTS = { maxResults: 5, maxTokens: 800 };
 
 export const TRANSLATE_LIMIT_DEFAULTS = { maxTokens: 4000 };
 
+export const OBJECTIVE_LIMIT_DEFAULTS = { maxTasks: 8, checkMessages: 6, planTokens: 2000, checkTokens: 1000 };
+
 export const LOOKUP_LIMIT_DEFAULTS = { sourceShownChars: 200000, sourceSentChars: 100000, entryTokens: 16000 };
 
 export interface LimitField {
@@ -97,6 +99,13 @@ export const WEBSEARCH_LIMIT_FIELDS: LimitField[] = [
 
 export const TRANSLATE_LIMIT_FIELDS: LimitField[] = [
   { key: 'maxTokens', label: 'Tokens for a translation by the model', hint: 'Thinking counts too.', min: 64, max: 100000, step: 64 },
+];
+
+export const OBJECTIVE_LIMIT_FIELDS: LimitField[] = [
+  { key: 'maxTasks', label: 'Tasks a goal is split into', hint: 'At most this many.', min: 1, max: 30, step: 1 },
+  { key: 'checkMessages', label: 'Newest messages read to check a task', hint: 'What the model sees when it decides whether the task is done.', min: 1, max: 50, step: 1 },
+  { key: 'planTokens', label: 'Tokens for splitting a goal', hint: 'Thinking counts too.', min: 64, max: 100000, step: 64 },
+  { key: 'checkTokens', label: 'Tokens for checking a task', hint: 'Thinking counts too.', min: 16, max: 100000, step: 16 },
 ];
 
 export const LOOKUP_LIMIT_FIELDS: LimitField[] = [
