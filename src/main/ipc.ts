@@ -36,6 +36,7 @@ import { applyGroup, cleanGroup } from '../shared/group';
 import { applyChatPersona } from '../shared/chatPersona';
 import { checkpointsOf } from '../shared/checkpoints';
 import { cleanTags } from '../shared/characterLibrary';
+import { attachmentsOf, newAttachments, withAttachments } from '../shared/attachments';
 import { readVariables } from '../shared/macros';
 import { userNameFor } from '../shared/names';
 import { NO_PERSONA, withLibraryPersona } from '../shared/personas';
@@ -726,9 +727,24 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
     write(`message-swipe:${messageId}`, 'Switching a reply version', () => chat.swipe(messageId, num(direction) < 0 ? -1 : 1));
   });
 
-  handle('chat:send', (threadId, text) => {
+  handle('messages:attachment', (id, index, action) => {
+    const message = store.getMessage(num(id));
+    if (!message) throw new Error('Message not found');
+    const at = num(index);
+    write(`message-attachment:${message.id}`, 'Changing an attached image', () => {
+      const current = store.getMessage(message.id);
+      if (!current) return;
+      const list = attachmentsOf(current.customData);
+      const changed = action === 'remove' ? list.filter((_, position) => position !== at) : list.map((item, position) => (position === at ? { ...item, hidden: action === 'hide' } : item));
+      current.customData = withAttachments(current.customData, changed);
+      store.saveMessage(current);
+    });
+    emit('thread-changed', message.threadId);
+  });
+
+  handle('chat:send', (threadId, text, images) => {
     writable();
-    return chat.send(num(threadId), str(text));
+    return chat.send(num(threadId), str(text), false, newAttachments(images));
   });
   handle('chat:regenerate', (threadId, mode) => {
     writable();

@@ -10,6 +10,7 @@ import ProfileSwitch from './ProfileSwitch';
 import ReplayDialog from './ReplayDialog';
 import { Slot } from './slots';
 import { checkpointsOf } from '../shared/checkpoints';
+import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS, limitOr } from '../shared/limits';
 import { memberIds, readGroup } from '../shared/group';
 import { userNameFor } from '../shared/names';
 import { quickRepliesFor } from '../shared/quickReplies';
@@ -80,7 +81,7 @@ export default function ChatView({ thread, character, characters, settings, onSe
     return () => {
       current = false;
     };
-  }, [thread.id, version, busy, settings.model, settings.contextTokens, settings.unlimitedReplyReserve, settings.ignoreCharacterLimits]);
+  }, [thread.id, version, busy, settings.model, settings.contextTokens, settings.unlimitedReplyReserve, settings.ignoreCharacterLimits, settings.imageAttachMode, settings.imageAttachTokens]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll on new content
   useEffect(() => {
@@ -252,6 +253,7 @@ export default function ChatView({ thread, character, characters, settings, onSe
                 onKeepImage={(id, prompt, kept) => void api.images.keep(id, prompt, kept).catch((error) => onNotice(errorText(error)))}
                 onRemoveImage={(id, prompt) => void api.images.remove(id, prompt).catch((error) => onNotice(errorText(error)))}
                 onSaveImage={(id, prompt) => void api.images.save(id, prompt).catch((error) => onNotice(errorText(error)))}
+                onAttachment={(id, index, action) => void api.messages.attachment(id, index, action).catch((error) => onNotice(errorText(error)))}
               />
             ))}
           </div>
@@ -272,9 +274,11 @@ export default function ChatView({ thread, character, characters, settings, onSe
             userName={userName}
             placeholder={character?.messageInputPlaceholder}
             busy={busy}
-            onSend={(text) =>
+            imageMaxSide={thread.withoutUser === true && thread.withoutCharacter === true ? undefined : limitOr(settings.imageAttachMaxSide, CORE_LIMIT_DEFAULTS.imageAttachMaxSide, CORE_LIMIT_FIELDS[2])}
+            onNotice={onNotice}
+            onSend={(text, images) =>
               run(async () => {
-                const shown = (await api.chat.send(thread.id, text)).join('\n');
+                const shown = (await api.chat.send(thread.id, text, images)).join('\n');
                 // A long result, such as /help, would not fit the notice.
                 if (shown.includes('\n') || shown.length > 200) setCommandOutput(shown);
                 else if (shown) onNotice(shown);

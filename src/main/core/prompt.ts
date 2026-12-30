@@ -11,6 +11,8 @@ import { withoutThoughts } from '../../shared/thoughts';
 import { withLibraryPersona } from '../../shared/personas';
 import { rewriteMessages } from './regexRun';
 import { estimateTokens } from './tokens';
+import { attachmentsOf, captionText } from '../../shared/attachments';
+import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS, limitOr } from '../../shared/limits';
 
 export type GenerationKind = 'ai' | 'user' | 'narrator' | 'image';
 
@@ -65,20 +67,26 @@ function speakerName(message: Message, characters: Map<number, Character>, userN
 }
 
 // `transcript` keeps every message as plain text; the speaker is in `name`, because the caller prints the names itself.
-export function toHistory(input: Pick<PromptInput, 'messages' | 'characters' | 'thread'> & { speakerId?: number; transcript?: boolean }, userName: string): HistoryMessage[] {
+// With `imageTokens` set the attached pictures go along; without it their captions stand in for them.
+export function toHistory(input: Pick<PromptInput, 'messages' | 'characters' | 'thread'> & { speakerId?: number; transcript?: boolean; captioned?: boolean; imageTokens?: number }, userName: string): HistoryMessage[] {
   const speakerId = input.speakerId ?? input.thread.characterId;
   const history: HistoryMessage[] = [];
   for (const message of input.messages) {
     if (message.hiddenFrom?.includes('ai')) continue;
     const isUser = message.characterId === -1;
     const guest = !isUser && message.characterId !== -2 && message.characterId !== speakerId;
-    const text = guest ? withoutThoughts((message.message ?? '').trim()) : (message.message ?? '').trim();
-    if (!text) continue;
+    const attached = attachmentsOf(message.customData).filter((attachment) => !attachment.hidden);
+    const images = input.imageTokens === undefined ? [] : attached.map((attachment) => attachment.dataUrl);
+    const captions = input.imageTokens === undefined ? attached.filter((attachment) => input.captioned || attachment.caption).map((attachment) => captionText(attachment.caption)) : [];
+    const own = guest ? withoutThoughts((message.message ?? '').trim()) : (message.message ?? '').trim();
+    const text = [own, ...captions].filter(Boolean).join('\n');
+    if (!text && !images.length) continue;
     const name = speakerName(message, input.characters, userName);
     const role = message.characterId === -2 ? 'system' : isUser ? 'user' : 'assistant';
     const otherCharacter = !input.transcript && guest;
     const content = otherCharacter ? `${name}: ${text}` : text;
-    history.push({ id: message.id, order: message.order, role, content, characterId: message.characterId, name, tokens: estimateTokens(content) });
+    const tokens = estimateTokens(content) + images.length * (input.imageTokens ?? 0);
+    history.push({ id: message.id, order: message.order, role, content, characterId: message.characterId, name, tokens, ...(images.length ? { images } : {}) });
   }
   return history;
 }
@@ -221,7 +229,8 @@ export async function assemblePrompt(host: AddonHost, given: PromptInput): Promi
     .sort(bySectionOrder)
     .map((section) => ({ text: section.text.trim(), depth: section.position === 'atDepth' ? Math.max(0, Math.floor(section.depth ?? 1)) : 1 }));
   const noteTexts = notes.map((note) => note.text);
-  const transformed = await host.transformHistory(context, toHistory({ ...input, speakerId: character.id, transcript }, userName));
+  const imageTokens = settings.imageAttachMode === 'caption' ? undefined : limitOr(settings.imageAttachTokens, CORE_LIMIT_DEFAULTS.imageAttachTokens, CORE_LIMIT_FIELDS[3]);
+  const transformed = await host.transformHistory(context, toHistory({ ...input, speakerId: character.id, transcript, captioned: true, imageTokens }, userName));
   // A prompt that ends on the character's own message makes some models stop at once with no text.
   const needsUserTurn = transformed.at(-1)?.role !== 'user';
   const task = transcript ? transcriptTask(input.kind, userName, character.name, input.instruction, input.imageInstruction ?? NATURAL_INSTRUCTION) : '';
@@ -257,11 +266,18 @@ export async function assemblePrompt(host: AddonHost, given: PromptInput): Promi
   const messages: ChatMsg[] = [];
   if (systemOut) messages.push({ role: 'system', content: systemOut });
   if (transcript) {
-    const chat = history.map((message) => `[[${message.name}]]: ${names(message.content)}`).join('\n\n');
-    messages.push({ role: 'user', content: ['Chat so far:', chat || '(nothing has been said yet)', '---', ...notesOut.map((note) => note.text), taskOut].join('\n\n') });
+    // The whole chat is one message here, so the pictures go with it and the text says where each belongs.
+    const images: string[] = [];
+    const chat = history
+      .map((message) => {
+        const marks = (message.images ?? []).map((image) => `[image ${images.push(image)}]`);
+        return `[[${message.name}]]: ${[names(message.content), ...marks].filter(Boolean).join(' ')}`;
+      })
+      .join('\n\n');
+    messages.push({ role: 'user', content: ['Chat so far:', chat || '(nothing has been said yet)', '---', ...notesOut.map((note) => note.text), taskOut].join('\n\n'), ...(images.length ? { images } : {}) });
     if (prefilled) messages.push({ role: 'assistant', content: names(continueText ? `${prefill} ${continueText}` : prefill) });
   } else {
-    const body: ChatMsg[] = history.map((message) => ({ role: message.role, content: names(message.content) }));
+    const body: ChatMsg[] = history.map((message) => ({ role: message.role, content: names(message.content), ...(message.images ? { images: message.images } : {}) }));
     messages.push(...insertNotes(body, notesOut));
     if (continueText) messages.push({ role: 'assistant', content: names(continueText) });
     else if (tailOut) messages.push({ role: 'system', content: tailOut });

@@ -1,3 +1,4 @@
+import { type Attachment, withAttachments } from '../../shared/attachments';
 import { commandHelp, type CommandInfo, CORE_COMMANDS, type ParsedCommand, parseCommands } from '../../shared/commands';
 import { IMAGE_STATUS, imagePromptsIn, imageTagsFrom, parseImageCommand } from '../../shared/imagePrompt';
 import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
@@ -12,6 +13,7 @@ import type { ScriptRole } from '../../shared/regexScripts';
 import { applyScripts, hasScriptsFor } from './regexRun';
 import { fixTypes } from './rows';
 import type { AddonHost } from '../addons/host';
+import { captionImages } from './captions';
 import type { ContextInfo } from './context';
 import type { WriteFailures } from './failures';
 import { type ChatMeta, chatStream, stripThinking } from './llm';
@@ -160,7 +162,7 @@ export class ChatService {
 
   // Plain text is the user's message followed by a reply. A line starting with a command runs it, and the ones piped after it.
   // Returns the text the commands want shown.
-  async send(threadId: number, rawText: string, fromAutoReply = false): Promise<string[]> {
+  async send(threadId: number, rawText: string, fromAutoReply = false, images: Attachment[] = []): Promise<string[]> {
     const { store, emit } = this.deps;
     const thread = store.getThread(threadId);
     if (!thread) throw new Error('Thread not found');
@@ -168,7 +170,12 @@ export class ChatService {
     this.stopped.delete(threadId);
     const stripped = rawText.replace(PLACEHOLDER, '');
     const commands = parseCommands(stripped, this.commandList());
-    if (commands) return this.runCommands(threadId, commands, fromAutoReply);
+    if (commands) {
+      if (images.length) throw new Error('Images go with a plain message, not with a command');
+      return this.runCommands(threadId, commands, fromAutoReply);
+    }
+    if (images.length && thread.withoutUser === true && thread.withoutCharacter === true) throw new Error('This chat has no user, so images cannot be attached');
+    const attached = images.length ? { customData: withAttachments({}, images) } : {};
 
     const text = stripped.trim();
     let kind: GenerationKind = 'ai';
@@ -179,11 +186,11 @@ export class ChatService {
       // The narrator answers. With no user either, the text is only an instruction, as after /nar.
       kind = 'narrator';
       if (thread.withoutUser === true) instruction = text;
-      else if (text) store.insertMessage(threadId, { characterId: -1, message: this.rewrite('input', text, 'user', thread) });
+      else if (text || images.length) store.insertMessage(threadId, { characterId: -1, message: this.rewrite('input', text, 'user', thread), ...attached });
       target = store.insertMessage(threadId, { characterId: -2, message: '', name: 'Narrator', instruction: instruction || null });
     } else {
       const typed = text ? this.rewrite('input', text, 'user', thread) : '';
-      if (typed) store.insertMessage(threadId, { characterId: -1, message: typed });
+      if (typed || images.length) store.insertMessage(threadId, { characterId: -1, message: typed, ...attached });
       const replier = this.speakerFor(threadId, true, false);
       if (replier === null) {
         emit('thread-changed', threadId);
@@ -365,6 +372,7 @@ export class ChatService {
     let written = '';
     try {
       const characters = new Map(store.allCharacters().map((candidate) => [candidate.id, candidate]));
+      await this.captionAttached(store.listMessages(threadId), model, controller.signal);
       const prompt = await assemblePrompt(host, { character, thread, characters, messages: store.listMessages(threadId), settings: current, contextTokens, responseTokens, kind: 'ai', instruction });
       await chatStream(
         context.config(),
@@ -380,6 +388,14 @@ export class ChatService {
       this.running.delete(threadId);
     }
     return stripSpeakerLabel(stripThinking(written));
+  }
+
+  private async captionAttached(messages: Message[], mainModel: string, signal: AbortSignal): Promise<void> {
+    const { store, settings, context, fetchImpl } = this.deps;
+    const current = settings.get();
+    if (current.imageAttachMode !== 'caption') return;
+    const maxTokens = limitOr(current.imageCaptionTokens, CORE_LIMIT_DEFAULTS.imageCaptionTokens, CORE_LIMIT_FIELDS[4]);
+    await captionImages(store, messages, context.config(), { model: current.backgroundModel || mainModel, maxTokens, reasoningEffort: current.thinking === 'off' ? 'none' : undefined, signal }, fetchImpl);
   }
 
   // The member who writes next by the chat's turn order, or null when nobody does.
@@ -559,6 +575,7 @@ export class ChatService {
     try {
       const characters = new Map(store.allCharacters().map((candidate) => [candidate.id, candidate]));
       await host.beforeGenerate({ threadId, messageId: targetId });
+      await this.captionAttached(store.listMessages(threadId).filter((message) => message.order < target.order), model, controller.signal);
       const history = store.listMessages(threadId).filter((message) => message.order < target.order && message.id !== targetId);
       const prompt = await assemblePrompt(host, {
         character,

@@ -19,6 +19,8 @@ export interface HistoryMessage {
   id: number;
   order: number;
   role: 'user' | 'assistant' | 'system';
+  // Attached pictures to send with this message, as data URLs.
+  images?: string[];
   content: string;
   characterId: number;
   name: string;

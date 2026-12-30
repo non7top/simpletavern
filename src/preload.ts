@@ -69,6 +69,7 @@ const api: SimpletavernApi = {
     edit: call('messages:edit'),
     delete: call('messages:delete'),
     swipe: call('messages:swipe'),
+    attachment: call('messages:attachment'),
   },
   chat: {
     send: call('chat:send'),

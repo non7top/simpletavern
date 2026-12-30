@@ -36,6 +36,7 @@ export const DEFAULT_SETTINGS: Settings = {
   imagePromptCustom: '',
   ignoreCharacterLimits: true,
   hideImages: false,
+  imageAttachMode: 'send',
   appearance: DEFAULT_APPEARANCE,
   quickReplies: [],
   hotkeys: {},

@@ -4,6 +4,11 @@ export const CORE_LIMIT_DEFAULTS = {
   unlimitedReplyReserve: 2048,
   // Tokens the model may use to write the prompt for a character picture.
   imagePromptTokens: 4000,
+  // An attached image with a longer side is scaled down to this many pixels.
+  imageAttachMaxSide: 1536,
+  // Counted per attached image sent to the model, when fitting the chat into the context.
+  imageAttachTokens: 1000,
+  imageCaptionTokens: 1024,
 };
 
 export const SUMMARY_LIMIT_DEFAULTS = {
@@ -39,6 +44,9 @@ export interface LimitField {
 export const CORE_LIMIT_FIELDS: LimitField[] = [
   { key: 'unlimitedReplyReserve', label: 'Reply space for characters with no token limit', hint: 'Context kept free for the reply, at most a quarter of the context size. Only used when "Max tokens per message" is -1.', min: 256, max: 100000, step: 256 },
   { key: 'imagePromptTokens', label: 'Tokens for a character picture prompt', hint: 'Thinking counts too. Raise it if a reasoning model runs out before writing the prompt.', min: 128, max: 100000, step: 128 },
+  { key: 'imageAttachMaxSide', label: 'Longest side of an attached image, in pixels', hint: 'A larger picture is scaled down when you attach it.', min: 256, max: 4096, step: 64 },
+  { key: 'imageAttachTokens', label: 'Tokens counted for an attached image', hint: 'An estimate, used to fit the chat into the context when images are sent to the model. The real cost depends on the model.', min: 64, max: 20000, step: 64 },
+  { key: 'imageCaptionTokens', label: 'Tokens for an image caption', hint: 'Thinking counts too.', min: 64, max: 100000, step: 64 },
 ];
 
 export const SUMMARY_LIMIT_FIELDS: LimitField[] = [
