@@ -55,6 +55,9 @@ const api: SimpletavernApi = {
     setPromptPreset: call('threads:set-prompt-preset'),
     setGroup: call('threads:set-group'),
     exportReplay: call('threads:export-replay'),
+    search: call('threads:search'),
+    exportChat: call('threads:export-chat'),
+    importChat: call('threads:import-chat'),
     delete: call('threads:delete'),
   },
   regex: {

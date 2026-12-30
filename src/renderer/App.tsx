@@ -50,6 +50,8 @@ export default function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [loreLookup, setLoreLookup] = useState(false);
   const [indexOpen, setIndexOpen] = useState(false);
+  const [jumpTo, setJumpTo] = useState<number | null>(null);
+  const jumped = useCallback(() => setJumpTo(null), []);
 
   const [tab, setTab] = useState<Tab>(() => {
     const saved = localStorage.getItem('sidebarTab');
@@ -224,10 +226,24 @@ export default function App() {
             setEditor(id);
             openTab('characters');
           }}
-          onSelectThread={(id, owner) => {
+          onSelectThread={(id, owner, messageId) => {
             setCharacterId(owner);
             setThreadId(id);
+            setJumpTo(messageId ?? null);
           }}
+          onImportChat={(id) =>
+            void api.threads
+              .importChat(id)
+              .then(async (imported) => {
+                if (!imported) return;
+                await loadThreads();
+                await loadCharacters();
+                setCharacterId(imported.characterId);
+                setThreadId(imported.id);
+                say(`Imported ${imported.name}.`);
+              })
+              .catch((error) => say(errorText(error)))
+          }
           onCharactersDeleted={(ids) => {
             if (characterId !== null && ids.includes(characterId)) {
               setCharacterId(null);
@@ -287,7 +303,7 @@ export default function App() {
               onGoToChats={editor === 'new' ? undefined : () => goToChats(editor)}
             />
           ) : thread ? (
-            <ChatView key={thread.id} thread={thread} character={character} characters={charactersById} settings={settings} onSettings={setSettings} refreshKey={refreshKey} onNotice={say} onBranched={(created) => void loadThreads().then(() => { setCharacterId(created.characterId); setThreadId(created.id); })} />
+            <ChatView key={thread.id} thread={thread} character={character} characters={charactersById} settings={settings} onSettings={setSettings} refreshKey={refreshKey} onNotice={say} jumpTo={jumpTo} onJumped={jumped} onBranched={(created) => void loadThreads().then(() => { setCharacterId(created.characterId); setThreadId(created.id); })} />
           ) : (
             <div className="welcome">
               <h1>simpletavern</h1>

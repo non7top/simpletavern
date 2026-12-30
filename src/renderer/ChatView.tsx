@@ -25,9 +25,12 @@ interface Props {
   refreshKey: number;
   onNotice: (text: string) => void;
   onBranched: (thread: Thread) => void;
+  // A message to scroll to, from a search; onJumped is called once it is shown.
+  jumpTo: number | null;
+  onJumped: () => void;
 }
 
-export default function ChatView({ thread, character, characters, settings, onSettings, refreshKey, onNotice, onBranched }: Props) {
+export default function ChatView({ thread, character, characters, settings, onSettings, refreshKey, onNotice, onBranched, jumpTo, onJumped }: Props) {
   const [messages, setMessages] = useState<ListedMessage[]>([]);
   const [busy, setBusy] = useState(false);
   const [stream, setStream] = useState<StreamEvent | null>(null);
@@ -81,6 +84,18 @@ export default function ChatView({ thread, character, characters, settings, onSe
     const element = scroller.current;
     if (element && stickToBottom.current) element.scrollTop = element.scrollHeight;
   }, [messages.length, stream?.text]);
+
+  // After the effect above, so the jump is not undone by following the newest message.
+  useEffect(() => {
+    if (jumpTo === null || !messages.some((message) => message.id === jumpTo)) return;
+    const element = scroller.current?.querySelector(`[data-message-id="${jumpTo}"]`);
+    if (!element) return;
+    stickToBottom.current = false;
+    element.scrollIntoView({ block: 'center' });
+    element.classList.add('found');
+    setTimeout(() => element.classList.remove('found'), 2500);
+    onJumped();
+  }, [jumpTo, messages, onJumped]);
 
   const run = async (action: () => Promise<void>): Promise<boolean> => {
     setBusy(true);
@@ -167,6 +182,18 @@ export default function ChatView({ thread, character, characters, settings, onSe
             }
           >
             Export replay
+          </button>
+          <button
+            type="button"
+            title="Save this chat as plain text, Markdown or a SillyTavern .jsonl file"
+            onClick={() =>
+              void api.threads
+                .exportChat(thread.id)
+                .then((file) => file && onNotice(`Chat saved to ${file}`))
+                .catch((error) => onNotice(errorText(error)))
+            }
+          >
+            Export chat
           </button>
           <button type="button" title="Write this chat again with other models and compare them" onClick={() => setReplaying(true)}>
             Replay
