@@ -5,6 +5,7 @@ import { IMAGE_STATUS, imagePromptsIn, imageTagsFrom, parseImageCommand } from '
 import { NATURAL_INSTRUCTION } from '../../shared/imageStyles';
 import { CORE_LIMIT_DEFAULTS, CORE_LIMIT_FIELDS, limitOr } from '../../shared/limits';
 import { memberIds, nextSpeaker, readGroup } from '../../shared/group';
+import { BACKENDS, cleanBackend, supportedSampler } from '../../shared/backends';
 import { mergeSamplers, samplerInfo } from '../../shared/sampler';
 import { GENERATION_KEY, type GenerationInfo, type PromptPart, readGeneration, tokensPerSecond, withParts, withPrompt, withReasoning } from '../../shared/generation';
 import type { Character, ContextUsage, Message, Settings, StreamEvent, Thread } from '../../shared/types';
@@ -558,7 +559,7 @@ export class ChatService {
     if (!model) return fail(new Error('No model selected. Open Settings and choose one, or load a model in the server.'));
     const contextTokens = await context.tokens(model);
     const { limit, responseTokens } = replyBudget(character, current, contextTokens);
-    const sampler = mergeSamplers(current.sampler, character.sampler);
+    const sampler = supportedSampler(current.backend, mergeSamplers(current.sampler, character.sampler));
 
     const controller = new AbortController();
     this.running.set(threadId, controller);
@@ -689,7 +690,7 @@ export class ChatService {
     const info: GenerationInfo = {
       model,
       responseModel: meta.model ?? null,
-      temperature: (kind === 'image' ? IMAGE_TEMPERATURE : character.temperature) ?? null,
+      temperature: BACKENDS[cleanBackend(current.backend)].temperature ? ((kind === 'image' ? IMAGE_TEMPERATURE : character.temperature) ?? null) : null,
       maxTokens: limit ?? -1,
       sampler: samplerInfo(sampler),
       promptTokens: meta.promptTokens ?? null,

@@ -87,6 +87,7 @@ export default function SettingsDialog({ settings, onClose, onSaved, onAddonsCha
         appearance: draft.appearance,
         quickReplies: draft.quickReplies,
         hotkeys: draft.hotkeys,
+        backend: draft.backend,
         baseUrl: draft.baseUrl,
         apiKey: draft.apiKey,
         model: draft.model,

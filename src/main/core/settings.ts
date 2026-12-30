@@ -1,3 +1,4 @@
+import { cleanBackend } from '../../shared/backends';
 import { cleanAppearance, DEFAULT_APPEARANCE } from '../../shared/appearance';
 import { CORE_LIMIT_DEFAULTS } from '../../shared/limits';
 import { cleanTemplate, DEFAULT_INSTRUCT_PRESET, INSTRUCT_PRESETS } from '../../shared/instruct';
@@ -12,6 +13,7 @@ import type { Settings } from '../../shared/types';
 import type { Store } from './store';
 
 export const DEFAULT_SETTINGS: Settings = {
+  backend: 'openai',
   baseUrl: 'http://localhost:1234/v1',
   apiKey: '',
   model: '',
@@ -69,6 +71,8 @@ export class SettingsService {
         return { ...DEFAULT_SETTINGS };
       }
       this.cache = { ...DEFAULT_SETTINGS, ...(saved ? (JSON.parse(saved) as Partial<Settings>) : {}) };
+      // Profiles saved before connection types must still switch the type.
+      this.cache.profiles = cleanProfiles(this.cache.profiles);
     }
     return this.cache;
   }
@@ -78,6 +82,7 @@ export class SettingsService {
     const next: Settings = {
       ...current,
       ...patch,
+      backend: patch.backend === undefined ? current.backend : cleanBackend(patch.backend),
       mode: patch.mode === undefined ? current.mode : patch.mode === 'text' ? 'text' : 'chat',
       instruct: patch.instruct === undefined ? current.instruct : cleanTemplate(patch.instruct),
       profiles: patch.profiles === undefined ? current.profiles : cleanProfiles(patch.profiles),

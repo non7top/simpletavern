@@ -13,7 +13,7 @@ import { Store } from './store';
 
 export interface ReplayOptions {
   model: string;
-  settings: Pick<Settings, 'baseUrl' | 'apiKey' | 'contextTokens' | 'thinking'> & Partial<Pick<Settings, 'mode' | 'instruct'>>;
+  settings: Pick<Settings, 'baseUrl' | 'apiKey' | 'contextTokens' | 'thinking'> & Partial<Pick<Settings, 'backend' | 'mode' | 'instruct'>>;
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
   onTurn?: (turn: ReplayTurn, index: number) => void;

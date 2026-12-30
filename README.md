@@ -4,6 +4,7 @@ A desktop chat app for local LLMs that opens Perchance AI character chat backups
 Dexie JSON dumps the Perchance page exports) and keeps going with them against an
 OpenAI-compatible local server such as LM Studio.
 
+- Connection types per profile: OpenAI compatible, Anthropic, Google Gemini, KoboldCpp and AI Horde (Settings, Model server).
 - Import a Perchance export (`.json` or `.json.gz`): characters, chats, messages with swipes.
 - Chat with streaming replies. `/ai`, `/user` and `/nar` write one message with an optional instruction.
 - Two composer buttons: Send, and Impersonate (the model writes your next message; typed text is the instruction). Right-click a button to make it the default. Enter runs the default, Ctrl+Enter the other one, Shift+Enter adds a line.

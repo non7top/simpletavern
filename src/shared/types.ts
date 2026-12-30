@@ -4,6 +4,7 @@ import type { AuthorsNote } from './authorsNote';
 import type { GroupConfig } from './group';
 import type { ImagePromptStyle } from './imageStyles';
 import type { InstructTemplate } from './instruct';
+import type { BackendType } from './backends';
 import type { ConnectionProfile } from './profiles';
 import type { PromptLayout } from './promptLayout';
 import type { LibraryPersona } from './personas';
@@ -229,6 +230,7 @@ export interface Settings {
   // Changes to the default keys, by action id.
   hotkeys: Record<string, string>;
   appearance: Appearance;
+  backend: BackendType;
   baseUrl: string;
   apiKey: string;
   model: string;

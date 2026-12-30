@@ -1,7 +1,9 @@
+import { type BackendType, cleanBackend } from './backends';
 import { cleanTemplate, type InstructTemplate } from './instruct';
 
 // The connection fields of Settings that a saved profile switches as one.
 export interface ConnectionProfile {
+  backend: BackendType;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -12,6 +14,7 @@ export interface ConnectionProfile {
 }
 
 interface ProfileSource {
+  backend?: BackendType;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -22,6 +25,7 @@ interface ProfileSource {
 }
 
 export const profileOf = (settings: ProfileSource): ConnectionProfile => ({
+  backend: cleanBackend(settings.backend),
   baseUrl: settings.baseUrl,
   apiKey: settings.apiKey,
   model: settings.model,
@@ -37,6 +41,7 @@ export function cleanProfile(value: unknown): ConnectionProfile {
   const source = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
   const tokens = typeof source.contextTokens === 'number' && Number.isFinite(source.contextTokens) && source.contextTokens >= 0 ? Math.floor(source.contextTokens) : 0;
   return {
+    backend: cleanBackend(source.backend),
     baseUrl: text(source.baseUrl),
     apiKey: text(source.apiKey),
     model: text(source.model),
