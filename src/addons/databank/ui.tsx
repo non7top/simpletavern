@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { SlotProps, UiRegistry } from '../../shared/addonUi';
 import { api, errorText } from '../../renderer/util';
 import type { DocumentInfo } from './index';
-import { type DocumentScope, MAX_DOCUMENT_CHARS } from './logic';
+import { type DocumentScope, isPdf, MAX_DOCUMENT_CHARS, MAX_PDF_BYTES } from './logic';
 
 const call = (verb: string, args?: unknown) => api.addons.call('databank', verb, args);
 
@@ -52,9 +52,11 @@ function Documents({ filter, targets, refreshKey, events }: { filter: { threadId
     run(async () => {
       const target = targets.find((entry) => entry.scope === scope) ?? targets[0];
       for (const file of files) {
-        // A character takes up to 4 bytes, so a bigger file cannot fit and is not read.
-        if (file.size > MAX_DOCUMENT_CHARS * 4) throw new Error(`${file.name} is too large.`);
-        await call('add', { scope: target.scope, ownerId: target.ownerId, name: file.name, text: await file.text() });
+        const pdf = isPdf(file.name);
+        // A character takes up to 4 bytes, so a bigger text file cannot fit and is not read.
+        if (file.size > (pdf ? MAX_PDF_BYTES : MAX_DOCUMENT_CHARS * 4)) throw new Error(`${file.name} is too large.`);
+        const content = pdf ? { data: new Uint8Array(await file.arrayBuffer()) } : { text: await file.text() };
+        await call('add', { scope: target.scope, ownerId: target.ownerId, name: file.name, ...content });
       }
     });
 
@@ -73,10 +75,10 @@ function Documents({ filter, targets, refreshKey, events }: { filter: { threadId
         </label>
       )}
       <label>
-        Add text files (txt, md)
+        Add files (txt, md, pdf)
         <input
           type="file"
-          accept=".txt,.md,.markdown,text/plain,text/markdown"
+          accept=".txt,.md,.markdown,.pdf,text/plain,text/markdown,application/pdf"
           multiple
           onChange={(event) => {
             const files = [...(event.target.files ?? [])];

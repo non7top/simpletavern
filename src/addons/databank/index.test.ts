@@ -5,7 +5,33 @@ import { DEFAULT_SETTINGS } from '../../main/core/settings';
 import { makeDumpJson, memoryStore } from '../../test/fixture';
 import { type EmbeddingService, embeddings } from '../embeddings';
 import { databank, type DocumentInfo } from './index';
-import { fitPassages, MAX_DOCUMENT_CHARS } from './logic';
+import { fitPassages, MAX_DOCUMENT_CHARS, MAX_PDF_BYTES, MAX_PDF_PAGES } from './logic';
+
+// One page per entry; an empty entry is a page without text, as in a scan.
+function makePdf(pages: string[]): Uint8Array {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, index) => `${4 + index * 2} 0 R`).join(' ')}] >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ...pages.flatMap((text, index) => {
+      const content = text ? `BT /F1 12 Tf 72 700 Td (${text}) Tj ET` : '';
+      return [
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + index * 2} 0 R >>`,
+        `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+      ];
+    }),
+  ];
+  let body = '%PDF-1.4\n';
+  const offsets = objects.map((object, index) => {
+    const offset = body.length;
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return `${String(offset).padStart(10, '0')} 00000 n \n`;
+  });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join('')}`;
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(body);
+}
 
 // The real index over a fake model: a vector says which of the words "dragon" and "tax" a text has.
 function setup() {
@@ -49,8 +75,9 @@ function setup() {
     return sections?.[0]?.text ?? '';
   };
   const add = (scope: string, ownerId: number, name: string, text: string) => call('add', { scope, ownerId, name, text });
+  const addPdf = (name: string, data: Uint8Array) => call('add', { scope: 'global', ownerId: 0, name, data }) as Promise<void>;
   const names = (args: object = {}) => (call('list', args) as { documents: DocumentInfo[] }).documents.map((document) => document.name);
-  return { store, call, add, ask, names, runJobs, first, second, service: services.get('embeddings') as EmbeddingService };
+  return { store, call, add, addPdf, ask, names, runJobs, first, second, service: services.get('embeddings') as EmbeddingService };
 }
 
 describe('databank addon', () => {
@@ -106,6 +133,24 @@ describe('databank addon', () => {
     expect(() => add('global', 0, 'a.txt', 'a\u0000b')).toThrow(/not a text file/);
     expect(() => add('global', 0, 'a.txt', 'a'.repeat(MAX_DOCUMENT_CHARS + 1))).toThrow(/longer than/);
     expect(() => add('chat', 4242, 'a.txt', 'text')).toThrow(/no longer exists/);
+  });
+
+  it('keeps the text of a PDF, page by page', async () => {
+    const { addPdf, call, ask, runJobs } = setup();
+    await addPdf('beasts.pdf', makePdf(['A dragon sleeps under the hill.', '', 'It wakes in spring.']));
+    await runJobs();
+    const [{ id }] = (call('list') as { documents: DocumentInfo[] }).documents;
+    expect(call('preview', { id })).toBe('A dragon sleeps under the hill.\n\nIt wakes in spring.');
+    expect(await ask('dragon')).toContain('[beasts.pdf]');
+  });
+
+  it('refuses a PDF that is a scan, damaged or over a limit', async () => {
+    const { addPdf, names } = setup();
+    await expect(addPdf('scan.pdf', makePdf(['']))).rejects.toThrow(/no text.*scan/);
+    await expect(addPdf('bad.pdf', new TextEncoder().encode('not a pdf'))).rejects.toThrow(/could not be read as a PDF/);
+    await expect(addPdf('big.pdf', new Uint8Array(MAX_PDF_BYTES + 1))).rejects.toThrow(/larger than 20 MB/);
+    await expect(addPdf('long.pdf', makePdf(Array(MAX_PDF_PAGES + 1).fill('x')))).rejects.toThrow(/more than 1000 pages/);
+    expect(names()).toEqual([]);
   });
 
   it('skips passages that pass the token budget', () => {

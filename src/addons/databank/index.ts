@@ -2,6 +2,7 @@ import type { AddonModule } from '../../main/addons/api';
 import { DATABANK_LIMIT_DEFAULTS, limitOr } from '../../shared/limits';
 import type { EmbeddingService } from '../embeddings';
 import { cleanDocument, type DocumentScope, fitPassages, formatPassages } from './logic';
+import { extractPdfText } from './pdf';
 
 export const DEFAULTS = { ...DATABANK_LIMIT_DEFAULTS };
 const QUERY_MESSAGES = 3;
@@ -34,7 +35,7 @@ export const databank: AddonModule = {
   manifest: {
     id: 'databank',
     name: 'Data Bank',
-    description: 'Attach text files to a chat, a character or everything. The parts closest in meaning to the latest messages are added to the prompt. Needs the Embeddings addon with a model name.',
+    description: 'Attach text and PDF files to a chat, a character or everything. The parts closest in meaning to the latest messages are added to the prompt. Needs the Embeddings addon with a model name.',
     version: '1.0.0',
     apiVersion: 1,
     defaultEnabled: true,
@@ -99,11 +100,17 @@ export const databank: AddonModule = {
         documents: rows.map((row): DocumentInfo => ({ ...row, disabled: row.disabled === 1, owner: ownerName(row.scope, row.ownerId) ?? '', indexed: indexed.get(String(row.id)) ?? 0 })),
       };
     });
-    context.ipc.handle('add', (args) => {
+    const add = (args: unknown) => {
       const document = cleanDocument(args);
       if (ownerName(document.scope, document.ownerId) === undefined) throw new Error(`That ${document.scope} no longer exists.`);
       db.prepare('INSERT INTO a_databank_documents (scope, owner_id, name, text, created_at) VALUES (?, ?, ?, ?, ?)').run(document.scope, document.ownerId, document.name, document.text, Date.now());
       sync(document.scope, document.ownerId);
+    };
+    context.ipc.handle('add', (args) => {
+      const { data, name } = (args ?? {}) as { data?: unknown; name?: unknown };
+      if (data === undefined) return add(args);
+      // The owner is looked up after reading, as it can be deleted meanwhile.
+      return extractPdfText(data, String(name ?? '')).then((text) => add({ ...(args as object), text }));
     });
     context.ipc.handle('preview', (args) => {
       const row = db.prepare('SELECT text FROM a_databank_documents WHERE id = ?').get(Number((args as { id: number }).id)) as { text: string } | undefined;
