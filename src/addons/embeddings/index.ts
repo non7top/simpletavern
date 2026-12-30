@@ -242,9 +242,14 @@ export const embeddings: AddonModule = {
       progress({ state: 'idle', done, total });
     };
 
+    // Work asked for while a pass runs: one chat stays one chat, anything more becomes a full pass.
+    const markDirty = (scope?: { chatId: number }) => {
+      dirty = !scope || dirty === 'all' || (dirty && dirty.chatId !== scope.chatId) ? 'all' : scope;
+    };
+
     const runSync = async (scope?: { chatId: number }): Promise<void> => {
       if (running) {
-        dirty = dirty === 'all' || !scope ? 'all' : scope;
+        markDirty(scope);
         return;
       }
       running = true;
@@ -265,6 +270,8 @@ export const embeddings: AddonModule = {
 
     const requestSync = (scope?: { chatId: number }) => {
       if (!settings().auto || !available()) return;
+      // The queue drops a job whose key is running, so hand the request to that pass.
+      if (running) return markDirty(scope);
       context.jobs.enqueue({ key: scope ? `sync:${scope.chatId}` : 'sync', label: 'Indexing', run: () => runSync(scope) });
     };
 
