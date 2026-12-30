@@ -7,9 +7,15 @@ export function sceneUrl(value: unknown): string {
 
 const IMAGE_URL = /^(https?:\/\/|data:image\/)/i;
 
-// Only images: a video background is stored and edited but not played.
+const VIDEO_URL = /^(data:video\/|https?:\/\/[^?#]*\.(mp4|webm|mov|m4v)(\?|#|$))/i;
+
+export function backgroundVideoUrl(value: unknown): string | undefined {
+  const url = sceneUrl(value);
+  return VIDEO_URL.test(url) ? url : undefined;
+}
+
 export function backgroundImageStyle(value: unknown): { backgroundImage: string; backgroundSize: string; backgroundPosition: string } | undefined {
   const url = sceneUrl(value);
-  if (!IMAGE_URL.test(url) || /\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(url)) return undefined;
+  if (!IMAGE_URL.test(url) || backgroundVideoUrl(url)) return undefined;
   return { backgroundImage: `url(${JSON.stringify(url)})`, backgroundSize: 'cover', backgroundPosition: 'center' };
 }

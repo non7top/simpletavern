@@ -6,6 +6,8 @@ export interface SlotProps {
   'settings.section': Record<string, never>;
   // A panel beside the chat for the open thread.
   'thread.panel': { threadId: number; refreshKey: number };
+  // A column beside the messages that is always there; render nothing when there is nothing to show.
+  'chat.side': { threadId: number; refreshKey: number };
   // A dialog opened from the Tools menu; threadId is null when no chat is open.
   'tools.dialog': { threadId: number | null; onClose: () => void };
   // The list under the Lore tab of the sidebar; filter is the text of the search box.

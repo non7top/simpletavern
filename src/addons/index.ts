@@ -2,6 +2,7 @@ import type { AddonModule } from '../main/addons/api';
 import { contextWindow } from './context-window';
 import { databank } from './databank';
 import { embeddings } from './embeddings';
+import { expressions } from './expressions';
 import { lookup } from './lookup';
 import { lorebook } from './lorebook';
 import { memories } from './memories';
@@ -14,4 +15,4 @@ import { translate } from './translate';
 import { websearch } from './websearch';
 
 // Base addons shipped with the app, in registration order.
-export const ADDONS: AddonModule[] = [contextWindow, embeddings, summaries, memories, recall, databank, lorebook, lookup, speech, websearch, translate, objective, tools];
+export const ADDONS: AddonModule[] = [contextWindow, embeddings, summaries, memories, recall, databank, lorebook, lookup, speech, websearch, translate, objective, tools, expressions];

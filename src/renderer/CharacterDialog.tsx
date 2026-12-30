@@ -384,7 +384,7 @@ export default function CharacterDialog({ characterId, inline = false, onGoToCha
           <input {...bind('messageStyle')} />
         </label>
         <label>
-          Chat background image URL (images only; a video URL is saved but not shown)
+          Chat background image or video URL (a video plays muted and repeats)
           <input {...bind('background')} placeholder="https://..." />
         </label>
         <label>

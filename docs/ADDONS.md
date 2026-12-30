@@ -21,6 +21,7 @@ JSON-friendly so that could be added later.
 | `websearch` | Off by default. Searches a SearXNG server or Brave Search when asked (`/search`, the Web button, or a trigger phrase in your message) and adds the top results to the prompt for that reply (table `a_websearch_searches`). Nothing is sent until a service is set. Panel: the searches of the chat and what was sent. |
 | `translate` | Off by default. Translates finished replies into the chosen language for display (`displayText`), keeping the stored text; older messages have a Translate button, and each translated one a Show original button. Optionally translates your message into the model's language before the reply, storing that and showing what you typed. Uses the background model or a LibreTranslate-compatible server (tables `a_translate_texts`, `a_translate_originals`). |
 | `objective` | Off by default. A goal per chat: the background model splits it into tasks, the current task goes into the prompt, and after each reply a job asks the model whether it is done (table `a_objective_chats`). A task ticked by a reply opens again when that reply is retried, swiped away or deleted. Panel: the goal and the tasks to edit, tick, reorder and remove. |
+| `expressions` | A picture per emotion for each character (table `a_expressions_images`, added in the character dialog), shown beside the chat for the newest reply. The background model names the emotion (table `a_expressions_picks`), or words in the reply do, without a call. Nothing happens for a character without pictures. |
 | `lookup` | Requires `lorebook`. A panel that searches Wikipedia and AniList for a title and writes lore entries from the chosen result into the chat's lorebook, using the model. Nothing is sent to those sites until you press Search. |
 
 The lorebook also uses the `embeddings` service, when it is available and "Entries added by
@@ -115,6 +116,7 @@ error goes back to the model as the result. The text-completion mode cannot use 
 
 - `message.actions`: buttons on each message. Props: `message`, `text` (as shown).
 - `character.fields`: fields in the character dialog. Prop: `characterId` (null until saved). Keep the value in the addon's own settings, keyed by id.
+- `chat.side`: a column beside the messages that needs no button to open. Props: `threadId`, `refreshKey`. Render nothing when there is nothing to show.
 - `composer.actions`: buttons by the send buttons. Props: `threadId`, `insertText(text)`.
 
 `registerUi(ui)` also gives the UI side the same two ways to reach others:
