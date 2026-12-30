@@ -22,6 +22,7 @@ const api: SimpletavernApi = {
   library: { path: call('library:path'), status: call('library:status'), choose: call('library:choose') },
   dump: { pick: call('dump:pick'), apply: call('dump:apply'), export: call('dump:export') },
   images: { generate: call('images:generate'), recommend: call('images:recommend'), keep: call('images:keep'), remove: call('images:remove'), save: call('images:save'), models: call('images:models'), test: call('images:test') },
+  themes: { list: call('themes:list'), save: call('themes:save'), openFolder: call('themes:open-folder') },
   replay: { run: call('replay:run'), stop: call('replay:stop'), saveReport: call('replay:save-report') },
   characters: {
     list: call('characters:list'),

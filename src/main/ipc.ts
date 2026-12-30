@@ -1,4 +1,4 @@
-import { type BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, nativeImage } from 'electron';
+import { type BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, nativeImage, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -16,6 +16,7 @@ import type {
 } from '../shared/types';
 import type { AddonHost } from './addons/host';
 import type { ChatService } from './core/chat';
+import { listThemes, saveTheme, themesDir } from './core/themes';
 import { exportChat, importChat, MAX_CHAT_FILE_BYTES, parseSillyTavernChat, searchMessages } from './core/chatFiles';
 import { generateCharacterDescription } from './core/characterDescription';
 import { generateCharacterImage } from './core/characterImage';
@@ -272,6 +273,18 @@ export function registerIpc(deps: IpcDeps): (channel: string, payload: unknown) 
   handle('library:path', () => deps.libraryPath);
   handle('library:status', () => deps.status());
   handle('library:choose', () => deps.chooseLibrary());
+
+  handle('themes:list', () => listThemes(deps.libraryPath));
+  handle('themes:save', (theme) => {
+    writable();
+    return saveTheme(deps.libraryPath, theme);
+  });
+  handle('themes:open-folder', async () => {
+    const dir = themesDir(deps.libraryPath);
+    if (!deps.status().readOnly) fs.mkdirSync(dir, { recursive: true });
+    const failure = await shell.openPath(dir);
+    if (failure) throw new Error(failure);
+  });
 
   handle('dump:pick', async (): Promise<DumpPreview | null> => {
     const win = deps.window();

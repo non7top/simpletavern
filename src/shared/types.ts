@@ -1,3 +1,4 @@
+import type { Appearance, Theme } from './appearance';
 import type { AuthorsNote } from './authorsNote';
 import type { GroupConfig } from './group';
 import type { ImagePromptStyle } from './imageStyles';
@@ -223,6 +224,7 @@ export interface Checkpoint {
 }
 
 export interface Settings {
+  appearance: Appearance;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -413,6 +415,12 @@ export interface SimpletavernApi {
     models: () => Promise<string[]>;
     test: () => Promise<ConnectionTest>;
   };
+  themes: {
+    // Theme files in the library folder.
+    list: () => Promise<Theme[]>;
+    save: (theme: Theme) => Promise<Theme>;
+    openFolder: () => Promise<void>;
+  };
   replay: {
     run: (request: { threadId: number; models: string[]; runs: number }) => Promise<ReplayResult>;
     stop: () => Promise<void>;
@@ -506,7 +514,7 @@ export interface SimpletavernApi {
     threadChanged: (callback: (threadId: number) => void) => () => void;
     libraryChanged: (callback: () => void) => () => void;
     replayTurn: (callback: (event: ReplayProgress) => void) => () => void;
-    menu: (callback: (command: 'import' | 'export' | 'settings' | 'lore-lookup' | 'index' | 'hide-images') => void) => () => void;
+    menu: (callback: (command: 'import' | 'export' | 'settings' | 'lore-lookup' | 'index' | 'reload-settings') => void) => () => void;
     jobs: (callback: (jobs: JobInfo[]) => void) => () => void;
     failures: (callback: (list: WriteFailure[]) => void) => () => void;
   };

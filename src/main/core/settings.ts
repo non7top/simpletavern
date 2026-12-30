@@ -1,3 +1,4 @@
+import { cleanAppearance, DEFAULT_APPEARANCE } from '../../shared/appearance';
 import { CORE_LIMIT_DEFAULTS } from '../../shared/limits';
 import { cleanTemplate, DEFAULT_INSTRUCT_PRESET, INSTRUCT_PRESETS } from '../../shared/instruct';
 import { cleanLibrary } from '../../shared/personas';
@@ -33,6 +34,7 @@ export const DEFAULT_SETTINGS: Settings = {
   imagePromptCustom: '',
   ignoreCharacterLimits: true,
   hideImages: false,
+  appearance: DEFAULT_APPEARANCE,
   ...CORE_LIMIT_DEFAULTS,
   addonsEnabled: {},
   addonSettings: {},
@@ -82,6 +84,7 @@ export class SettingsService {
         ? {}
         : cleanLibrary({ personas: patch.personas ?? current.personas, defaultPersonaId: patch.defaultPersonaId ?? current.defaultPersonaId, personaByCharacter: patch.personaByCharacter ?? current.personaByCharacter })),
       regexScripts: patch.regexScripts === undefined ? current.regexScripts : cleanScripts(patch.regexScripts),
+      appearance: patch.appearance === undefined ? current.appearance : cleanAppearance(patch.appearance),
       addonsEnabled: { ...current.addonsEnabled, ...patch.addonsEnabled },
       addonSettings: { ...current.addonSettings, ...patch.addonSettings },
     };
