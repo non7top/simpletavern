@@ -30,6 +30,8 @@ export const DATABANK_LIMIT_DEFAULTS = { maxChunks: 5, maxTokens: 1500, minSimil
 
 export const WEBSEARCH_LIMIT_DEFAULTS = { maxResults: 5, maxTokens: 800 };
 
+export const TRANSLATE_LIMIT_DEFAULTS = { maxTokens: 4000 };
+
 export const LOOKUP_LIMIT_DEFAULTS = { sourceShownChars: 200000, sourceSentChars: 100000, entryTokens: 16000 };
 
 export interface LimitField {
@@ -91,6 +93,10 @@ export const DATABANK_LIMIT_FIELDS: LimitField[] = [
 export const WEBSEARCH_LIMIT_FIELDS: LimitField[] = [
   { key: 'maxResults', label: 'Search results used', hint: 'The first results of the service.', min: 1, max: 20, step: 1 },
   { key: 'maxTokens', label: 'Tokens of search results added to a prompt', hint: 'Also limited to a quarter of the context size.', min: 100, max: 20000, step: 100 },
+];
+
+export const TRANSLATE_LIMIT_FIELDS: LimitField[] = [
+  { key: 'maxTokens', label: 'Tokens for a translation by the model', hint: 'Thinking counts too.', min: 64, max: 100000, step: 64 },
 ];
 
 export const LOOKUP_LIMIT_FIELDS: LimitField[] = [
