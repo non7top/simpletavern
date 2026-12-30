@@ -60,6 +60,8 @@ export interface AddonHooks {
   transformHistory?(context: PromptContext, history: HistoryMessage[]): HistoryMessage[] | Promise<HistoryMessage[]>;
   // The first enabled addon that provides this decides which messages fit the budget.
   contextFit?(context: PromptContext, history: HistoryMessage[], budgetTokens: number): HistoryMessage[] | Promise<HistoryMessage[]>;
+  // Runs once before a reply is written, not when the context is only counted. The place for slow or outside work.
+  beforeGenerate?(event: Pick<GenerationEvent, 'threadId' | 'messageId'>): void | Promise<void>;
   afterGenerate?(event: GenerationEvent): void | Promise<void>;
 }
 

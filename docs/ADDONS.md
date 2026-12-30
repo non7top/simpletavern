@@ -17,6 +17,7 @@ JSON-friendly so that could be added later.
 | `memories` | Requires `embeddings`. Writes short notes about the chat in the background with the background model (table `a_memories_notes`, text only), and adds the ones closest in meaning to the latest messages to the prompt, within a token budget. The notes are the `memory` source of the shared index, which holds their vectors; until the index has them (right after an upgrade) the notes are embedded when the prompt is built. Panel: list, write now, remove. |
 | `databank` | Requires `embeddings`. Text files (txt, md) attached to a chat, a character or all chats (table `a_databank_documents`). The documents are the `document` source of the shared index; the parts closest in meaning to the latest messages are added to the prompt, under their file names, within a token budget. Deleting a chat or character removes its documents. Panel beside the chat, the character dialog, and the addon's page in Settings. |
 | `speech` | Off by default. Reads replies aloud (button on each message, or every new reply) with the system voices or a text-to-speech server, with a voice per character and a narrator voice, skipping actions, thoughts, image prompts and HTML. A microphone button in the message box records speech and turns it into text with a speech-to-text server. Servers are used only when a model name is set. |
+| `websearch` | Off by default. Searches a SearXNG server or Brave Search when asked (`/search`, the Web button, or a trigger phrase in your message) and adds the top results to the prompt for that reply (table `a_websearch_searches`). Nothing is sent until a service is set. Panel: the searches of the chat and what was sent. |
 | `lookup` | Requires `lorebook`. A panel that searches Wikipedia and AniList for a title and writes lore entries from the chosen result into the chat's lorebook, using the model. Nothing is sent to those sites until you press Search. |
 
 The lorebook also uses the `embeddings` service, when it is available and "Entries added by
@@ -46,6 +47,8 @@ call; chat keeps working.
 - `transformHistory(context, history)`: drop or rewrite messages before the fit. Runs in addon order.
 - `contextFit(context, history, budgetTokens)`: choose which messages fit. The first enabled addon
   that provides it decides.
+- `beforeGenerate({ threadId, messageId })`: runs before a reply is written, and not when the context is only counted. For slow or
+  outside work whose result `promptSections` then adds.
 - `afterGenerate(event)`: runs after a reply is saved. Record what was used, queue jobs.
 
 ## Context

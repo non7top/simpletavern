@@ -257,8 +257,8 @@ export class ChatService {
         await this.continueMessage(threadId);
         return newest();
       case 'trigger': {
-        const mention = MENTION.exec(given);
-        if (given && !mention) throw new Error('/trigger takes @Name#id or nothing');
+        const mention = MENTION.exec(args);
+        if (args && !mention) throw new Error('/trigger takes @Name#id or nothing');
         if (mention && !store.getCharacter(Number(mention[2]))) throw new Error(`Unknown character ${mention[1]}#${mention[2]}`);
         const speaker = mention ? Number(mention[2]) : thread.withoutCharacter === true ? -2 : (this.speakerFor(threadId, true, true) ?? thread.characterId);
         const target = store.insertMessage(threadId, { characterId: speaker, message: '', name: speaker === -2 ? 'Narrator' : null });
@@ -558,6 +558,7 @@ export class ChatService {
     let cutOffThought = '';
     try {
       const characters = new Map(store.allCharacters().map((candidate) => [candidate.id, candidate]));
+      await host.beforeGenerate({ threadId, messageId: targetId });
       const history = store.listMessages(threadId).filter((message) => message.order < target.order && message.id !== targetId);
       const prompt = await assemblePrompt(host, {
         character,

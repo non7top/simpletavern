@@ -12,6 +12,8 @@ import {
   RECALL_LIMIT_FIELDS,
   SUMMARY_LIMIT_DEFAULTS,
   SUMMARY_LIMIT_FIELDS,
+  WEBSEARCH_LIMIT_DEFAULTS,
+  WEBSEARCH_LIMIT_FIELDS,
 } from '../../shared/limits';
 
 export interface AddonLimits {
@@ -27,6 +29,7 @@ export const ADDON_LIMITS: AddonLimits[] = [
   { addonId: 'recall', fields: RECALL_LIMIT_FIELDS, defaults: RECALL_LIMIT_DEFAULTS },
   { addonId: 'memories', fields: MEMORIES_LIMIT_FIELDS, defaults: MEMORIES_LIMIT_DEFAULTS },
   { addonId: 'databank', fields: DATABANK_LIMIT_FIELDS, defaults: DATABANK_LIMIT_DEFAULTS },
+  { addonId: 'websearch', fields: WEBSEARCH_LIMIT_FIELDS, defaults: WEBSEARCH_LIMIT_DEFAULTS },
   { addonId: 'lookup',fields: LOOKUP_LIMIT_FIELDS, defaults: LOOKUP_LIMIT_DEFAULTS },
 ];
 
