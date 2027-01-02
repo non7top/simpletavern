@@ -1,5 +1,63 @@
 # Changelog
 
+## [0.3.0](https://github.com/non7top/simpletavern/compare/v0.2.0...v0.3.0) (2027-01-02)
+
+
+### Features
+
+* **appearance:** themes, message layouts and custom CSS ([bbb23ad](https://github.com/non7top/simpletavern/commit/bbb23adbf1148b6266fd26eefa92c48c1b17ab53))
+* **appearance:** themes, message layouts, font and avatar options, and custom CSS ([1a37e96](https://github.com/non7top/simpletavern/commit/1a37e96f4c037db26a1064a5c54f35818c2ca921))
+* **chat:** attach images to messages and send or caption them ([e8c16ac](https://github.com/non7top/simpletavern/commit/e8c16acf3b627b9e57966db0473cf89106d6a452))
+* **chat:** attach images to messages and send or caption them ([9f8d961](https://github.com/non7top/simpletavern/commit/9f8d961c4fd891b8ca0cdbe53b97342176fa772f))
+* **chats:** search all messages, export and import chat files, and sort and filter the chat list ([31bf37f](https://github.com/non7top/simpletavern/commit/31bf37f99eccc419adb2dfc9de427064d5be7ca1))
+* **chats:** search, export, import, sort and filter chats ([7f54422](https://github.com/non7top/simpletavern/commit/7f5442296a7c99b8bb7197eac1f8bcb2ca8dca97))
+* **commands:** add blocks, /if, /while and /times to command lines ([a092a3f](https://github.com/non7top/simpletavern/commit/a092a3f471b926f600b245ca0b19754c2ef73645))
+* **commands:** add blocks, /if, /while and /times to command lines ([0ea1931](https://github.com/non7top/simpletavern/commit/0ea1931969592c730bc2878feff80033b988fba0))
+* **commands:** add more slash commands, pipes between them and commands from addons ([38b759b](https://github.com/non7top/simpletavern/commit/38b759bdc7748e28785d86326f730307e6c3447f))
+* **commands:** add quick reply sets and rebindable hotkeys ([1b823f4](https://github.com/non7top/simpletavern/commit/1b823f4d843da75f1fdb6c0fcce1edba300dc7d2))
+* **commands:** slash commands with pipes, quick reply sets and hotkeys ([c4d54be](https://github.com/non7top/simpletavern/commit/c4d54bee243b9875f276c578bb0aa80dffdaed6e))
+* **databank:** attach documents to a chat, a character or all chats ([4ccc7ac](https://github.com/non7top/simpletavern/commit/4ccc7ac3b9dc9d36150dd5cfc77fc933a6eed946))
+* **databank:** attach PDF files by their text layer ([f3569a9](https://github.com/non7top/simpletavern/commit/f3569a94939e0a910bb61db00cb52fe689a963eb))
+* **databank:** attach PDF files by their text layer ([e2e761d](https://github.com/non7top/simpletavern/commit/e2e761db0339003c9ef4e7dff3a27d0c047501ce))
+* **databank:** attach text files to a chat, a character or all chats and add the closest parts to the prompt ([de8b4d7](https://github.com/non7top/simpletavern/commit/de8b4d75d0e73bc4dd6d68161737482e3088cb2a))
+* **expressions:** show expression pictures for the newest reply and play video backgrounds ([7a2f995](https://github.com/non7top/simpletavern/commit/7a2f99522f17d4073ec1f39c3449e46c7ac91a3f))
+* **expressions:** show expression pictures for the newest reply and play video backgrounds ([1a62a70](https://github.com/non7top/simpletavern/commit/1a62a70000f59d4e1b1afb674164fce9f746ab83))
+* **import:** say in the import dialog that the text will be indexed in the background ([aeeb66f](https://github.com/non7top/simpletavern/commit/aeeb66faca33abb2d1da407ea94f34ee7cebcda4))
+* **llm:** add Anthropic, Gemini, KoboldCpp and AI Horde connection types ([601b5fe](https://github.com/non7top/simpletavern/commit/601b5fe4e2f264fd2fa183bd92732c1652ccdcf3))
+* **llm:** add Anthropic, Gemini, KoboldCpp and AI Horde connection types ([5849595](https://github.com/non7top/simpletavern/commit/58495958e5d7d628b2d15e9e3bc74a14e786f11a))
+* **memories:** keep the vectors of memory notes in the shared index ([83f8b44](https://github.com/non7top/simpletavern/commit/83f8b446af4178b2e69c3f022d9016805bb92962))
+* **memories:** keep the vectors of memory notes in the shared index ([961c33d](https://github.com/non7top/simpletavern/commit/961c33dfb99134820865697e3fa309ee213de25e))
+* **music:** play the character's scene music in its chats ([619cc7c](https://github.com/non7top/simpletavern/commit/619cc7c864570a797ef6a078fd4e3c7bf24cc83a))
+* **music:** play the character's scene music in its chats ([a05fe8d](https://github.com/non7top/simpletavern/commit/a05fe8d9aa6ed8275f5afd4dab134676bd58faf5))
+* **objective:** add a chat goal that is split into tasks and tracked ([8db5e2d](https://github.com/non7top/simpletavern/commit/8db5e2d29769c4a2e82ef7f6468ca3b946a3bf5d))
+* **objective:** add a chat goal that is split into tasks and tracked ([888c108](https://github.com/non7top/simpletavern/commit/888c10820fde65c978c7640304f757fbdd120929))
+* **prompt:** add main, scenario and post-history parts, rewording, roles and a per-reply part list ([2209b08](https://github.com/non7top/simpletavern/commit/2209b08dae51d716dba0d29e220172db1d32ad6a))
+* **prompt:** add main, scenario and post-history parts, rewording, roles and a per-reply part list ([578e76a](https://github.com/non7top/simpletavern/commit/578e76afcfb6c79b3620cd43856d71321197291a))
+* **prompt:** let parts move across the chat history and reword addon parts ([7401e42](https://github.com/non7top/simpletavern/commit/7401e4207bcb85564343bd67869929fc9bbff0f2))
+* **prompt:** let parts move across the chat history and reword addon parts ([2fada02](https://github.com/non7top/simpletavern/commit/2fada02973bd41d44002d5e830aa790123e11714))
+* **sampler:** add CFG scale, negative prompt, banned strings and word biases ([a26f01f](https://github.com/non7top/simpletavern/commit/a26f01f6ee98863a9b64f271ec96b9f2d088e6dc))
+* **sampler:** add CFG scale, negative prompt, banned strings and word biases ([41fe7c0](https://github.com/non7top/simpletavern/commit/41fe7c067ffc16f79a631a5d33d2319660f00c6d))
+* **tools:** let the model call tools offered by addons ([2f63a7b](https://github.com/non7top/simpletavern/commit/2f63a7b0a7aee550f4741180f09349363c070ad1))
+* **tools:** let the model call tools offered by addons ([3af2224](https://github.com/non7top/simpletavern/commit/3af2224178162bfdcdeffa4059ecf112a5849486))
+* **translate:** add a chat translation addon ([5f3dab8](https://github.com/non7top/simpletavern/commit/5f3dab860c4b5b47fea2f0fd7203a0ddf66b89e4))
+* **translate:** add a chat translation addon ([b9784a6](https://github.com/non7top/simpletavern/commit/b9784a6fbc3c219de8388630d01922e696605847))
+* **websearch:** add search results to the prompt on request ([a476388](https://github.com/non7top/simpletavern/commit/a47638866953628007b1c434fbc1525b9976d50a))
+* **websearch:** add search results to the prompt on request ([1daa8fd](https://github.com/non7top/simpletavern/commit/1daa8fd9dce1c660d659ddc666d082f50d2c084f))
+* **welcome:** add a default assistant and a first-run connection panel ([0cab29e](https://github.com/non7top/simpletavern/commit/0cab29eeb3418ff60f873679412ab63fa4718749))
+* **welcome:** add a default assistant and a first-run connection panel ([7aa974a](https://github.com/non7top/simpletavern/commit/7aa974a967c90e84561d0ec4f9efd96ad293fac6))
+
+
+### Bug Fixes
+
+* **context:** drop the note that memories are not part of the app ([048e87d](https://github.com/non7top/simpletavern/commit/048e87d1149275d8f917f78e002b172a9689c597))
+* **embeddings:** index what is added while a sync runs instead of dropping the request ([e9b41cf](https://github.com/non7top/simpletavern/commit/e9b41cf6f9971fb080e05886e169c1a66c239411))
+* **memories:** drop the notes of a deleted chat so a new chat with its id does not get them ([28e5805](https://github.com/non7top/simpletavern/commit/28e580575f89bcdffa24c0ec6878dc7622ce7612))
+
+
+### Dependencies
+
+* bump the development-minor-updates group with 7 updates ([e3f78b8](https://github.com/non7top/simpletavern/commit/e3f78b8df21f7ee6548a4aeb701faa0a8748faf6))
+
 ## [0.2.0](https://github.com/non7top/simpletavern/compare/v0.1.0...v0.2.0) (2026-12-16)
 
 
