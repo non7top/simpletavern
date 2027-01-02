@@ -81,9 +81,6 @@ export default function ContextDialog({ message, messages, nameOf, onClose }: Pr
           </>
         )}
 
-        <h3>Memories used</h3>
-        <p className="hint">No memories were used. Memories are not part of this app yet.</p>
-
         <h3>Lore entries used</h3>
         {loreIds.length === 0 && <p className="hint">No lore entries were used.</p>}
         {loreIds.length > 0 && lore === null && <p className="hint">{loreIds.length} lore entries were used (the lorebook addon is not available to show them).</p>}

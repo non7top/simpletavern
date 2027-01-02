@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { type CustomPart, EMPTY_LAYOUT, HISTORY_ID, KNOWN_PARTS, type PartPlace, type PartRole, partLabel, partPlace, type PromptLayout, shownOrder } from '../../shared/promptLayout';
+import { crossHistory, type CustomPart, EMPTY_LAYOUT, HISTORY_ID, KNOWN_PARTS, type PartPlace, type PartRole, partLabel, partPlace, type PromptLayout, shownOrder } from '../../shared/promptLayout';
 
 interface Props {
   layout: PromptLayout;
@@ -25,11 +25,12 @@ export default function PromptPage({ layout, onLayout, presets, onPresets }: Pro
   const system = order.filter((id) => partPlace(id, layout) === 'system');
   const later = order.filter((id) => partPlace(id, layout) === 'chat');
 
-  // A part only moves among the ones on its side of the chat history.
   const move = (id: string, step: -1 | 1) => {
     const at = order.indexOf(id);
     const to = at + step;
-    if (at < 0 || to < 0 || to >= order.length || partPlace(order[to], layout) !== partPlace(id, layout)) return;
+    if (at < 0) return;
+    // Past the end of its side is the chat history: the part goes over it.
+    if (to < 0 || to >= order.length || partPlace(order[to], layout) !== partPlace(id, layout)) return onLayout(crossHistory(layout, id));
     const next = [...order];
     [next[at], next[to]] = [next[to], next[at]];
     change({ order: next });
@@ -41,7 +42,7 @@ export default function PromptPage({ layout, onLayout, presets, onPresets }: Pro
   const addCustom = () => change({ custom: [...layout.custom, { id: `part${Date.now().toString(36)}`, label: 'My part', text: '', place: 'system', depth: 4 }] });
   const removeCustom = (id: string) => change({ custom: layout.custom.filter((part) => part.id !== id), order: layout.order.filter((entry) => entry !== `custom:${id}`), off: layout.off.filter((entry) => entry !== `custom:${id}`) });
 
-  const row = (id: string, index: number, group: string[]) => {
+  const row = (id: string, index: number, group: string[], side: 'system' | 'chat') => {
     const part = known.get(id);
     const mine = custom.get(id);
     const off = layout.off.includes(id);
@@ -54,10 +55,10 @@ export default function PromptPage({ layout, onLayout, presets, onPresets }: Pro
             <span>{label}</span>
           </label>
           {mine && <span className="hint">your part</span>}
-          <button type="button" className="btn-plain push-right" disabled={index === 0} onClick={() => move(id, -1)} aria-label={`Move up: ${label}`}>
+          <button type="button" className="btn-plain push-right" disabled={side === 'system' && index === 0} onClick={() => move(id, -1)} aria-label={`Move up: ${label}`}>
             Up
           </button>
-          <button type="button" className="btn-plain" disabled={index === group.length - 1} onClick={() => move(id, 1)} aria-label={`Move down: ${label}`}>
+          <button type="button" className="btn-plain" disabled={side === 'chat' && index === group.length - 1} onClick={() => move(id, 1)} aria-label={`Move down: ${label}`}>
             Down
           </button>
         </div>
@@ -121,19 +122,27 @@ export default function PromptPage({ layout, onLayout, presets, onPresets }: Pro
   return (
     <>
       <span className="hint">
-        The parts of the prompt, in the order they are sent: the system message, the chat, then the notes near the end of the chat. Turn a part off to leave it out, or move it. With nothing changed here the prompt is the same as before. A chat can use one of the
+        The parts of the prompt, in the order they are sent: the system message, the chat, then the notes near the end of the chat. Turn a part off to leave it out, or move it, also across the chat history. With nothing changed here the prompt is the same as before. A chat can use one of the
         saved presets instead, in its options. When you, the narrator or one of several characters is being written, the chat and the notes go in one message, so depth and role do not apply.
       </span>
       <strong>System message</strong>
-      {system.map(row)}
+      {system.map((id, index) => row(id, index, system, 'system'))}
       <div className="prompt-part" data-part={HISTORY_ID}>
-        <label className="check">
-          <input type="checkbox" checked={!layout.off.includes(HISTORY_ID)} onChange={(event) => toggle(HISTORY_ID, event.target.checked)} />
-          <span>Chat history</span>
-        </label>
+        <div className="row">
+          <label className="check">
+            <input type="checkbox" checked={!layout.off.includes(HISTORY_ID)} onChange={(event) => toggle(HISTORY_ID, event.target.checked)} />
+            <span>Chat history</span>
+          </label>
+          <button type="button" className="btn-plain push-right" disabled={system.length === 0} onClick={() => onLayout(crossHistory(layout, system[system.length - 1]))} aria-label="Move up: Chat history">
+            Up
+          </button>
+          <button type="button" className="btn-plain" disabled={later.length === 0} onClick={() => onLayout(crossHistory(layout, later[0]))} aria-label="Move down: Chat history">
+            Down
+          </button>
+        </div>
       </div>
       <strong>Among and after the chat messages</strong>
-      {later.map(row)}
+      {later.map((id, index) => row(id, index, later, 'chat'))}
       <div className="row">
         <button type="button" onClick={addCustom}>
           Add a part

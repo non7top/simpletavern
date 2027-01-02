@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyLayout, cleanLayout, defaultOrder, EMPTY_LAYOUT, type LayoutSection, partLabel, partPlace, sectionOrder, shownOrder } from './promptLayout';
+import { applyLayout, cleanLayout, crossHistory, defaultOrder, EMPTY_LAYOUT, type LayoutSection, partLabel, partPlace, sectionOrder, shownOrder } from './promptLayout';
 
 const section = (id: string, priority: number, text = id): LayoutSection => ({ id, text, position: 'system', priority });
 const ids = (list: LayoutSection[]) => list.map((entry) => entry.id);
@@ -55,5 +55,42 @@ describe('prompt layout', () => {
     expect(shown.filter((id) => partPlace(id, layout) === 'system').at(-1)).toBe('custom:mine');
     expect(new Set(shown).size).toBe(shown.length);
     expect(shown.length).toBe(defaultOrder(layout).length);
+  });
+});
+
+describe('moving parts across the chat history', () => {
+  it('sends a moved system part after the chat, a moved later part in the system message, and moves back', () => {
+    const down = crossHistory(EMPTY_LAYOUT, 'core:user');
+    expect(partPlace('core:user', down)).toBe('chat');
+    expect(shownOrder(down).filter((id) => partPlace(id, down) === 'chat')[0]).toBe('core:user');
+    expect(applyLayout([section('core:user', 20)], down)[0]).toMatchObject({ position: 'atDepth', depth: 0 });
+
+    const up = crossHistory(EMPTY_LAYOUT, 'core:reminder');
+    const reminder: LayoutSection = { id: 'core:reminder', text: 'r', position: 'beforeLast', priority: 0 };
+    expect(applyLayout([reminder], up)[0].position).toBe('system');
+    expect(shownOrder(up).filter((id) => partPlace(id, up) === 'system').at(-1)).toBe('core:reminder');
+
+    expect(crossHistory(down, 'core:user').sides).toBeUndefined();
+    expect(cleanLayout(down)).toEqual(down);
+    expect(cleanLayout({ sides: { a: 'middle' } }).sides).toBeUndefined();
+  });
+
+  it('changes the place of a custom part itself', () => {
+    const layout = cleanLayout({ custom: [{ id: 'one', text: 't', place: 'system' }] });
+    const moved = crossHistory(layout, 'custom:one');
+    expect(moved.custom[0]).toMatchObject({ place: 'atDepth', depth: 0 });
+    expect(moved.sides).toBeUndefined();
+    expect(crossHistory(moved, 'custom:one').custom[0].place).toBe('system');
+  });
+
+  it('leaves an order saved before parts could cross as it was', () => {
+    const layout = cleanLayout({ order: ['core:reminder', 'core:user'] });
+    expect(applyLayout([section('core:user', 20)], layout)[0].position).toBe('system');
+  });
+
+  it('rewords addon parts, including every lorebook depth at once', () => {
+    const layout = cleanLayout({ text: { 'lorebook:depth-*': 'Lore: {{original}}', 'memories:notes': 'Notes: {{original}}' } });
+    const result = applyLayout([section('lorebook:depth-2', 40, 'a'), section('lorebook:depth-6', 40, 'b'), section('memories:notes', 45, 'c')], layout);
+    expect(result.map((entry) => entry.text)).toEqual(['Lore: a', 'Lore: b', 'Notes: c']);
   });
 });
